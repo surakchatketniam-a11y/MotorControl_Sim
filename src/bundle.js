@@ -67,7 +67,7 @@ var LESSONS = [
             { id: 'S1', kind: 'stop', label: 'S1 (STOP)', sub: 'NC 1-2', x: 356, y: 30, w: 148, h: 120 },
             { id: 'S2', kind: 'start', label: 'S2 (START)', sub: 'NO 3-4', x: 520, y: 30, w: 148, h: 120 }
         ].concat(PILOT_LAMP_COMPONENTS, [
-            { id: 'K1', kind: 'contactor', label: 'K1 (Main)', sub: 'Magnetic Contactor', x: 260, y: 315, w: 320, h: 175 }
+            { id: 'K1', kind: 'contactor', label: 'K1 (Main)', sub: 'Magnetic Contactor', x: 260, y: 305, w: 320, h: 186 }
         ]),
         terminals: [
             { id: 'L', comp: 'PWR', label: 'L', x: 58, y: 132, role: 'live' },
@@ -81,12 +81,12 @@ var LESSONS = [
             { id: 'S2_3', comp: 'S2', label: '3', x: 562, y: 132 },
             { id: 'S2_4', comp: 'S2', label: '4', x: 626, y: 132 }
         ].concat(PILOT_LAMP_TERMINALS, [
-            { id: 'K1_13', comp: 'K1', label: '13(NO)', x: 308, y: 335 },
-            { id: 'K1_14', comp: 'K1', label: '14(NO)', x: 376, y: 335 },
-            { id: 'K1_21', comp: 'K1', label: '21(NC)', x: 464, y: 335 },
-            { id: 'K1_22', comp: 'K1', label: '22(NC)', x: 532, y: 335 },
-            { id: 'K1_A1', comp: 'K1', label: 'A1', x: 360, y: 472 },
-            { id: 'K1_A2', comp: 'K1', label: 'A2', x: 480, y: 472 }
+            { id: 'K1_13', comp: 'K1', label: '13(NO)', x: 308, y: 340 },
+            { id: 'K1_14', comp: 'K1', label: '14(NO)', x: 376, y: 340 },
+            { id: 'K1_21', comp: 'K1', label: '21(NC)', x: 464, y: 340 },
+            { id: 'K1_22', comp: 'K1', label: '22(NC)', x: 532, y: 340 },
+            { id: 'K1_A1', comp: 'K1', label: 'A1', x: 360, y: 474 },
+            { id: 'K1_A2', comp: 'K1', label: 'A2', x: 480, y: 474 }
         ]),
         contacts: [
             { id: 'c_F2', from: 'F2_95', to: 'F2_96', type: 'overload_nc' },
@@ -144,8 +144,8 @@ var LESSONS = [
             { id: 'S2', kind: 'start', label: 'S2 (FWD)', sub: 'NO 3-4', x: 430, y: 30, w: 114, h: 120 },
             { id: 'S3', kind: 'reverse', label: 'S3 (REV)', sub: 'NO 3-4', x: 554, y: 30, w: 114, h: 120 }
         ].concat(PILOT_LAMP_COMPONENTS, [
-            { id: 'K1', kind: 'contactor', label: 'K1 (FWD)', sub: 'หมุนเดินหน้า · 13-14 NO · 21-22/31-32 NC · 43-44 NO', x: 24, y: 315, w: 456, h: 175 },
-            { id: 'K2', kind: 'contactor', label: 'K2 (REV)', sub: 'หมุนถอยหลัง · 13-14 NO · 21-22/31-32 NC · 43-44 NO', x: 504, y: 315, w: 456, h: 175 }
+            { id: 'K1', kind: 'contactor', label: 'K1 (FWD)', sub: 'หมุนเดินหน้า · 13-14 NO · 21-22/31-32 NC · 43-44 NO', x: 24, y: 305, w: 456, h: 186 },
+            { id: 'K2', kind: 'contactor', label: 'K2 (REV)', sub: 'หมุนถอยหลัง · 13-14 NO · 21-22/31-32 NC · 43-44 NO', x: 504, y: 305, w: 456, h: 186 }
         ]),
         terminals: [
             { id: 'L', comp: 'PWR', label: 'L', x: 48, y: 132, role: 'live' },
@@ -162,27 +162,27 @@ var LESSONS = [
             { id: 'S3_4', comp: 'S3', label: '4', x: 636, y: 132 }
         ].concat(PILOT_LAMP_TERMINALS, [
             // K1 terminals
-            { id: 'K1_13', comp: 'K1', label: '13', x: 56, y: 335 },
-            { id: 'K1_14', comp: 'K1', label: '14', x: 108, y: 335 },
-            { id: 'K1_21', comp: 'K1', label: '21', x: 168, y: 335 },
-            { id: 'K1_22', comp: 'K1', label: '22', x: 220, y: 335 },
-            { id: 'K1_31', comp: 'K1', label: '31', x: 280, y: 335 },
-            { id: 'K1_32', comp: 'K1', label: '32', x: 332, y: 335 },
-            { id: 'K1_43', comp: 'K1', label: '43', x: 392, y: 335 },
-            { id: 'K1_44', comp: 'K1', label: '44', x: 444, y: 335 },
-            { id: 'K1_A1', comp: 'K1', label: 'A1', x: 180, y: 472 },
-            { id: 'K1_A2', comp: 'K1', label: 'A2', x: 320, y: 472 },
+            { id: 'K1_13', comp: 'K1', label: '13', x: 56, y: 340 },
+            { id: 'K1_14', comp: 'K1', label: '14', x: 108, y: 340 },
+            { id: 'K1_21', comp: 'K1', label: '21', x: 168, y: 340 },
+            { id: 'K1_22', comp: 'K1', label: '22', x: 220, y: 340 },
+            { id: 'K1_31', comp: 'K1', label: '31', x: 280, y: 340 },
+            { id: 'K1_32', comp: 'K1', label: '32', x: 332, y: 340 },
+            { id: 'K1_43', comp: 'K1', label: '43', x: 392, y: 340 },
+            { id: 'K1_44', comp: 'K1', label: '44', x: 444, y: 340 },
+            { id: 'K1_A1', comp: 'K1', label: 'A1', x: 180, y: 474 },
+            { id: 'K1_A2', comp: 'K1', label: 'A2', x: 320, y: 474 },
             // K2 terminals
-            { id: 'K2_13', comp: 'K2', label: '13', x: 536, y: 335 },
-            { id: 'K2_14', comp: 'K2', label: '14', x: 588, y: 335 },
-            { id: 'K2_21', comp: 'K2', label: '21', x: 648, y: 335 },
-            { id: 'K2_22', comp: 'K2', label: '22', x: 700, y: 335 },
-            { id: 'K2_31', comp: 'K2', label: '31', x: 760, y: 335 },
-            { id: 'K2_32', comp: 'K2', label: '32', x: 812, y: 335 },
-            { id: 'K2_43', comp: 'K2', label: '43', x: 872, y: 335 },
-            { id: 'K2_44', comp: 'K2', label: '44', x: 924, y: 335 },
-            { id: 'K2_A1', comp: 'K2', label: 'A1', x: 660, y: 472 },
-            { id: 'K2_A2', comp: 'K2', label: 'A2', x: 800, y: 472 }
+            { id: 'K2_13', comp: 'K2', label: '13', x: 536, y: 340 },
+            { id: 'K2_14', comp: 'K2', label: '14', x: 588, y: 340 },
+            { id: 'K2_21', comp: 'K2', label: '21', x: 648, y: 340 },
+            { id: 'K2_22', comp: 'K2', label: '22', x: 700, y: 340 },
+            { id: 'K2_31', comp: 'K2', label: '31', x: 760, y: 340 },
+            { id: 'K2_32', comp: 'K2', label: '32', x: 812, y: 340 },
+            { id: 'K2_43', comp: 'K2', label: '43', x: 872, y: 340 },
+            { id: 'K2_44', comp: 'K2', label: '44', x: 924, y: 340 },
+            { id: 'K2_A1', comp: 'K2', label: 'A1', x: 660, y: 474 },
+            { id: 'K2_A2', comp: 'K2', label: 'A2', x: 800, y: 474 }
         ]),
         contacts: [
             { id: 'c_F2', from: 'F2_95', to: 'F2_96', type: 'overload_nc' },
@@ -262,10 +262,10 @@ var LESSONS = [
             { id: 'S1', kind: 'stop', label: 'S1 (STOP)', sub: 'NC 1-2', x: 356, y: 30, w: 148, h: 120 },
             { id: 'S2', kind: 'start', label: 'S2 (START)', sub: 'NO 3-4', x: 520, y: 30, w: 148, h: 120 }
         ].concat(PILOT_LAMP_COMPONENTS, [
-            { id: 'K1', kind: 'contactor', label: 'K1 (Main)', sub: 'แมกเนติกหลัก', x: 24, y: 315, w: 260, h: 175 },
-            { id: 'T1', kind: 'timer', label: 'T1 (Timer)', sub: 'หน่วงเวลา Y→Δ', x: 304, y: 315, w: 224, h: 175 },
-            { id: 'K3', kind: 'contactor', label: 'K3 (Star - Y)', sub: 'แมกเนติกสตาร์', x: 548, y: 315, w: 196, h: 175 },
-            { id: 'K2', kind: 'contactor', label: 'K2 (Delta - Δ)', sub: 'แมกเนติกเดลต้า', x: 764, y: 315, w: 196, h: 175 }
+            { id: 'K1', kind: 'contactor', label: 'K1 (Main)', sub: 'แมกเนติกหลัก', x: 24, y: 305, w: 260, h: 186 },
+            { id: 'T1', kind: 'timer', label: 'T1 (Timer)', sub: 'หน่วงเวลา Y→Δ', x: 304, y: 305, w: 224, h: 186 },
+            { id: 'K3', kind: 'contactor', label: 'K3 (Star - Y)', sub: 'แมกเนติกสตาร์', x: 548, y: 305, w: 196, h: 186 },
+            { id: 'K2', kind: 'contactor', label: 'K2 (Delta - Δ)', sub: 'แมกเนติกเดลต้า', x: 764, y: 305, w: 196, h: 186 }
         ]),
         terminals: [
             { id: 'L', comp: 'PWR', label: 'L', x: 58, y: 132, role: 'live' },
@@ -280,28 +280,28 @@ var LESSONS = [
             { id: 'S2_4', comp: 'S2', label: '4', x: 626, y: 132 }
         ].concat(PILOT_LAMP_TERMINALS, [
             // K1
-            { id: 'K1_13', comp: 'K1', label: '13', x: 58, y: 335 },
-            { id: 'K1_14', comp: 'K1', label: '14', x: 114, y: 335 },
-            { id: 'K1_21', comp: 'K1', label: '21(NC)', x: 184, y: 335 },
-            { id: 'K1_22', comp: 'K1', label: '22(NC)', x: 244, y: 335 },
-            { id: 'K1_A1', comp: 'K1', label: 'A1', x: 96, y: 472 },
-            { id: 'K1_A2', comp: 'K1', label: 'A2', x: 208, y: 472 },
-            // T1
-            { id: 'T1_15', comp: 'T1', label: '15(C)', x: 348, y: 335 },
-            { id: 'T1_16', comp: 'T1', label: '16(NC)', x: 416, y: 335 },
-            { id: 'T1_18', comp: 'T1', label: '18(NO)', x: 484, y: 335 },
-            { id: 'T1_A1', comp: 'T1', label: 'A1', x: 368, y: 472 },
-            { id: 'T1_A2', comp: 'T1', label: 'A2', x: 464, y: 472 },
+            { id: 'K1_13', comp: 'K1', label: '13', x: 58, y: 340 },
+            { id: 'K1_14', comp: 'K1', label: '14', x: 114, y: 340 },
+            { id: 'K1_21', comp: 'K1', label: '21(NC)', x: 184, y: 340 },
+            { id: 'K1_22', comp: 'K1', label: '22(NC)', x: 244, y: 340 },
+            { id: 'K1_A1', comp: 'K1', label: 'A1', x: 96, y: 474 },
+            { id: 'K1_A2', comp: 'K1', label: 'A2', x: 208, y: 474 },
+            // T1 (วาง 15(C) ไว้ตรงกลางระหว่าง 16(NC) และ 18(NO) เพื่อไม่ให้สัญลักษณ์คอนแทคทับกัน)
+            { id: 'T1_16', comp: 'T1', label: '16(NC)', x: 348, y: 340 },
+            { id: 'T1_15', comp: 'T1', label: '15(C)', x: 416, y: 340 },
+            { id: 'T1_18', comp: 'T1', label: '18(NO)', x: 484, y: 340 },
+            { id: 'T1_A1', comp: 'T1', label: 'A1', x: 368, y: 474 },
+            { id: 'T1_A2', comp: 'T1', label: 'A2', x: 464, y: 474 },
             // K3 (Star)
-            { id: 'K3_21', comp: 'K3', label: '21(NC)', x: 600, y: 335 },
-            { id: 'K3_22', comp: 'K3', label: '22(NC)', x: 692, y: 335 },
-            { id: 'K3_A1', comp: 'K3', label: 'A1', x: 600, y: 472 },
-            { id: 'K3_A2', comp: 'K3', label: 'A2', x: 692, y: 472 },
+            { id: 'K3_21', comp: 'K3', label: '21(NC)', x: 600, y: 340 },
+            { id: 'K3_22', comp: 'K3', label: '22(NC)', x: 692, y: 340 },
+            { id: 'K3_A1', comp: 'K3', label: 'A1', x: 600, y: 474 },
+            { id: 'K3_A2', comp: 'K3', label: 'A2', x: 692, y: 474 },
             // K2 (Delta)
-            { id: 'K2_21', comp: 'K2', label: '21(NC)', x: 816, y: 335 },
-            { id: 'K2_22', comp: 'K2', label: '22(NC)', x: 908, y: 335 },
-            { id: 'K2_A1', comp: 'K2', label: 'A1', x: 816, y: 472 },
-            { id: 'K2_A2', comp: 'K2', label: 'A2', x: 908, y: 472 }
+            { id: 'K2_21', comp: 'K2', label: '21(NC)', x: 816, y: 340 },
+            { id: 'K2_22', comp: 'K2', label: '22(NC)', x: 908, y: 340 },
+            { id: 'K2_A1', comp: 'K2', label: 'A1', x: 816, y: 474 },
+            { id: 'K2_A2', comp: 'K2', label: 'A2', x: 908, y: 474 }
         ]),
         contacts: [
             { id: 'c_F2', from: 'F2_95', to: 'F2_96', type: 'overload_nc' },
@@ -384,10 +384,10 @@ var LESSONS = [
             { id: 'H2', kind: 'lamp', lampColor: 'red', label: 'H2 (OFF)', sub: 'แดง ปั๊มหยุด', x: 704, y: 30, w: 84, h: 120 },
             { id: 'H3', kind: 'lamp', lampColor: 'amber', label: 'H3 (OL)', sub: 'เหลือง ทริป', x: 796, y: 30, w: 84, h: 120 },
             { id: 'H4', kind: 'lamp', lampColor: 'red', label: 'H4 (ALARM)', sub: 'แดง น้ำแห้ง', x: 888, y: 30, w: 84, h: 120 },
-            { id: 'K1', kind: 'contactor', label: 'K1 (Pump)', sub: 'แมกเนติกปั๊มน้ำ', x: 24, y: 315, w: 230, h: 175 },
-            { id: 'R1', kind: 'relay', sensorKey: 'flowActive', label: 'R1 (Flow s0)', sub: 'MY2N 24VAC · 9-5 NO / 9-1 NC', x: 274, y: 315, w: 204, h: 175 },
-            { id: 'R2', kind: 'relay', sensorKey: 'tankLow', label: 'R2 (Tank s1)', sub: 'MY2N 24VAC · 9-5 / 12-8 NO', x: 498, y: 315, w: 220, h: 175 },
-            { id: 'T1', kind: 'timer', label: 'T1 (Dry-Run)', sub: '8-5 NC / 1-3 NO', x: 738, y: 315, w: 234, h: 175 }
+            { id: 'K1', kind: 'contactor', label: 'K1 (Pump)', sub: 'แมกเนติกปั๊มน้ำ', x: 24, y: 305, w: 230, h: 186 },
+            { id: 'R1', kind: 'relay', sensorKey: 'flowActive', label: 'R1 (Flow s0)', sub: 'MY2N 24VAC · 9-5 NO / 9-1 NC', x: 274, y: 305, w: 204, h: 186 },
+            { id: 'R2', kind: 'relay', sensorKey: 'tankLow', label: 'R2 (Tank s1)', sub: 'MY2N 24VAC · 9-5 / 12-8 NO', x: 498, y: 305, w: 220, h: 186 },
+            { id: 'T1', kind: 'timer', label: 'T1 (Dry-Run)', sub: '8-5 NC / 1-3 NO', x: 738, y: 305, w: 234, h: 186 }
         ],
         terminals: [
             { id: 'L', comp: 'PWR', label: 'L', x: 44, y: 132, role: 'live' },
@@ -396,8 +396,8 @@ var LESSONS = [
             { id: 'F2_96', comp: 'F2', label: '96', x: 168, y: 132 },
             { id: 'F2_97', comp: 'F2', label: '97', x: 204, y: 132 },
             { id: 'F2_98', comp: 'F2', label: '98', x: 238, y: 132 },
-            { id: 'SE_C', comp: 'SE', label: 'C', x: 294, y: 132 },
-            { id: 'SE_M', comp: 'SE', label: 'MAN', x: 331, y: 132 },
+            { id: 'SE_M', comp: 'SE', label: 'MAN', x: 294, y: 132 },
+            { id: 'SE_C', comp: 'SE', label: 'C', x: 331, y: 132 },
             { id: 'SE_A', comp: 'SE', label: 'AUTO', x: 368, y: 132 },
             { id: 'S1_1', comp: 'S1', label: '1', x: 426, y: 132 },
             { id: 'S1_2', comp: 'S1', label: '2', x: 470, y: 132 },
@@ -413,28 +413,28 @@ var LESSONS = [
             { id: 'H4_X1', comp: 'H4', label: 'X1', x: 910, y: 132 },
             { id: 'H4_X2', comp: 'H4', label: 'X2', x: 950, y: 132 },
             // K1 (Pump Contactor)
-            { id: 'K1_13', comp: 'K1', label: '13', x: 58, y: 335 },
-            { id: 'K1_14', comp: 'K1', label: '14', x: 108, y: 335 },
-            { id: 'K1_21', comp: 'K1', label: '21(NC)', x: 170, y: 335 },
-            { id: 'K1_22', comp: 'K1', label: '22(NC)', x: 222, y: 335 },
-            { id: 'K1_A1', comp: 'K1', label: 'A1', x: 94, y: 472 },
-            { id: 'K1_A2', comp: 'K1', label: 'A2', x: 184, y: 472 },
-            // R1 (MY2N ฐานแบน - 1C Changeover: 9 COM, 5 NO, 1 NC)
-            { id: 'R1_9', comp: 'R1', label: '9(C)', x: 314, y: 335 },
-            { id: 'R1_5', comp: 'R1', label: '5(NO)', x: 376, y: 335 },
-            { id: 'R1_1', comp: 'R1', label: '1(NC)', x: 438, y: 335 },
+            { id: 'K1_13', comp: 'K1', label: '13', x: 58, y: 340 },
+            { id: 'K1_14', comp: 'K1', label: '14', x: 108, y: 340 },
+            { id: 'K1_21', comp: 'K1', label: '21(NC)', x: 170, y: 340 },
+            { id: 'K1_22', comp: 'K1', label: '22(NC)', x: 222, y: 340 },
+            { id: 'K1_A1', comp: 'K1', label: 'A1', x: 94, y: 474 },
+            { id: 'K1_A2', comp: 'K1', label: 'A2', x: 184, y: 474 },
+            // R1 (MY2N ฐานแบน - 1C Changeover: วาง 9(C) ไว้กลางระหว่าง 1(NC) กับ 5(NO) เพื่อเห็นสัญลักษณ์ชัดเจน)
+            { id: 'R1_1', comp: 'R1', label: '1(NC)', x: 314, y: 340 },
+            { id: 'R1_9', comp: 'R1', label: '9(C)', x: 376, y: 340 },
+            { id: 'R1_5', comp: 'R1', label: '5(NO)', x: 438, y: 340 },
             // R2 (MY2N ฐานแบน - 2NO: 9-5, 12-8)
-            { id: 'R2_9', comp: 'R2', label: '9(C)', x: 530, y: 335 },
-            { id: 'R2_5', comp: 'R2', label: '5(NO)', x: 580, y: 335 },
-            { id: 'R2_12', comp: 'R2', label: '12(C)', x: 636, y: 335 },
-            { id: 'R2_8', comp: 'R2', label: '8(NO)', x: 686, y: 335 },
+            { id: 'R2_9', comp: 'R2', label: '9(C)', x: 530, y: 340 },
+            { id: 'R2_5', comp: 'R2', label: '5(NO)', x: 580, y: 340 },
+            { id: 'R2_12', comp: 'R2', label: '12(C)', x: 636, y: 340 },
+            { id: 'R2_8', comp: 'R2', label: '8(NO)', x: 686, y: 340 },
             // T1 (Dry-Run On-Delay Timer: 8-5 NC, 1-3 NO)
-            { id: 'T1_8', comp: 'T1', label: '8(NC)', x: 768, y: 335 },
-            { id: 'T1_5', comp: 'T1', label: '5(NC)', x: 822, y: 335 },
-            { id: 'T1_1', comp: 'T1', label: '1(NO)', x: 886, y: 335 },
-            { id: 'T1_3', comp: 'T1', label: '3(NO)', x: 940, y: 335 },
-            { id: 'T1_A1', comp: 'T1', label: 'A1(2)', x: 806, y: 472 },
-            { id: 'T1_A2', comp: 'T1', label: 'A2(7)', x: 904, y: 472 }
+            { id: 'T1_8', comp: 'T1', label: '8(NC)', x: 768, y: 340 },
+            { id: 'T1_5', comp: 'T1', label: '5(NC)', x: 822, y: 340 },
+            { id: 'T1_1', comp: 'T1', label: '1(NO)', x: 886, y: 340 },
+            { id: 'T1_3', comp: 'T1', label: '3(NO)', x: 940, y: 340 },
+            { id: 'T1_A1', comp: 'T1', label: 'A1(2)', x: 806, y: 474 },
+            { id: 'T1_A2', comp: 'T1', label: 'A2(7)', x: 904, y: 474 }
         ],
         contacts: [
             { id: 'c_F2', from: 'F2_95', to: 'F2_96', type: 'overload_nc' },
@@ -838,35 +838,108 @@ function findTerminal(lesson, termId) {
     return null;
 }
 
-// คำนวณเส้นทางสายไฟแบบรางสายไฟ (Wire Duct Routing) เพื่อให้อ่านง่ายไม่พันกัน
-function buildWirePath(a, b, idx) {
-    var laneOffset = ((idx % 9) - 4) * 9;
+function getVerticalRiserChannels(lesson) {
+    var bottomComps = (lesson.components || []).filter(function (c) {
+        return c.y >= 300;
+    }).slice().sort(function (a, b) {
+        return a.x - b.x;
+    });
+
+    if (bottomComps.length === 0) return [24, 968];
+
+    var channels = [];
+    var first = bottomComps[0];
+    if (first.x >= 44) {
+        channels.push(first.x - 16);
+    } else {
+        channels.push(15);
+    }
+
+    for (var i = 0; i < bottomComps.length - 1; i++) {
+        var rightEdge = bottomComps[i].x + bottomComps[i].w;
+        var nextLeft = bottomComps[i + 1].x;
+        if (nextLeft - rightEdge >= 14) {
+            channels.push(Math.round((rightEdge + nextLeft) / 2));
+        }
+    }
+
+    var last = bottomComps[bottomComps.length - 1];
+    var lastRight = last.x + last.w;
+    if (lastRight <= 952) {
+        channels.push(lastRight + 16);
+    } else {
+        channels.push(975);
+    }
+    return channels;
+}
+
+function pickNearestRiserX(lesson, botX, targetX, idx) {
+    var channels = getVerticalRiserChannels(lesson);
+    var bestX = channels[0];
+    var bestCost = Infinity;
+    for (var i = 0; i < channels.length; i++) {
+        var cx = channels[i];
+        var cost = Math.abs(cx - botX) + 0.35 * Math.abs(cx - targetX);
+        if (cost < bestCost) {
+            bestCost = cost;
+            bestX = cx;
+        }
+    }
+    var laneShift = ((idx % 3) - 1) * 3;
+    return bestX + laneShift;
+}
+
+// คำนวณเส้นทางสายไฟให้วิ่งอยู่ในรางเก็บสาย (Wire Duct Routing) ทั้งแนวนอนและแนวตั้ง โดยไม่พาดทับตัวอุปกรณ์
+function buildWirePath(a, b, idx, lesson) {
     var isTopA = a.y < 200;
     var isTopB = b.y < 200;
     var isBottomA = a.y > 420;
     var isBottomB = b.y > 420;
 
-    // สายแถวบนด้วยกัน (เช่น L -> 95, 96 -> S1_1, 98 -> H3_X1, X2 -> N)
+    // 1. สายแถวบนด้วยกัน (y=132 <-> y=132) -> ลงเข้าโซนบนของรางสายไฟกลาง (y=194..226)
     if (isTopA && isTopB) {
-        var yTop = 174 + (idx % 6) * 9;
+        var yTop = 194 + (idx % 5) * 8;
         return 'M ' + a.x + ' ' + a.y + ' L ' + a.x + ' ' + yTop + ' L ' + b.x + ' ' + yTop + ' L ' + b.x + ' ' + b.y;
     }
-    // สายแถวล่างสุด (สายนิวทรัล A2 <-> A2)
+
+    // 2. สายขั้วบนของอุปกรณ์แถวล่างด้วยกัน (y=335 <-> y=335) -> ขึ้นเข้าโซนล่างของรางสายไฟกลาง (y=252..282)
+    if (!isTopA && !isBottomA && !isTopB && !isBottomB) {
+        var yMidLow = 252 + (idx % 5) * 7;
+        return 'M ' + a.x + ' ' + a.y + ' L ' + a.x + ' ' + yMidLow + ' L ' + b.x + ' ' + yMidLow + ' L ' + b.x + ' ' + b.y;
+    }
+
+    // 3. สายแถวล่างสุดด้วยกัน (A1/A2 y=472 <-> y=472) -> ลงเข้าในรางสายไฟล่าง (y=516..544)
     if (isBottomA && isBottomB) {
-        var yBot = 522 + (idx % 4) * 10;
+        var yBot = 516 + (idx % 5) * 7;
         return 'M ' + a.x + ' ' + a.y + ' L ' + a.x + ' ' + yBot + ' L ' + b.x + ' ' + yBot + ' L ' + b.x + ' ' + b.y;
     }
-    // สายเชื่อมระหว่างรางบนกับรางล่าง -> วิ่งผ่านรางสายไฟกลาง (y ≈ 212..284)
-    var midY = 250 + laneOffset;
-    // ถ้าปลายหนึ่งอยู่ด้านล่าง (A1/A2) ให้อ้อมด้านข้างเล็กน้อยไม่ทับตัวอุปกรณ์
+
+    // 4. สายเชื่อมข้ามระดับผ่านรางสายไฟกลาง (y=216..272)
+    var midY = 216 + (idx % 8) * 8;
+    var yBotDuct = 516 + (idx % 5) * 7;
+
+    // ถ้าปลาย A อยู่ขั้วล่าง (A1/A2) -> ลงรางล่าง -> วิ่งออกช่องรางแนวตั้งระหว่างอุปกรณ์ -> ขึ้นรางกลาง -> เข้าปลาย B
     if (isBottomA && !isBottomB) {
-        var sideX = a.x + (a.x < b.x ? -28 : 28);
-        return 'M ' + a.x + ' ' + a.y + ' L ' + a.x + ' 512 L ' + sideX + ' 512 L ' + sideX + ' ' + midY + ' L ' + b.x + ' ' + midY + ' L ' + b.x + ' ' + b.y;
+        var riserX1 = lesson ? pickNearestRiserX(lesson, a.x, b.x, idx) : (a.x < b.x ? 16 : 972);
+        return 'M ' + a.x + ' ' + a.y +
+            ' L ' + a.x + ' ' + yBotDuct +
+            ' L ' + riserX1 + ' ' + yBotDuct +
+            ' L ' + riserX1 + ' ' + midY +
+            ' L ' + b.x + ' ' + midY +
+            ' L ' + b.x + ' ' + b.y;
     }
+
+    // ถ้าปลาย B อยู่ขั้วล่าง (A1/A2) -> จาก A เข้ารางกลาง -> ลงช่องรางแนวตั้งระหว่างอุปกรณ์ -> เข้ารางล่าง -> ขึ้นเข้าขั้ว B
     if (isBottomB && !isBottomA) {
-        var sideX2 = b.x + (b.x < a.x ? -28 : 28);
-        return 'M ' + a.x + ' ' + a.y + ' L ' + a.x + ' ' + midY + ' L ' + sideX2 + ' ' + midY + ' L ' + sideX2 + ' 512 L ' + b.x + ' 512 L ' + b.x + ' ' + b.y;
+        var riserX2 = lesson ? pickNearestRiserX(lesson, b.x, a.x, idx) : (b.x < a.x ? 16 : 972);
+        return 'M ' + a.x + ' ' + a.y +
+            ' L ' + a.x + ' ' + midY +
+            ' L ' + riserX2 + ' ' + midY +
+            ' L ' + riserX2 + ' ' + yBotDuct +
+            ' L ' + b.x + ' ' + yBotDuct +
+            ' L ' + b.x + ' ' + b.y;
     }
+
     return 'M ' + a.x + ' ' + a.y + ' L ' + a.x + ' ' + midY + ' L ' + b.x + ' ' + midY + ' L ' + b.x + ' ' + b.y;
 }
 
@@ -878,9 +951,14 @@ function renderWorkbenchSvg(lesson, wires, sim, ui) {
         : null;
     var tracedWire = selectedWireIdx !== null ? wires[selectedWireIdx] : null;
 
-    // พื้นหลังแผงและรางสายไฟ (DIN Rail + Wire Duct)
+    // พื้นหลังแผงและรางสายไฟ (DIN Rail + Wire Duct แนวนอนและแนวตั้ง)
     parts.push('<rect x="8" y="8" width="1164" height="564" rx="12" class="wb-board" data-clear-selection="1"/>');
-    parts.push('<rect x="18" y="185" width="958" height="108" rx="6" class="wb-duct" data-clear-selection="1"/>');
+    var riserChannels = getVerticalRiserChannels(lesson);
+    riserChannels.forEach(function (rx) {
+        var ductW = (rx <= 18 || rx >= 970) ? 10 : 14;
+        parts.push('<rect x="' + (rx - ductW / 2) + '" y="285" width="' + ductW + '" height="227" class="wb-duct" data-clear-selection="1"/>');
+    });
+    parts.push('<rect x="18" y="185" width="958" height="104" rx="6" class="wb-duct" data-clear-selection="1"/>');
     parts.push('<text x="32" y="205" class="wb-duct-label">รางเดินสายไฟควบคุม (Control Wire Duct) — คลิกขั้วต้นทาง → ปลายทางเพื่อต่อสาย · คลิกที่เส้นสายเพื่อไล่ดูต้นทาง–ปลายทาง</text>');
     parts.push('<rect x="18" y="508" width="958" height="52" rx="6" class="wb-duct" data-clear-selection="1"/>');
     parts.push('<text x="32" y="553" class="wb-duct-label">รางสายนิวทรัลและคอยล์ (Coil &amp; Neutral Duct)</text>');
@@ -917,37 +995,37 @@ function renderWorkbenchSvg(lesson, wires, sim, ui) {
         else if (isCoilOn) boxCls += (c.id === 'K3' || c.id === 'T1' || isRelay) ? ' is-amber' : ' is-green';
 
         var isBottomComp = c.kind === 'contactor' || c.kind === 'timer' || isRelay;
-        var titleY = isBottomComp ? (c.y + 66) : (c.y + 28);
-        var subY = isBottomComp ? (c.y + 84) : (c.y + 48);
+        var titleY = isBottomComp ? (c.y + 82) : (c.y + 24);
+        var subY = isBottomComp ? (c.y + 99) : (c.y + 40);
+        var subText = c.sub;
+        if (c.kind === 'selector') {
+            var modeNow = (ui && ui.selectorMode) ? ui.selectorMode : 'OFF';
+            subText = c.sub + ' · [' + modeNow + ']';
+        }
 
         parts.push('<rect x="' + c.x + '" y="' + c.y + '" width="' + c.w + '" height="' + c.h + '" rx="8" class="' + boxCls + '"/>');
         parts.push('<text x="' + (c.x + c.w / 2) + '" y="' + titleY + '" text-anchor="middle" class="wb-comp-title">' + escapeHtml(c.label) + '</text>');
-        parts.push('<text x="' + (c.x + c.w / 2) + '" y="' + subY + '" text-anchor="middle" class="wb-comp-sub">' + escapeHtml(c.sub) + '</text>');
-
-        if (c.kind === 'selector') {
-            var modeNow = (ui && ui.selectorMode) ? ui.selectorMode : 'OFF';
-            var modeCls = modeNow === 'AUTO' ? 'wb-pill-green' : (modeNow === 'MAN' ? 'wb-pill-amber' : 'wb-pill-off');
-            parts.push('<rect x="' + (c.x + 18) + '" y="' + (c.y + 56) + '" width="' + (c.w - 36) + '" height="22" rx="5" class="' + modeCls + '"/>');
-            parts.push('<text x="' + (c.x + c.w / 2) + '" y="' + (c.y + 71) + '" text-anchor="middle" class="wb-pill-text">' + escapeHtml(modeNow) + '</text>');
-        }
+        parts.push('<text x="' + (c.x + c.w / 2) + '" y="' + subY + '" text-anchor="middle" class="wb-comp-sub">' + escapeHtml(subText) + '</text>');
 
         // ป้ายสถานะคอยล์ตรงกลาง Contactor / Relay / Timer
         if (isBottomComp) {
             var pillText = isCoilOn ? 'ENERGIZED (ON)' : 'DE-ENERGIZED (OFF)';
             var pillCls = isCoilOn ? ((c.id === 'K3' || c.id === 'T1' || isRelay) ? 'wb-pill-amber' : 'wb-pill-green') : 'wb-pill-off';
-            parts.push('<rect x="' + (c.x + 16) + '" y="' + (c.y + 96) + '" width="' + (c.w - 32) + '" height="28" rx="6" class="' + pillCls + '"/>');
-            parts.push('<text x="' + (c.x + c.w / 2) + '" y="' + (c.y + 114) + '" text-anchor="middle" class="wb-pill-text">' + pillText + '</text>');
+            parts.push('<rect x="' + (c.x + 16) + '" y="' + (c.y + 110) + '" width="' + (c.w - 32) + '" height="26" rx="6" class="' + pillCls + '"/>');
+            parts.push('<text x="' + (c.x + c.w / 2) + '" y="' + (c.y + 127) + '" text-anchor="middle" class="wb-pill-text">' + pillText + '</text>');
             if (isRelay) {
-                parts.push('<text x="' + (c.x + c.w / 2) + '" y="' + (c.y + 150) + '" text-anchor="middle" class="wb-comp-sub">คอยล์ 24VAC (ต่อผ่านหม้อแปลงแล้ว)</text>');
+                parts.push('<text x="' + (c.x + c.w / 2) + '" y="' + (c.y + 162) + '" text-anchor="middle" class="wb-comp-sub">คอยล์ 24VAC (ต่อผ่านหม้อแปลงแล้ว)</text>');
             }
         }
     });
 
-    // วาดสัญลักษณ์หน้าสัมผัสภายในของอุปกรณ์ (Internal Contacts)
+    // วาดสัญลักษณ์หน้าสัมผัสภายในของอุปกรณ์ (Internal Contacts พร้อมขาตั้งและจุดสัมผัสชัดเจน)
     lesson.contacts.forEach(function (ct) {
         var t1 = findTerminal(lesson, ct.from);
         var t2 = findTerminal(lesson, ct.to);
         if (!t1 || !t2) return;
+        var leftT = t1.x <= t2.x ? t1 : t2;
+        var rightT = t1.x <= t2.x ? t2 : t1;
         var closed = isContactClosed(ct, {
             overloadTripped: ui.overloadTripped,
             stopPressed: ui.stopPressed,
@@ -958,13 +1036,28 @@ function renderWorkbenchSvg(lesson, wires, sim, ui) {
             tankLow: ui.tankLow,
             t1TimedOut: ui.t1TimedOut
         }, sim.coils || {});
-        var cy = t1.y < 200 ? (t1.y - 34) : (t1.y + 26);
-        var midX = (t1.x + t2.x) / 2;
+        var isTop = leftT.y < 200;
+        var stemY = isTop ? (leftT.y - 22) : (leftT.y + 8);
+        var cy = isTop ? (leftT.y - 33) : (leftT.y + 22);
+        var x1 = leftT.x + 7;
+        var x2 = rightT.x - 7;
         var lineCls = 'wb-contact' + (closed ? ' is-closed' : ' is-open');
+        var isNcType = ct.type.indexOf('_nc') !== -1;
+
+        // ขาตั้งเชื่อมจากขั้วต่อแต่ละฝั่งไปยังชุดหน้าสัมผัส
+        parts.push('<line x1="' + leftT.x + '" y1="' + stemY + '" x2="' + leftT.x + '" y2="' + cy + '" class="wb-contact-stem"/>');
+        parts.push('<line x1="' + rightT.x + '" y1="' + stemY + '" x2="' + rightT.x + '" y2="' + cy + '" class="wb-contact-stem"/>');
+        parts.push('<circle cx="' + x1 + '" cy="' + cy + '" r="2.2" class="wb-contact-dot"/>');
+        parts.push('<circle cx="' + x2 + '" cy="' + cy + '" r="2.2" class="wb-contact-dot"/>');
+
         if (closed) {
-            parts.push('<line x1="' + (t1.x + 8) + '" y1="' + cy + '" x2="' + (t2.x - 8) + '" y2="' + cy + '" class="' + lineCls + '"/>');
+            // ถ้าเป็นคอนแทค NC ที่ปิดอยู่ วาดขีดตั้งเล็กๆ ด้านขวาให้รู้ว่าเป็นหน้าสัมผัส NC
+            if (isNcType) {
+                parts.push('<line x1="' + x2 + '" y1="' + (cy - 5) + '" x2="' + x2 + '" y2="' + (cy + 5) + '" class="wb-contact-stem"/>');
+            }
+            parts.push('<line x1="' + x1 + '" y1="' + cy + '" x2="' + x2 + '" y2="' + cy + '" class="' + lineCls + '"/>');
         } else {
-            parts.push('<line x1="' + (t1.x + 8) + '" y1="' + cy + '" x2="' + (midX + 6) + '" y2="' + (cy - 14) + '" class="' + lineCls + '"/>');
+            parts.push('<line x1="' + x1 + '" y1="' + cy + '" x2="' + (x2 - 3) + '" y2="' + (cy - 10) + '" class="' + lineCls + '"/>');
         }
     });
 
@@ -986,11 +1079,15 @@ function renderWorkbenchSvg(lesson, wires, sim, ui) {
         var a = findTerminal(lesson, w.from);
         var b = findTerminal(lesson, w.to);
         if (!a || !b) return;
-        var d = buildWirePath(a, b, idx);
+        var d = buildWirePath(a, b, idx, lesson);
         var isTraced = selectedWireIdx === idx;
         var isDimmed = selectedWireIdx !== null && !isTraced;
         var isLive = Boolean(sim.powerOn && (sim.liveNodes[w.from] || sim.liveNodes[w.to]));
-        var isNeutral = Boolean(sim.powerOn && !isLive && (sim.neutralNodes[w.from] || sim.neutralNodes[w.to]));
+        var isNeutral = Boolean(
+            (sim.powerOn && !isLive && (sim.neutralNodes[w.from] || sim.neutralNodes[w.to])) ||
+            (sim.powerOn && !isLive && w.color === 'neutral')
+        );
+        var isHiddenOnRun = Boolean(sim.powerOn && !isLive && !isNeutral && !isTraced);
         var cls = 'wb-wire';
         if (sim.shortCircuit && isLive) cls += ' is-short';
         else if (isLive) cls += ' is-live';
@@ -999,9 +1096,10 @@ function renderWorkbenchSvg(lesson, wires, sim, ui) {
         else cls += ' color-live';
         if (isTraced) cls += ' is-traced';
         if (isDimmed) cls += ' is-dimmed';
+        if (isHiddenOnRun) cls += ' is-inactive-run';
 
         // เส้นคลิกกว้าง (hit area) + เส้นแสงรอง (เมื่อเลือกไล่สาย) + เส้นสายไฟจริง
-        parts.push('<g class="wb-wire-group' + (isTraced ? ' is-traced' : '') + '" data-select-wire="' + idx + '">' +
+        parts.push('<g class="wb-wire-group' + (isTraced ? ' is-traced' : '') + (isHiddenOnRun ? ' is-inactive-run' : '') + '" data-select-wire="' + idx + '">' +
             '<path d="' + d + '" class="wb-wire-hit"/>' +
             (isTraced ? '<path d="' + d + '" class="wb-wire-halo"/>' : '') +
             '<path d="' + d + '" class="' + cls + '"/>' +
@@ -1023,7 +1121,7 @@ function renderWorkbenchSvg(lesson, wires, sim, ui) {
         else if (t.role === 'live') pinCls += ' role-live';
         else if (t.role === 'neutral') pinCls += ' role-neutral';
 
-        var labelY = t.y < 200 ? (t.y - 14) : (t.y > 420 ? (t.y - 14) : (t.y - 14));
+        var labelY = t.y - 13;
         parts.push('<g class="wb-term" data-term="' + escapeHtml(t.id) + '" role="button" tabindex="0" aria-label="ขั้วต่อ ' + escapeHtml(t.id) + '">' +
             '<circle cx="' + t.x + '" cy="' + t.y + '" r="15" class="wb-pin-hit"/>' +
             (isSelected ? '<circle cx="' + t.x + '" cy="' + t.y + '" r="13" class="wb-pin-ring"/>' : '') +
@@ -1115,6 +1213,8 @@ function renderWorkbenchSvg(lesson, wires, sim, ui) {
 // MotorControl_Sim - UI: Interactive Desktop Wiring Lab App
 // ==============================================================
 
+var STORAGE_KEY = 'motor_control_sim_state_v1';
+
 function createEmptyWiresMap() {
     var map = {};
     for (var i = 0; i < LESSONS.length; i++) {
@@ -1123,7 +1223,111 @@ function createEmptyWiresMap() {
     return map;
 }
 
+function sanitizeWiresForLesson(lesson, rawWires) {
+    if (!Array.isArray(rawWires)) return [];
+    var validTerms = {};
+    (lesson.terminals || []).forEach(function (t) { validTerms[t.id] = true; });
+    var clean = [];
+    rawWires.forEach(function (w) {
+        if (w && typeof w.from === 'string' && typeof w.to === 'string' &&
+            validTerms[w.from] && validTerms[w.to] && w.from !== w.to) {
+            clean.push({
+                from: w.from,
+                to: w.to,
+                color: w.color === 'neutral' ? 'neutral' : 'live'
+            });
+        }
+    });
+    return clean;
+}
+
+function serializePersistedState() {
+    return JSON.stringify({
+        theme: appState.theme,
+        view: appState.view,
+        lessonId: appState.lessonId,
+        categoryFilter: appState.categoryFilter,
+        wiresByLesson: appState.wiresByLesson,
+        passedLessons: appState.passedLessons,
+        wireColor: appState.wireColor,
+        selectorMode: appState.selectorMode,
+        presetSeconds: appState.presetSeconds,
+        hintStep: appState.hintStep
+    });
+}
+
+function applyPersistedStateJson(rawJson) {
+    if (!rawJson) return false;
+    try {
+        var data = JSON.parse(rawJson);
+        if (!data || typeof data !== 'object') return false;
+        if (data.theme === 'dark' || data.theme === 'light') {
+            appState.theme = data.theme;
+        }
+        if (data.view === 'home' || data.view === 'lab') {
+            appState.view = data.view;
+        }
+        if (typeof data.lessonId === 'string' && getLessonById(data.lessonId).id === data.lessonId) {
+            appState.lessonId = data.lessonId;
+        }
+        if (typeof data.categoryFilter === 'string') {
+            appState.categoryFilter = data.categoryFilter;
+        }
+        if (data.wireColor === 'live' || data.wireColor === 'neutral') {
+            appState.wireColor = data.wireColor;
+        }
+        if (data.selectorMode === 'MAN' || data.selectorMode === 'OFF' || data.selectorMode === 'AUTO') {
+            appState.selectorMode = data.selectorMode;
+        }
+        if (typeof data.presetSeconds === 'number' && data.presetSeconds >= 2 && data.presetSeconds <= 12) {
+            appState.presetSeconds = data.presetSeconds;
+        }
+        if (typeof data.hintStep === 'number' && data.hintStep >= 0) {
+            appState.hintStep = data.hintStep;
+        }
+        if (data.passedLessons && typeof data.passedLessons === 'object') {
+            var nextPassed = {};
+            for (var i = 0; i < LESSONS.length; i++) {
+                var lid = LESSONS[i].id;
+                if (data.passedLessons[lid]) nextPassed[lid] = true;
+            }
+            appState.passedLessons = nextPassed;
+        }
+        if (data.wiresByLesson && typeof data.wiresByLesson === 'object') {
+            var nextWires = createEmptyWiresMap();
+            for (var j = 0; j < LESSONS.length; j++) {
+                var les = LESSONS[j];
+                nextWires[les.id] = sanitizeWiresForLesson(les, data.wiresByLesson[les.id]);
+            }
+            appState.wiresByLesson = nextWires;
+        }
+        return true;
+    } catch (e) {
+        return false;
+    }
+}
+
+function savePersistedState() {
+    if (typeof localStorage === 'undefined') return;
+    try {
+        localStorage.setItem(STORAGE_KEY, serializePersistedState());
+    } catch (e) {
+        // ignore quota or private mode errors
+    }
+}
+
+function loadPersistedState() {
+    if (typeof localStorage === 'undefined') return false;
+    try {
+        return applyPersistedStateJson(localStorage.getItem(STORAGE_KEY));
+    } catch (e) {
+        return false;
+    }
+}
+
 var appState = {
+    theme: 'dark', // 'dark' | 'light'
+    view: 'home', // 'home' | 'lab'
     lessonId: LESSONS[0].id,
     categoryFilter: 'ALL',
     wiresByLesson: createEmptyWiresMap(),
@@ -1165,6 +1369,26 @@ function wireExists(wires, a, b) {
     return wires.some(function (w) {
         return (w.from === a && w.to === b) || (w.from === b && w.to === a);
     });
+}
+
+function isNeutralTerminalId(termId) {
+    if (!termId) return false;
+    return termId === 'N' || /_(A2|X2)$/.test(termId);
+}
+
+function inferWireColor(fromId, toId, wires) {
+    if (isNeutralTerminalId(fromId) || isNeutralTerminalId(toId)) {
+        return 'neutral';
+    }
+    var list = wires || [];
+    for (var i = 0; i < list.length; i++) {
+        var w = list[i];
+        if (w && w.color === 'neutral' &&
+            (w.from === fromId || w.to === fromId || w.from === toId || w.to === toId)) {
+            return 'neutral';
+        }
+    }
+    return 'live';
 }
 
 function evaluateNow() {
@@ -1315,7 +1539,100 @@ function renderBanner(sim) {
         '<span class="status-dot"></span><span>' + escapeHtml(text) + '</span></div>';
 }
 
-function renderAppHtml() {
+function renderThemeToggleBtn() {
+    var isLight = appState.theme === 'light';
+    return '<button type="button" class="theme-toggle-btn" data-toggle-theme="1" aria-label="สลับโหมดสีหน้าจอ" aria-pressed="' + isLight + '">' +
+        (isLight ? '🌙 โหมดมืด (Dark)' : '☀ โหมดสว่าง (Light)') +
+    '</button>';
+}
+
+function renderHomeHtml() {
+    var categories = getLessonCategories();
+    var passedCount = LESSONS.filter(function (l) { return Boolean(appState.passedLessons[l.id]); }).length;
+    var progressPct = LESSONS.length > 0 ? Math.round((passedCount / LESSONS.length) * 100) : 0;
+    var visibleLessons = LESSONS.filter(function (l) {
+        return appState.categoryFilter === 'ALL' || l.category === appState.categoryFilter;
+    });
+    var activeLesson = currentLesson();
+
+    var categoryPills = '<button type="button" class="cat-pill" data-cat-filter="ALL" aria-pressed="' + (appState.categoryFilter === 'ALL') + '">ทั้งหมด (' + LESSONS.length + ')</button>' +
+        categories.map(function (cat) {
+            var count = LESSONS.filter(function (l) { return l.category === cat; }).length;
+            return '<button type="button" class="cat-pill" data-cat-filter="' + escapeHtml(cat) + '" aria-pressed="' + (appState.categoryFilter === cat) + '">' +
+                escapeHtml(cat) + ' (' + count + ')</button>';
+        }).join('');
+
+    var cardsHtml = visibleLessons.map(function (l) {
+        var passed = Boolean(appState.passedLessons[l.id]);
+        var wireCount = (appState.wiresByLesson[l.id] || []).length;
+        var targetCount = (l.solutionWires || []).length;
+        var diffCls = l.difficulty === 'ขั้นสูง' ? 'diff-hard' : (l.difficulty === 'กลาง' ? 'diff-mid' : 'diff-easy');
+        var statusBadge = passed
+            ? '<span class="home-status is-pass">✓ ผ่านการตรวจแล้ว</span>'
+            : (wireCount > 0
+                ? '<span class="home-status is-wip">กำลังต่อสาย (' + wireCount + ' เส้น)</span>'
+                : '<span class="home-status">พร้อมฝึกปฏิบัติ</span>');
+
+        var compChips = (l.components || []).map(function (c) {
+            return '<span class="comp-chip">' + escapeHtml(c.label) + '</span>';
+        }).join('');
+
+        return '<article class="home-lesson-card' + (passed ? ' is-passed' : '') + '">' +
+            '<div class="home-card-top">' +
+                '<div class="home-card-badges">' +
+                    '<span class="lesson-num">บทที่ ' + escapeHtml(l.number || '') + '</span>' +
+                    '<span class="home-cat-tag">' + escapeHtml(l.category || '') + '</span>' +
+                    '<span class="home-diff-tag ' + diffCls + '">' + escapeHtml(l.difficulty || '') + '</span>' +
+                '</div>' +
+                statusBadge +
+            '</div>' +
+            '<h3 class="home-card-title">' + escapeHtml(l.title) + '</h3>' +
+            '<p class="home-card-desc">' + escapeHtml(l.description) + '</p>' +
+            '<div class="home-comp-list" aria-label="อุปกรณ์ในบทเรียน">' + compChips + '</div>' +
+            '<div class="home-card-foot">' +
+                '<span class="home-meta mono">จุดต่อสายมาตรฐาน ~' + targetCount + ' เส้น · ' + (l.hints || []).length + ' ขั้นตอน</span>' +
+                '<button type="button" class="primary-btn home-enter-btn" data-open-lesson="' + escapeHtml(l.id) + '">' +
+                    (wireCount > 0 ? 'กลับไปต่อสายต่อ →' : 'เข้าห้องปฏิบัติการ →') +
+                '</button>' +
+            '</div>' +
+        '</article>';
+    }).join('');
+
+    return '<header class="top-bar home-top-bar">' +
+            '<div class="top-bar-inner">' +
+                '<div>' +
+                    '<span class="lab-eyebrow">3-PHASE MOTOR CONTROL WIRING LAB</span>' +
+                    '<h1>ห้องปฏิบัติการฝึกต่อสายวงจรควบคุมมอเตอร์ไฟฟ้า</h1>' +
+                    '<p class="subtitle">เลือกใบงานบทเรียนเพื่อเข้าสู่แผงฝึกต่อสายจำลอง 220VAC พร้อมระบบไล่สายไฟ ตรวจลัดวงจร และตรวจให้คะแนนอัตโนมัติ</p>' +
+                '</div>' +
+                '<div class="home-hero-actions">' +
+                    renderThemeToggleBtn() +
+                    '<div class="home-progress-card">' +
+                        '<div class="home-progress-head"><span>ความก้าวหน้าการฝึก</span><strong class="mono">' + passedCount + ' / ' + LESSONS.length + ' บทเรียน (' + progressPct + '%)</strong></div>' +
+                        '<progress class="timer-progress" max="100" value="' + progressPct + '"></progress>' +
+                    '</div>' +
+                    '<button type="button" class="primary-btn" data-open-lesson="' + escapeHtml(activeLesson.id) + '">เข้าบทเรียนล่าสุด (' + escapeHtml(activeLesson.shortTitle) + ') →</button>' +
+                '</div>' +
+            '</div>' +
+        '</header>' +
+        '<main class="home-layout">' +
+            '<section class="home-catalog-head">' +
+                '<div>' +
+                    '<h2>รายการบทเรียนและใบงานฝึกปฏิบัติ (' + visibleLessons.length + ' บทเรียน)</h2>' +
+                    '<p class="subtitle">เรียงตามลำดับทักษะตั้งแต่พื้นฐานสตาร์ททางตรง (DOL) ไปจนถึงระบบควบคุมปั๊มน้ำอัตโนมัติ</p>' +
+                '</div>' +
+                '<div class="cat-filter-row" role="group" aria-label="กรองหมวดหมู่บทเรียน">' + categoryPills + '</div>' +
+            '</section>' +
+            '<section class="home-grid" aria-label="รายการบทเรียน">' + cardsHtml + '</section>' +
+            '<section class="home-guide-strip">' +
+                '<div class="guide-step"><strong>1. ต่อสายและไล่สายง่าย</strong><span>คลิกขั้วต้นทาง → ขั้วปลายทางเพื่อเดินสาย หรือคลิกที่เส้นสายไฟเพื่อไฮไลต์ไล่ดูต้นทาง–ปลายทาง</span></div>' +
+                '<div class="guide-step"><strong>2. จำลองไฟจริง 220VAC &amp; 24VAC</strong><span>เปิดเบรกเกอร์เพื่อกดปุ่ม START/STOP, บิดสวิตช์ MAN/AUTO, จำลองลูกลอย/Flow Switch และโอเวอร์โหลด</span></div>' +
+                '<div class="guide-step"><strong>3. ตรวจงานอัตโนมัติทันที</strong><span>ระบบจำลองกราฟวงจรตรวจทุกสภาวะการทำงานจริง ไม่บังคับลำดับการลากสาย ขอให้วงจรทำงานถูกต้องปลอดภัย</span></div>' +
+            '</section>' +
+        '</main>';
+}
+
+function renderLabHtml() {
     var lesson = currentLesson();
     var wires = currentWires();
     var sim = evaluateNow();
@@ -1413,9 +1730,15 @@ function renderAppHtml() {
 
     return '<header class="top-bar">' +
             '<div class="top-bar-inner">' +
-                '<div><h1>ห้องปฏิบัติการฝึกต่อสายวงจรควบคุมมอเตอร์ (Wiring Lab)</h1>' +
-                '<p class="subtitle">' + escapeHtml(lesson.title) + ' — ' + escapeHtml(lesson.description) + '</p></div>' +
-                renderBanner(sim) +
+                '<div class="lab-title-row">' +
+                    '<button type="button" class="back-home-btn" data-go-home="1">← หน้าโฮมเลือกบทเรียน</button>' +
+                    '<div><h1>บทที่ ' + escapeHtml(lesson.number || '') + ': ' + escapeHtml(lesson.title) + '</h1>' +
+                    '<p class="subtitle">' + escapeHtml(lesson.description) + '</p></div>' +
+                '</div>' +
+                '<div class="lab-header-right">' +
+                    renderBanner(sim) +
+                    renderThemeToggleBtn() +
+                '</div>' +
             '</div>' +
             '<div class="catalog-bar">' +
                 '<div class="cat-filter-row" role="group" aria-label="หมวดหมู่บทเรียน">' + categoryPills + '</div>' +
@@ -1444,10 +1767,10 @@ function renderAppHtml() {
                     timerHtml +
                 '</section>' +
                 '<section class="card">' +
-                    '<h2>2. เครื่องมือเดินสาย (' + wires.length + ' เส้น)</h2>' +
-                    '<div class="wire-color-row">' +
-                        '<button type="button" class="tool-btn" data-wire-color="live" aria-pressed="' + (appState.wireColor === 'live') + '">สายไฟ (L)</button>' +
-                        '<button type="button" class="tool-btn" data-wire-color="neutral" aria-pressed="' + (appState.wireColor === 'neutral') + '">สายนิวทรัล (N)</button>' +
+                    '<h2>2. เครื่องมือเดินสาย (' + wires.length + ' เส้น · บันทึกอัตโนมัติ)</h2>' +
+                    '<div class="auto-color-note">' +
+                        '<span class="leg-item"><span class="swatch sw-cable-live"></span>สายไฟ (L) เปลี่ยนสีอัตโนมัติ</span>' +
+                        '<span class="leg-item"><span class="swatch sw-cable-neutral"></span>สายนิวทรัล (N / A2 / X2)</span>' +
                     '</div>' +
                     '<div class="action-stack">' +
                         '<button type="button" class="primary-btn" data-action="grade">ตรวจวงจรอัตโนมัติ (Grade)</button>' +
@@ -1464,9 +1787,11 @@ function renderAppHtml() {
                     '<div class="board-head">' +
                         '<h2>แผงฝึกต่อสาย (คลิกขั้วต้นทาง → ขั้วปลายทาง' + (appState.selectedTerminal ? ' · กำลังลอกจากขั้ว ' + escapeHtml(appState.selectedTerminal) : '') + ')</h2>' +
                         '<div class="legend">' +
-                            '<span class="leg-item"><span class="swatch sw-live"></span>ไฟเข้า (Live 220V)</span>' +
-                            '<span class="leg-item"><span class="swatch sw-neutral"></span>นิวทรัล (N)</span>' +
-                            '<span class="leg-item"><span class="swatch sw-dead"></span>ยังไม่มีไฟ</span>' +
+                            '<span class="leg-item"><span class="swatch sw-live"></span>ไฟวิ่ง (Live 220V)</span>' +
+                            '<span class="leg-item"><span class="swatch sw-neutral"></span>สายนิวทรัล (N แสดงตลอด)</span>' +
+                            '<span class="leg-item"><span class="swatch sw-dead"></span>' +
+                                (appState.powerOn ? 'ซ่อนสายที่ไม่มีไฟวิ่ง (ปิดเบรกเกอร์เพื่อดูทุกเส้น)' : 'โหมดต่อสาย (แสดงสายครบทุกเส้น)') +
+                            '</span>' +
                         '</div>' +
                     '</div>' +
                     wireInspectorHtml +
@@ -1476,8 +1801,17 @@ function renderAppHtml() {
         '</main>';
 }
 
+function renderAppHtml() {
+    var inner = appState.view === 'home' ? renderHomeHtml() : renderLabHtml();
+    return '<div class="app-theme-shell" data-theme="' + escapeHtml(appState.theme) + '">' + inner + '</div>';
+}
+
 function renderApp() {
     if (typeof document === 'undefined') return;
+    if (document.documentElement) {
+        document.documentElement.setAttribute('data-theme', appState.theme);
+    }
+    savePersistedState();
     var root = document.getElementById('appRoot');
     if (root) root.innerHTML = renderAppHtml();
 }
@@ -1486,6 +1820,7 @@ function handleTerminalClick(termId) {
     appState.selectedWireIndex = null;
     if (!appState.selectedTerminal) {
         appState.selectedTerminal = termId;
+        appState.wireColor = isNeutralTerminalId(termId) ? 'neutral' : 'live';
         renderApp();
         return;
     }
@@ -1496,7 +1831,9 @@ function handleTerminalClick(termId) {
     }
     var wires = currentWires().slice();
     if (!wireExists(wires, appState.selectedTerminal, termId)) {
-        wires.push({ from: appState.selectedTerminal, to: termId, color: appState.wireColor });
+        var autoColor = inferWireColor(appState.selectedTerminal, termId, wires);
+        appState.wireColor = autoColor;
+        wires.push({ from: appState.selectedTerminal, to: termId, color: autoColor });
         setCurrentWires(wires);
         appState.gradeResult = null;
     }
@@ -1514,9 +1851,50 @@ function deleteSelectedWire() {
     renderApp();
 }
 
+function switchLesson(nextLessonId) {
+    appState.lessonId = nextLessonId;
+    appState.view = 'lab';
+    appState.selectedTerminal = null;
+    appState.selectedWireIndex = null;
+    appState.powerOn = false;
+    appState.overloadTripped = false;
+    appState.selectorMode = 'OFF';
+    appState.tankLow = false;
+    appState.flowActive = false;
+    appState.coils = {};
+    appState.elapsedSeconds = 0;
+    appState.t1TimedOut = false;
+    appState.hintStep = 0;
+    appState.gradeResult = null;
+    stopTimerLoop();
+}
+
 function onDocClick(event) {
     var target = event.target;
     if (!target || !target.closest) return;
+
+    if (target.closest('[data-toggle-theme]')) {
+        appState.theme = appState.theme === 'light' ? 'dark' : 'light';
+        renderApp();
+        return;
+    }
+
+    if (target.closest('[data-go-home]')) {
+        appState.view = 'home';
+        appState.selectedTerminal = null;
+        appState.selectedWireIndex = null;
+        appState.powerOn = false;
+        stopTimerLoop();
+        renderApp();
+        return;
+    }
+
+    var openBtn = target.closest('[data-open-lesson]');
+    if (openBtn) {
+        switchLesson(openBtn.getAttribute('data-open-lesson'));
+        renderApp();
+        return;
+    }
 
     var catBtn = target.closest('[data-cat-filter]');
     if (catBtn) {
@@ -1527,20 +1905,7 @@ function onDocClick(event) {
 
     var lessonBtn = target.closest('[data-lesson]');
     if (lessonBtn) {
-        appState.lessonId = lessonBtn.getAttribute('data-lesson');
-        appState.selectedTerminal = null;
-        appState.selectedWireIndex = null;
-        appState.powerOn = false;
-        appState.overloadTripped = false;
-        appState.selectorMode = 'OFF';
-        appState.tankLow = false;
-        appState.flowActive = false;
-        appState.coils = {};
-        appState.elapsedSeconds = 0;
-        appState.t1TimedOut = false;
-        appState.hintStep = 0;
-        appState.gradeResult = null;
-        stopTimerLoop();
+        switchLesson(lessonBtn.getAttribute('data-lesson'));
         renderApp();
         return;
     }
@@ -1682,6 +2047,7 @@ function onDocInput(event) {
 }
 
 if (typeof document !== 'undefined') {
+    loadPersistedState();
     document.addEventListener('click', onDocClick);
     document.addEventListener('keydown', onDocKeyDown);
     document.addEventListener('input', onDocInput);

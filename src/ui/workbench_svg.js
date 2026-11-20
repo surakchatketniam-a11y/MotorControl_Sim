@@ -10,35 +10,108 @@ function findTerminal(lesson, termId) {
     return null;
 }
 
-// คำนวณเส้นทางสายไฟแบบรางสายไฟ (Wire Duct Routing) เพื่อให้อ่านง่ายไม่พันกัน
-function buildWirePath(a, b, idx) {
-    var laneOffset = ((idx % 9) - 4) * 9;
+function getVerticalRiserChannels(lesson) {
+    var bottomComps = (lesson.components || []).filter(function (c) {
+        return c.y >= 300;
+    }).slice().sort(function (a, b) {
+        return a.x - b.x;
+    });
+
+    if (bottomComps.length === 0) return [24, 968];
+
+    var channels = [];
+    var first = bottomComps[0];
+    if (first.x >= 44) {
+        channels.push(first.x - 16);
+    } else {
+        channels.push(15);
+    }
+
+    for (var i = 0; i < bottomComps.length - 1; i++) {
+        var rightEdge = bottomComps[i].x + bottomComps[i].w;
+        var nextLeft = bottomComps[i + 1].x;
+        if (nextLeft - rightEdge >= 14) {
+            channels.push(Math.round((rightEdge + nextLeft) / 2));
+        }
+    }
+
+    var last = bottomComps[bottomComps.length - 1];
+    var lastRight = last.x + last.w;
+    if (lastRight <= 952) {
+        channels.push(lastRight + 16);
+    } else {
+        channels.push(975);
+    }
+    return channels;
+}
+
+function pickNearestRiserX(lesson, botX, targetX, idx) {
+    var channels = getVerticalRiserChannels(lesson);
+    var bestX = channels[0];
+    var bestCost = Infinity;
+    for (var i = 0; i < channels.length; i++) {
+        var cx = channels[i];
+        var cost = Math.abs(cx - botX) + 0.35 * Math.abs(cx - targetX);
+        if (cost < bestCost) {
+            bestCost = cost;
+            bestX = cx;
+        }
+    }
+    var laneShift = ((idx % 3) - 1) * 3;
+    return bestX + laneShift;
+}
+
+// คำนวณเส้นทางสายไฟให้วิ่งอยู่ในรางเก็บสาย (Wire Duct Routing) ทั้งแนวนอนและแนวตั้ง โดยไม่พาดทับตัวอุปกรณ์
+function buildWirePath(a, b, idx, lesson) {
     var isTopA = a.y < 200;
     var isTopB = b.y < 200;
     var isBottomA = a.y > 420;
     var isBottomB = b.y > 420;
 
-    // สายแถวบนด้วยกัน (เช่น L -> 95, 96 -> S1_1, 98 -> H3_X1, X2 -> N)
+    // 1. สายแถวบนด้วยกัน (y=132 <-> y=132) -> ลงเข้าโซนบนของรางสายไฟกลาง (y=194..226)
     if (isTopA && isTopB) {
-        var yTop = 174 + (idx % 6) * 9;
+        var yTop = 194 + (idx % 5) * 8;
         return 'M ' + a.x + ' ' + a.y + ' L ' + a.x + ' ' + yTop + ' L ' + b.x + ' ' + yTop + ' L ' + b.x + ' ' + b.y;
     }
-    // สายแถวล่างสุด (สายนิวทรัล A2 <-> A2)
+
+    // 2. สายขั้วบนของอุปกรณ์แถวล่างด้วยกัน (y=335 <-> y=335) -> ขึ้นเข้าโซนล่างของรางสายไฟกลาง (y=252..282)
+    if (!isTopA && !isBottomA && !isTopB && !isBottomB) {
+        var yMidLow = 252 + (idx % 5) * 7;
+        return 'M ' + a.x + ' ' + a.y + ' L ' + a.x + ' ' + yMidLow + ' L ' + b.x + ' ' + yMidLow + ' L ' + b.x + ' ' + b.y;
+    }
+
+    // 3. สายแถวล่างสุดด้วยกัน (A1/A2 y=472 <-> y=472) -> ลงเข้าในรางสายไฟล่าง (y=516..544)
     if (isBottomA && isBottomB) {
-        var yBot = 522 + (idx % 4) * 10;
+        var yBot = 516 + (idx % 5) * 7;
         return 'M ' + a.x + ' ' + a.y + ' L ' + a.x + ' ' + yBot + ' L ' + b.x + ' ' + yBot + ' L ' + b.x + ' ' + b.y;
     }
-    // สายเชื่อมระหว่างรางบนกับรางล่าง -> วิ่งผ่านรางสายไฟกลาง (y ≈ 212..284)
-    var midY = 250 + laneOffset;
-    // ถ้าปลายหนึ่งอยู่ด้านล่าง (A1/A2) ให้อ้อมด้านข้างเล็กน้อยไม่ทับตัวอุปกรณ์
+
+    // 4. สายเชื่อมข้ามระดับผ่านรางสายไฟกลาง (y=216..272)
+    var midY = 216 + (idx % 8) * 8;
+    var yBotDuct = 516 + (idx % 5) * 7;
+
+    // ถ้าปลาย A อยู่ขั้วล่าง (A1/A2) -> ลงรางล่าง -> วิ่งออกช่องรางแนวตั้งระหว่างอุปกรณ์ -> ขึ้นรางกลาง -> เข้าปลาย B
     if (isBottomA && !isBottomB) {
-        var sideX = a.x + (a.x < b.x ? -28 : 28);
-        return 'M ' + a.x + ' ' + a.y + ' L ' + a.x + ' 512 L ' + sideX + ' 512 L ' + sideX + ' ' + midY + ' L ' + b.x + ' ' + midY + ' L ' + b.x + ' ' + b.y;
+        var riserX1 = lesson ? pickNearestRiserX(lesson, a.x, b.x, idx) : (a.x < b.x ? 16 : 972);
+        return 'M ' + a.x + ' ' + a.y +
+            ' L ' + a.x + ' ' + yBotDuct +
+            ' L ' + riserX1 + ' ' + yBotDuct +
+            ' L ' + riserX1 + ' ' + midY +
+            ' L ' + b.x + ' ' + midY +
+            ' L ' + b.x + ' ' + b.y;
     }
+
+    // ถ้าปลาย B อยู่ขั้วล่าง (A1/A2) -> จาก A เข้ารางกลาง -> ลงช่องรางแนวตั้งระหว่างอุปกรณ์ -> เข้ารางล่าง -> ขึ้นเข้าขั้ว B
     if (isBottomB && !isBottomA) {
-        var sideX2 = b.x + (b.x < a.x ? -28 : 28);
-        return 'M ' + a.x + ' ' + a.y + ' L ' + a.x + ' ' + midY + ' L ' + sideX2 + ' ' + midY + ' L ' + sideX2 + ' 512 L ' + b.x + ' 512 L ' + b.x + ' ' + b.y;
+        var riserX2 = lesson ? pickNearestRiserX(lesson, b.x, a.x, idx) : (b.x < a.x ? 16 : 972);
+        return 'M ' + a.x + ' ' + a.y +
+            ' L ' + a.x + ' ' + midY +
+            ' L ' + riserX2 + ' ' + midY +
+            ' L ' + riserX2 + ' ' + yBotDuct +
+            ' L ' + b.x + ' ' + yBotDuct +
+            ' L ' + b.x + ' ' + b.y;
     }
+
     return 'M ' + a.x + ' ' + a.y + ' L ' + a.x + ' ' + midY + ' L ' + b.x + ' ' + midY + ' L ' + b.x + ' ' + b.y;
 }
 
@@ -50,9 +123,14 @@ function renderWorkbenchSvg(lesson, wires, sim, ui) {
         : null;
     var tracedWire = selectedWireIdx !== null ? wires[selectedWireIdx] : null;
 
-    // พื้นหลังแผงและรางสายไฟ (DIN Rail + Wire Duct)
+    // พื้นหลังแผงและรางสายไฟ (DIN Rail + Wire Duct แนวนอนและแนวตั้ง)
     parts.push('<rect x="8" y="8" width="1164" height="564" rx="12" class="wb-board" data-clear-selection="1"/>');
-    parts.push('<rect x="18" y="185" width="958" height="108" rx="6" class="wb-duct" data-clear-selection="1"/>');
+    var riserChannels = getVerticalRiserChannels(lesson);
+    riserChannels.forEach(function (rx) {
+        var ductW = (rx <= 18 || rx >= 970) ? 10 : 14;
+        parts.push('<rect x="' + (rx - ductW / 2) + '" y="285" width="' + ductW + '" height="227" class="wb-duct" data-clear-selection="1"/>');
+    });
+    parts.push('<rect x="18" y="185" width="958" height="104" rx="6" class="wb-duct" data-clear-selection="1"/>');
     parts.push('<text x="32" y="205" class="wb-duct-label">รางเดินสายไฟควบคุม (Control Wire Duct) — คลิกขั้วต้นทาง → ปลายทางเพื่อต่อสาย · คลิกที่เส้นสายเพื่อไล่ดูต้นทาง–ปลายทาง</text>');
     parts.push('<rect x="18" y="508" width="958" height="52" rx="6" class="wb-duct" data-clear-selection="1"/>');
     parts.push('<text x="32" y="553" class="wb-duct-label">รางสายนิวทรัลและคอยล์ (Coil &amp; Neutral Duct)</text>');
@@ -89,37 +167,37 @@ function renderWorkbenchSvg(lesson, wires, sim, ui) {
         else if (isCoilOn) boxCls += (c.id === 'K3' || c.id === 'T1' || isRelay) ? ' is-amber' : ' is-green';
 
         var isBottomComp = c.kind === 'contactor' || c.kind === 'timer' || isRelay;
-        var titleY = isBottomComp ? (c.y + 66) : (c.y + 28);
-        var subY = isBottomComp ? (c.y + 84) : (c.y + 48);
+        var titleY = isBottomComp ? (c.y + 82) : (c.y + 24);
+        var subY = isBottomComp ? (c.y + 99) : (c.y + 40);
+        var subText = c.sub;
+        if (c.kind === 'selector') {
+            var modeNow = (ui && ui.selectorMode) ? ui.selectorMode : 'OFF';
+            subText = c.sub + ' · [' + modeNow + ']';
+        }
 
         parts.push('<rect x="' + c.x + '" y="' + c.y + '" width="' + c.w + '" height="' + c.h + '" rx="8" class="' + boxCls + '"/>');
         parts.push('<text x="' + (c.x + c.w / 2) + '" y="' + titleY + '" text-anchor="middle" class="wb-comp-title">' + escapeHtml(c.label) + '</text>');
-        parts.push('<text x="' + (c.x + c.w / 2) + '" y="' + subY + '" text-anchor="middle" class="wb-comp-sub">' + escapeHtml(c.sub) + '</text>');
-
-        if (c.kind === 'selector') {
-            var modeNow = (ui && ui.selectorMode) ? ui.selectorMode : 'OFF';
-            var modeCls = modeNow === 'AUTO' ? 'wb-pill-green' : (modeNow === 'MAN' ? 'wb-pill-amber' : 'wb-pill-off');
-            parts.push('<rect x="' + (c.x + 18) + '" y="' + (c.y + 56) + '" width="' + (c.w - 36) + '" height="22" rx="5" class="' + modeCls + '"/>');
-            parts.push('<text x="' + (c.x + c.w / 2) + '" y="' + (c.y + 71) + '" text-anchor="middle" class="wb-pill-text">' + escapeHtml(modeNow) + '</text>');
-        }
+        parts.push('<text x="' + (c.x + c.w / 2) + '" y="' + subY + '" text-anchor="middle" class="wb-comp-sub">' + escapeHtml(subText) + '</text>');
 
         // ป้ายสถานะคอยล์ตรงกลาง Contactor / Relay / Timer
         if (isBottomComp) {
             var pillText = isCoilOn ? 'ENERGIZED (ON)' : 'DE-ENERGIZED (OFF)';
             var pillCls = isCoilOn ? ((c.id === 'K3' || c.id === 'T1' || isRelay) ? 'wb-pill-amber' : 'wb-pill-green') : 'wb-pill-off';
-            parts.push('<rect x="' + (c.x + 16) + '" y="' + (c.y + 96) + '" width="' + (c.w - 32) + '" height="28" rx="6" class="' + pillCls + '"/>');
-            parts.push('<text x="' + (c.x + c.w / 2) + '" y="' + (c.y + 114) + '" text-anchor="middle" class="wb-pill-text">' + pillText + '</text>');
+            parts.push('<rect x="' + (c.x + 16) + '" y="' + (c.y + 110) + '" width="' + (c.w - 32) + '" height="26" rx="6" class="' + pillCls + '"/>');
+            parts.push('<text x="' + (c.x + c.w / 2) + '" y="' + (c.y + 127) + '" text-anchor="middle" class="wb-pill-text">' + pillText + '</text>');
             if (isRelay) {
-                parts.push('<text x="' + (c.x + c.w / 2) + '" y="' + (c.y + 150) + '" text-anchor="middle" class="wb-comp-sub">คอยล์ 24VAC (ต่อผ่านหม้อแปลงแล้ว)</text>');
+                parts.push('<text x="' + (c.x + c.w / 2) + '" y="' + (c.y + 162) + '" text-anchor="middle" class="wb-comp-sub">คอยล์ 24VAC (ต่อผ่านหม้อแปลงแล้ว)</text>');
             }
         }
     });
 
-    // วาดสัญลักษณ์หน้าสัมผัสภายในของอุปกรณ์ (Internal Contacts)
+    // วาดสัญลักษณ์หน้าสัมผัสภายในของอุปกรณ์ (Internal Contacts พร้อมขาตั้งและจุดสัมผัสชัดเจน)
     lesson.contacts.forEach(function (ct) {
         var t1 = findTerminal(lesson, ct.from);
         var t2 = findTerminal(lesson, ct.to);
         if (!t1 || !t2) return;
+        var leftT = t1.x <= t2.x ? t1 : t2;
+        var rightT = t1.x <= t2.x ? t2 : t1;
         var closed = isContactClosed(ct, {
             overloadTripped: ui.overloadTripped,
             stopPressed: ui.stopPressed,
@@ -130,13 +208,28 @@ function renderWorkbenchSvg(lesson, wires, sim, ui) {
             tankLow: ui.tankLow,
             t1TimedOut: ui.t1TimedOut
         }, sim.coils || {});
-        var cy = t1.y < 200 ? (t1.y - 34) : (t1.y + 26);
-        var midX = (t1.x + t2.x) / 2;
+        var isTop = leftT.y < 200;
+        var stemY = isTop ? (leftT.y - 22) : (leftT.y + 8);
+        var cy = isTop ? (leftT.y - 33) : (leftT.y + 22);
+        var x1 = leftT.x + 7;
+        var x2 = rightT.x - 7;
         var lineCls = 'wb-contact' + (closed ? ' is-closed' : ' is-open');
+        var isNcType = ct.type.indexOf('_nc') !== -1;
+
+        // ขาตั้งเชื่อมจากขั้วต่อแต่ละฝั่งไปยังชุดหน้าสัมผัส
+        parts.push('<line x1="' + leftT.x + '" y1="' + stemY + '" x2="' + leftT.x + '" y2="' + cy + '" class="wb-contact-stem"/>');
+        parts.push('<line x1="' + rightT.x + '" y1="' + stemY + '" x2="' + rightT.x + '" y2="' + cy + '" class="wb-contact-stem"/>');
+        parts.push('<circle cx="' + x1 + '" cy="' + cy + '" r="2.2" class="wb-contact-dot"/>');
+        parts.push('<circle cx="' + x2 + '" cy="' + cy + '" r="2.2" class="wb-contact-dot"/>');
+
         if (closed) {
-            parts.push('<line x1="' + (t1.x + 8) + '" y1="' + cy + '" x2="' + (t2.x - 8) + '" y2="' + cy + '" class="' + lineCls + '"/>');
+            // ถ้าเป็นคอนแทค NC ที่ปิดอยู่ วาดขีดตั้งเล็กๆ ด้านขวาให้รู้ว่าเป็นหน้าสัมผัส NC
+            if (isNcType) {
+                parts.push('<line x1="' + x2 + '" y1="' + (cy - 5) + '" x2="' + x2 + '" y2="' + (cy + 5) + '" class="wb-contact-stem"/>');
+            }
+            parts.push('<line x1="' + x1 + '" y1="' + cy + '" x2="' + x2 + '" y2="' + cy + '" class="' + lineCls + '"/>');
         } else {
-            parts.push('<line x1="' + (t1.x + 8) + '" y1="' + cy + '" x2="' + (midX + 6) + '" y2="' + (cy - 14) + '" class="' + lineCls + '"/>');
+            parts.push('<line x1="' + x1 + '" y1="' + cy + '" x2="' + (x2 - 3) + '" y2="' + (cy - 10) + '" class="' + lineCls + '"/>');
         }
     });
 
@@ -158,11 +251,15 @@ function renderWorkbenchSvg(lesson, wires, sim, ui) {
         var a = findTerminal(lesson, w.from);
         var b = findTerminal(lesson, w.to);
         if (!a || !b) return;
-        var d = buildWirePath(a, b, idx);
+        var d = buildWirePath(a, b, idx, lesson);
         var isTraced = selectedWireIdx === idx;
         var isDimmed = selectedWireIdx !== null && !isTraced;
         var isLive = Boolean(sim.powerOn && (sim.liveNodes[w.from] || sim.liveNodes[w.to]));
-        var isNeutral = Boolean(sim.powerOn && !isLive && (sim.neutralNodes[w.from] || sim.neutralNodes[w.to]));
+        var isNeutral = Boolean(
+            (sim.powerOn && !isLive && (sim.neutralNodes[w.from] || sim.neutralNodes[w.to])) ||
+            (sim.powerOn && !isLive && w.color === 'neutral')
+        );
+        var isHiddenOnRun = Boolean(sim.powerOn && !isLive && !isNeutral && !isTraced);
         var cls = 'wb-wire';
         if (sim.shortCircuit && isLive) cls += ' is-short';
         else if (isLive) cls += ' is-live';
@@ -171,9 +268,10 @@ function renderWorkbenchSvg(lesson, wires, sim, ui) {
         else cls += ' color-live';
         if (isTraced) cls += ' is-traced';
         if (isDimmed) cls += ' is-dimmed';
+        if (isHiddenOnRun) cls += ' is-inactive-run';
 
         // เส้นคลิกกว้าง (hit area) + เส้นแสงรอง (เมื่อเลือกไล่สาย) + เส้นสายไฟจริง
-        parts.push('<g class="wb-wire-group' + (isTraced ? ' is-traced' : '') + '" data-select-wire="' + idx + '">' +
+        parts.push('<g class="wb-wire-group' + (isTraced ? ' is-traced' : '') + (isHiddenOnRun ? ' is-inactive-run' : '') + '" data-select-wire="' + idx + '">' +
             '<path d="' + d + '" class="wb-wire-hit"/>' +
             (isTraced ? '<path d="' + d + '" class="wb-wire-halo"/>' : '') +
             '<path d="' + d + '" class="' + cls + '"/>' +
@@ -195,7 +293,7 @@ function renderWorkbenchSvg(lesson, wires, sim, ui) {
         else if (t.role === 'live') pinCls += ' role-live';
         else if (t.role === 'neutral') pinCls += ' role-neutral';
 
-        var labelY = t.y < 200 ? (t.y - 14) : (t.y > 420 ? (t.y - 14) : (t.y - 14));
+        var labelY = t.y - 13;
         parts.push('<g class="wb-term" data-term="' + escapeHtml(t.id) + '" role="button" tabindex="0" aria-label="ขั้วต่อ ' + escapeHtml(t.id) + '">' +
             '<circle cx="' + t.x + '" cy="' + t.y + '" r="15" class="wb-pin-hit"/>' +
             (isSelected ? '<circle cx="' + t.x + '" cy="' + t.y + '" r="13" class="wb-pin-ring"/>' : '') +

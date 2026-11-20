@@ -2,6 +2,8 @@
 // MotorControl_Sim - UI: Interactive Desktop Wiring Lab App
 // ==============================================================
 
+var STORAGE_KEY = 'motor_control_sim_state_v1';
+
 function createEmptyWiresMap() {
     var map = {};
     for (var i = 0; i < LESSONS.length; i++) {
@@ -10,7 +12,111 @@ function createEmptyWiresMap() {
     return map;
 }
 
+function sanitizeWiresForLesson(lesson, rawWires) {
+    if (!Array.isArray(rawWires)) return [];
+    var validTerms = {};
+    (lesson.terminals || []).forEach(function (t) { validTerms[t.id] = true; });
+    var clean = [];
+    rawWires.forEach(function (w) {
+        if (w && typeof w.from === 'string' && typeof w.to === 'string' &&
+            validTerms[w.from] && validTerms[w.to] && w.from !== w.to) {
+            clean.push({
+                from: w.from,
+                to: w.to,
+                color: w.color === 'neutral' ? 'neutral' : 'live'
+            });
+        }
+    });
+    return clean;
+}
+
+function serializePersistedState() {
+    return JSON.stringify({
+        theme: appState.theme,
+        view: appState.view,
+        lessonId: appState.lessonId,
+        categoryFilter: appState.categoryFilter,
+        wiresByLesson: appState.wiresByLesson,
+        passedLessons: appState.passedLessons,
+        wireColor: appState.wireColor,
+        selectorMode: appState.selectorMode,
+        presetSeconds: appState.presetSeconds,
+        hintStep: appState.hintStep
+    });
+}
+
+function applyPersistedStateJson(rawJson) {
+    if (!rawJson) return false;
+    try {
+        var data = JSON.parse(rawJson);
+        if (!data || typeof data !== 'object') return false;
+        if (data.theme === 'dark' || data.theme === 'light') {
+            appState.theme = data.theme;
+        }
+        if (data.view === 'home' || data.view === 'lab') {
+            appState.view = data.view;
+        }
+        if (typeof data.lessonId === 'string' && getLessonById(data.lessonId).id === data.lessonId) {
+            appState.lessonId = data.lessonId;
+        }
+        if (typeof data.categoryFilter === 'string') {
+            appState.categoryFilter = data.categoryFilter;
+        }
+        if (data.wireColor === 'live' || data.wireColor === 'neutral') {
+            appState.wireColor = data.wireColor;
+        }
+        if (data.selectorMode === 'MAN' || data.selectorMode === 'OFF' || data.selectorMode === 'AUTO') {
+            appState.selectorMode = data.selectorMode;
+        }
+        if (typeof data.presetSeconds === 'number' && data.presetSeconds >= 2 && data.presetSeconds <= 12) {
+            appState.presetSeconds = data.presetSeconds;
+        }
+        if (typeof data.hintStep === 'number' && data.hintStep >= 0) {
+            appState.hintStep = data.hintStep;
+        }
+        if (data.passedLessons && typeof data.passedLessons === 'object') {
+            var nextPassed = {};
+            for (var i = 0; i < LESSONS.length; i++) {
+                var lid = LESSONS[i].id;
+                if (data.passedLessons[lid]) nextPassed[lid] = true;
+            }
+            appState.passedLessons = nextPassed;
+        }
+        if (data.wiresByLesson && typeof data.wiresByLesson === 'object') {
+            var nextWires = createEmptyWiresMap();
+            for (var j = 0; j < LESSONS.length; j++) {
+                var les = LESSONS[j];
+                nextWires[les.id] = sanitizeWiresForLesson(les, data.wiresByLesson[les.id]);
+            }
+            appState.wiresByLesson = nextWires;
+        }
+        return true;
+    } catch (e) {
+        return false;
+    }
+}
+
+function savePersistedState() {
+    if (typeof localStorage === 'undefined') return;
+    try {
+        localStorage.setItem(STORAGE_KEY, serializePersistedState());
+    } catch (e) {
+        // ignore quota or private mode errors
+    }
+}
+
+function loadPersistedState() {
+    if (typeof localStorage === 'undefined') return false;
+    try {
+        return applyPersistedStateJson(localStorage.getItem(STORAGE_KEY));
+    } catch (e) {
+        return false;
+    }
+}
+
 var appState = {
+    theme: 'dark', // 'dark' | 'light'
+    view: 'home', // 'home' | 'lab'
     lessonId: LESSONS[0].id,
     categoryFilter: 'ALL',
     wiresByLesson: createEmptyWiresMap(),
@@ -52,6 +158,26 @@ function wireExists(wires, a, b) {
     return wires.some(function (w) {
         return (w.from === a && w.to === b) || (w.from === b && w.to === a);
     });
+}
+
+function isNeutralTerminalId(termId) {
+    if (!termId) return false;
+    return termId === 'N' || /_(A2|X2)$/.test(termId);
+}
+
+function inferWireColor(fromId, toId, wires) {
+    if (isNeutralTerminalId(fromId) || isNeutralTerminalId(toId)) {
+        return 'neutral';
+    }
+    var list = wires || [];
+    for (var i = 0; i < list.length; i++) {
+        var w = list[i];
+        if (w && w.color === 'neutral' &&
+            (w.from === fromId || w.to === fromId || w.from === toId || w.to === toId)) {
+            return 'neutral';
+        }
+    }
+    return 'live';
 }
 
 function evaluateNow() {
@@ -202,7 +328,100 @@ function renderBanner(sim) {
         '<span class="status-dot"></span><span>' + escapeHtml(text) + '</span></div>';
 }
 
-function renderAppHtml() {
+function renderThemeToggleBtn() {
+    var isLight = appState.theme === 'light';
+    return '<button type="button" class="theme-toggle-btn" data-toggle-theme="1" aria-label="สลับโหมดสีหน้าจอ" aria-pressed="' + isLight + '">' +
+        (isLight ? '🌙 โหมดมืด (Dark)' : '☀ โหมดสว่าง (Light)') +
+    '</button>';
+}
+
+function renderHomeHtml() {
+    var categories = getLessonCategories();
+    var passedCount = LESSONS.filter(function (l) { return Boolean(appState.passedLessons[l.id]); }).length;
+    var progressPct = LESSONS.length > 0 ? Math.round((passedCount / LESSONS.length) * 100) : 0;
+    var visibleLessons = LESSONS.filter(function (l) {
+        return appState.categoryFilter === 'ALL' || l.category === appState.categoryFilter;
+    });
+    var activeLesson = currentLesson();
+
+    var categoryPills = '<button type="button" class="cat-pill" data-cat-filter="ALL" aria-pressed="' + (appState.categoryFilter === 'ALL') + '">ทั้งหมด (' + LESSONS.length + ')</button>' +
+        categories.map(function (cat) {
+            var count = LESSONS.filter(function (l) { return l.category === cat; }).length;
+            return '<button type="button" class="cat-pill" data-cat-filter="' + escapeHtml(cat) + '" aria-pressed="' + (appState.categoryFilter === cat) + '">' +
+                escapeHtml(cat) + ' (' + count + ')</button>';
+        }).join('');
+
+    var cardsHtml = visibleLessons.map(function (l) {
+        var passed = Boolean(appState.passedLessons[l.id]);
+        var wireCount = (appState.wiresByLesson[l.id] || []).length;
+        var targetCount = (l.solutionWires || []).length;
+        var diffCls = l.difficulty === 'ขั้นสูง' ? 'diff-hard' : (l.difficulty === 'กลาง' ? 'diff-mid' : 'diff-easy');
+        var statusBadge = passed
+            ? '<span class="home-status is-pass">✓ ผ่านการตรวจแล้ว</span>'
+            : (wireCount > 0
+                ? '<span class="home-status is-wip">กำลังต่อสาย (' + wireCount + ' เส้น)</span>'
+                : '<span class="home-status">พร้อมฝึกปฏิบัติ</span>');
+
+        var compChips = (l.components || []).map(function (c) {
+            return '<span class="comp-chip">' + escapeHtml(c.label) + '</span>';
+        }).join('');
+
+        return '<article class="home-lesson-card' + (passed ? ' is-passed' : '') + '">' +
+            '<div class="home-card-top">' +
+                '<div class="home-card-badges">' +
+                    '<span class="lesson-num">บทที่ ' + escapeHtml(l.number || '') + '</span>' +
+                    '<span class="home-cat-tag">' + escapeHtml(l.category || '') + '</span>' +
+                    '<span class="home-diff-tag ' + diffCls + '">' + escapeHtml(l.difficulty || '') + '</span>' +
+                '</div>' +
+                statusBadge +
+            '</div>' +
+            '<h3 class="home-card-title">' + escapeHtml(l.title) + '</h3>' +
+            '<p class="home-card-desc">' + escapeHtml(l.description) + '</p>' +
+            '<div class="home-comp-list" aria-label="อุปกรณ์ในบทเรียน">' + compChips + '</div>' +
+            '<div class="home-card-foot">' +
+                '<span class="home-meta mono">จุดต่อสายมาตรฐาน ~' + targetCount + ' เส้น · ' + (l.hints || []).length + ' ขั้นตอน</span>' +
+                '<button type="button" class="primary-btn home-enter-btn" data-open-lesson="' + escapeHtml(l.id) + '">' +
+                    (wireCount > 0 ? 'กลับไปต่อสายต่อ →' : 'เข้าห้องปฏิบัติการ →') +
+                '</button>' +
+            '</div>' +
+        '</article>';
+    }).join('');
+
+    return '<header class="top-bar home-top-bar">' +
+            '<div class="top-bar-inner">' +
+                '<div>' +
+                    '<span class="lab-eyebrow">3-PHASE MOTOR CONTROL WIRING LAB</span>' +
+                    '<h1>ห้องปฏิบัติการฝึกต่อสายวงจรควบคุมมอเตอร์ไฟฟ้า</h1>' +
+                    '<p class="subtitle">เลือกใบงานบทเรียนเพื่อเข้าสู่แผงฝึกต่อสายจำลอง 220VAC พร้อมระบบไล่สายไฟ ตรวจลัดวงจร และตรวจให้คะแนนอัตโนมัติ</p>' +
+                '</div>' +
+                '<div class="home-hero-actions">' +
+                    renderThemeToggleBtn() +
+                    '<div class="home-progress-card">' +
+                        '<div class="home-progress-head"><span>ความก้าวหน้าการฝึก</span><strong class="mono">' + passedCount + ' / ' + LESSONS.length + ' บทเรียน (' + progressPct + '%)</strong></div>' +
+                        '<progress class="timer-progress" max="100" value="' + progressPct + '"></progress>' +
+                    '</div>' +
+                    '<button type="button" class="primary-btn" data-open-lesson="' + escapeHtml(activeLesson.id) + '">เข้าบทเรียนล่าสุด (' + escapeHtml(activeLesson.shortTitle) + ') →</button>' +
+                '</div>' +
+            '</div>' +
+        '</header>' +
+        '<main class="home-layout">' +
+            '<section class="home-catalog-head">' +
+                '<div>' +
+                    '<h2>รายการบทเรียนและใบงานฝึกปฏิบัติ (' + visibleLessons.length + ' บทเรียน)</h2>' +
+                    '<p class="subtitle">เรียงตามลำดับทักษะตั้งแต่พื้นฐานสตาร์ททางตรง (DOL) ไปจนถึงระบบควบคุมปั๊มน้ำอัตโนมัติ</p>' +
+                '</div>' +
+                '<div class="cat-filter-row" role="group" aria-label="กรองหมวดหมู่บทเรียน">' + categoryPills + '</div>' +
+            '</section>' +
+            '<section class="home-grid" aria-label="รายการบทเรียน">' + cardsHtml + '</section>' +
+            '<section class="home-guide-strip">' +
+                '<div class="guide-step"><strong>1. ต่อสายและไล่สายง่าย</strong><span>คลิกขั้วต้นทาง → ขั้วปลายทางเพื่อเดินสาย หรือคลิกที่เส้นสายไฟเพื่อไฮไลต์ไล่ดูต้นทาง–ปลายทาง</span></div>' +
+                '<div class="guide-step"><strong>2. จำลองไฟจริง 220VAC &amp; 24VAC</strong><span>เปิดเบรกเกอร์เพื่อกดปุ่ม START/STOP, บิดสวิตช์ MAN/AUTO, จำลองลูกลอย/Flow Switch และโอเวอร์โหลด</span></div>' +
+                '<div class="guide-step"><strong>3. ตรวจงานอัตโนมัติทันที</strong><span>ระบบจำลองกราฟวงจรตรวจทุกสภาวะการทำงานจริง ไม่บังคับลำดับการลากสาย ขอให้วงจรทำงานถูกต้องปลอดภัย</span></div>' +
+            '</section>' +
+        '</main>';
+}
+
+function renderLabHtml() {
     var lesson = currentLesson();
     var wires = currentWires();
     var sim = evaluateNow();
@@ -300,9 +519,15 @@ function renderAppHtml() {
 
     return '<header class="top-bar">' +
             '<div class="top-bar-inner">' +
-                '<div><h1>ห้องปฏิบัติการฝึกต่อสายวงจรควบคุมมอเตอร์ (Wiring Lab)</h1>' +
-                '<p class="subtitle">' + escapeHtml(lesson.title) + ' — ' + escapeHtml(lesson.description) + '</p></div>' +
-                renderBanner(sim) +
+                '<div class="lab-title-row">' +
+                    '<button type="button" class="back-home-btn" data-go-home="1">← หน้าโฮมเลือกบทเรียน</button>' +
+                    '<div><h1>บทที่ ' + escapeHtml(lesson.number || '') + ': ' + escapeHtml(lesson.title) + '</h1>' +
+                    '<p class="subtitle">' + escapeHtml(lesson.description) + '</p></div>' +
+                '</div>' +
+                '<div class="lab-header-right">' +
+                    renderBanner(sim) +
+                    renderThemeToggleBtn() +
+                '</div>' +
             '</div>' +
             '<div class="catalog-bar">' +
                 '<div class="cat-filter-row" role="group" aria-label="หมวดหมู่บทเรียน">' + categoryPills + '</div>' +
@@ -331,10 +556,10 @@ function renderAppHtml() {
                     timerHtml +
                 '</section>' +
                 '<section class="card">' +
-                    '<h2>2. เครื่องมือเดินสาย (' + wires.length + ' เส้น)</h2>' +
-                    '<div class="wire-color-row">' +
-                        '<button type="button" class="tool-btn" data-wire-color="live" aria-pressed="' + (appState.wireColor === 'live') + '">สายไฟ (L)</button>' +
-                        '<button type="button" class="tool-btn" data-wire-color="neutral" aria-pressed="' + (appState.wireColor === 'neutral') + '">สายนิวทรัล (N)</button>' +
+                    '<h2>2. เครื่องมือเดินสาย (' + wires.length + ' เส้น · บันทึกอัตโนมัติ)</h2>' +
+                    '<div class="auto-color-note">' +
+                        '<span class="leg-item"><span class="swatch sw-cable-live"></span>สายไฟ (L) เปลี่ยนสีอัตโนมัติ</span>' +
+                        '<span class="leg-item"><span class="swatch sw-cable-neutral"></span>สายนิวทรัล (N / A2 / X2)</span>' +
                     '</div>' +
                     '<div class="action-stack">' +
                         '<button type="button" class="primary-btn" data-action="grade">ตรวจวงจรอัตโนมัติ (Grade)</button>' +
@@ -351,9 +576,11 @@ function renderAppHtml() {
                     '<div class="board-head">' +
                         '<h2>แผงฝึกต่อสาย (คลิกขั้วต้นทาง → ขั้วปลายทาง' + (appState.selectedTerminal ? ' · กำลังลอกจากขั้ว ' + escapeHtml(appState.selectedTerminal) : '') + ')</h2>' +
                         '<div class="legend">' +
-                            '<span class="leg-item"><span class="swatch sw-live"></span>ไฟเข้า (Live 220V)</span>' +
-                            '<span class="leg-item"><span class="swatch sw-neutral"></span>นิวทรัล (N)</span>' +
-                            '<span class="leg-item"><span class="swatch sw-dead"></span>ยังไม่มีไฟ</span>' +
+                            '<span class="leg-item"><span class="swatch sw-live"></span>ไฟวิ่ง (Live 220V)</span>' +
+                            '<span class="leg-item"><span class="swatch sw-neutral"></span>สายนิวทรัล (N แสดงตลอด)</span>' +
+                            '<span class="leg-item"><span class="swatch sw-dead"></span>' +
+                                (appState.powerOn ? 'ซ่อนสายที่ไม่มีไฟวิ่ง (ปิดเบรกเกอร์เพื่อดูทุกเส้น)' : 'โหมดต่อสาย (แสดงสายครบทุกเส้น)') +
+                            '</span>' +
                         '</div>' +
                     '</div>' +
                     wireInspectorHtml +
@@ -363,8 +590,17 @@ function renderAppHtml() {
         '</main>';
 }
 
+function renderAppHtml() {
+    var inner = appState.view === 'home' ? renderHomeHtml() : renderLabHtml();
+    return '<div class="app-theme-shell" data-theme="' + escapeHtml(appState.theme) + '">' + inner + '</div>';
+}
+
 function renderApp() {
     if (typeof document === 'undefined') return;
+    if (document.documentElement) {
+        document.documentElement.setAttribute('data-theme', appState.theme);
+    }
+    savePersistedState();
     var root = document.getElementById('appRoot');
     if (root) root.innerHTML = renderAppHtml();
 }
@@ -373,6 +609,7 @@ function handleTerminalClick(termId) {
     appState.selectedWireIndex = null;
     if (!appState.selectedTerminal) {
         appState.selectedTerminal = termId;
+        appState.wireColor = isNeutralTerminalId(termId) ? 'neutral' : 'live';
         renderApp();
         return;
     }
@@ -383,7 +620,9 @@ function handleTerminalClick(termId) {
     }
     var wires = currentWires().slice();
     if (!wireExists(wires, appState.selectedTerminal, termId)) {
-        wires.push({ from: appState.selectedTerminal, to: termId, color: appState.wireColor });
+        var autoColor = inferWireColor(appState.selectedTerminal, termId, wires);
+        appState.wireColor = autoColor;
+        wires.push({ from: appState.selectedTerminal, to: termId, color: autoColor });
         setCurrentWires(wires);
         appState.gradeResult = null;
     }
@@ -401,9 +640,50 @@ function deleteSelectedWire() {
     renderApp();
 }
 
+function switchLesson(nextLessonId) {
+    appState.lessonId = nextLessonId;
+    appState.view = 'lab';
+    appState.selectedTerminal = null;
+    appState.selectedWireIndex = null;
+    appState.powerOn = false;
+    appState.overloadTripped = false;
+    appState.selectorMode = 'OFF';
+    appState.tankLow = false;
+    appState.flowActive = false;
+    appState.coils = {};
+    appState.elapsedSeconds = 0;
+    appState.t1TimedOut = false;
+    appState.hintStep = 0;
+    appState.gradeResult = null;
+    stopTimerLoop();
+}
+
 function onDocClick(event) {
     var target = event.target;
     if (!target || !target.closest) return;
+
+    if (target.closest('[data-toggle-theme]')) {
+        appState.theme = appState.theme === 'light' ? 'dark' : 'light';
+        renderApp();
+        return;
+    }
+
+    if (target.closest('[data-go-home]')) {
+        appState.view = 'home';
+        appState.selectedTerminal = null;
+        appState.selectedWireIndex = null;
+        appState.powerOn = false;
+        stopTimerLoop();
+        renderApp();
+        return;
+    }
+
+    var openBtn = target.closest('[data-open-lesson]');
+    if (openBtn) {
+        switchLesson(openBtn.getAttribute('data-open-lesson'));
+        renderApp();
+        return;
+    }
 
     var catBtn = target.closest('[data-cat-filter]');
     if (catBtn) {
@@ -414,20 +694,7 @@ function onDocClick(event) {
 
     var lessonBtn = target.closest('[data-lesson]');
     if (lessonBtn) {
-        appState.lessonId = lessonBtn.getAttribute('data-lesson');
-        appState.selectedTerminal = null;
-        appState.selectedWireIndex = null;
-        appState.powerOn = false;
-        appState.overloadTripped = false;
-        appState.selectorMode = 'OFF';
-        appState.tankLow = false;
-        appState.flowActive = false;
-        appState.coils = {};
-        appState.elapsedSeconds = 0;
-        appState.t1TimedOut = false;
-        appState.hintStep = 0;
-        appState.gradeResult = null;
-        stopTimerLoop();
+        switchLesson(lessonBtn.getAttribute('data-lesson'));
         renderApp();
         return;
     }
@@ -569,6 +836,7 @@ function onDocInput(event) {
 }
 
 if (typeof document !== 'undefined') {
+    loadPersistedState();
     document.addEventListener('click', onDocClick);
     document.addEventListener('keydown', onDocKeyDown);
     document.addEventListener('input', onDocInput);

@@ -45,7 +45,7 @@ var LESSONS = [
             { id: 'S1', kind: 'stop', label: 'S1 (STOP)', sub: 'NC 1-2', x: 356, y: 30, w: 148, h: 120 },
             { id: 'S2', kind: 'start', label: 'S2 (START)', sub: 'NO 3-4', x: 520, y: 30, w: 148, h: 120 }
         ].concat(PILOT_LAMP_COMPONENTS, [
-            { id: 'K1', kind: 'contactor', label: 'K1 (Main)', sub: 'Magnetic Contactor', x: 260, y: 315, w: 320, h: 175 }
+            { id: 'K1', kind: 'contactor', label: 'K1 (Main)', sub: 'Magnetic Contactor', x: 260, y: 305, w: 320, h: 186 }
         ]),
         terminals: [
             { id: 'L', comp: 'PWR', label: 'L', x: 58, y: 132, role: 'live' },
@@ -59,12 +59,12 @@ var LESSONS = [
             { id: 'S2_3', comp: 'S2', label: '3', x: 562, y: 132 },
             { id: 'S2_4', comp: 'S2', label: '4', x: 626, y: 132 }
         ].concat(PILOT_LAMP_TERMINALS, [
-            { id: 'K1_13', comp: 'K1', label: '13(NO)', x: 308, y: 335 },
-            { id: 'K1_14', comp: 'K1', label: '14(NO)', x: 376, y: 335 },
-            { id: 'K1_21', comp: 'K1', label: '21(NC)', x: 464, y: 335 },
-            { id: 'K1_22', comp: 'K1', label: '22(NC)', x: 532, y: 335 },
-            { id: 'K1_A1', comp: 'K1', label: 'A1', x: 360, y: 472 },
-            { id: 'K1_A2', comp: 'K1', label: 'A2', x: 480, y: 472 }
+            { id: 'K1_13', comp: 'K1', label: '13(NO)', x: 308, y: 340 },
+            { id: 'K1_14', comp: 'K1', label: '14(NO)', x: 376, y: 340 },
+            { id: 'K1_21', comp: 'K1', label: '21(NC)', x: 464, y: 340 },
+            { id: 'K1_22', comp: 'K1', label: '22(NC)', x: 532, y: 340 },
+            { id: 'K1_A1', comp: 'K1', label: 'A1', x: 360, y: 474 },
+            { id: 'K1_A2', comp: 'K1', label: 'A2', x: 480, y: 474 }
         ]),
         contacts: [
             { id: 'c_F2', from: 'F2_95', to: 'F2_96', type: 'overload_nc' },
@@ -122,8 +122,8 @@ var LESSONS = [
             { id: 'S2', kind: 'start', label: 'S2 (FWD)', sub: 'NO 3-4', x: 430, y: 30, w: 114, h: 120 },
             { id: 'S3', kind: 'reverse', label: 'S3 (REV)', sub: 'NO 3-4', x: 554, y: 30, w: 114, h: 120 }
         ].concat(PILOT_LAMP_COMPONENTS, [
-            { id: 'K1', kind: 'contactor', label: 'K1 (FWD)', sub: 'หมุนเดินหน้า · 13-14 NO · 21-22/31-32 NC · 43-44 NO', x: 24, y: 315, w: 456, h: 175 },
-            { id: 'K2', kind: 'contactor', label: 'K2 (REV)', sub: 'หมุนถอยหลัง · 13-14 NO · 21-22/31-32 NC · 43-44 NO', x: 504, y: 315, w: 456, h: 175 }
+            { id: 'K1', kind: 'contactor', label: 'K1 (FWD)', sub: 'หมุนเดินหน้า · 13-14 NO · 21-22/31-32 NC · 43-44 NO', x: 24, y: 305, w: 456, h: 186 },
+            { id: 'K2', kind: 'contactor', label: 'K2 (REV)', sub: 'หมุนถอยหลัง · 13-14 NO · 21-22/31-32 NC · 43-44 NO', x: 504, y: 305, w: 456, h: 186 }
         ]),
         terminals: [
             { id: 'L', comp: 'PWR', label: 'L', x: 48, y: 132, role: 'live' },
@@ -140,27 +140,27 @@ var LESSONS = [
             { id: 'S3_4', comp: 'S3', label: '4', x: 636, y: 132 }
         ].concat(PILOT_LAMP_TERMINALS, [
             // K1 terminals
-            { id: 'K1_13', comp: 'K1', label: '13', x: 56, y: 335 },
-            { id: 'K1_14', comp: 'K1', label: '14', x: 108, y: 335 },
-            { id: 'K1_21', comp: 'K1', label: '21', x: 168, y: 335 },
-            { id: 'K1_22', comp: 'K1', label: '22', x: 220, y: 335 },
-            { id: 'K1_31', comp: 'K1', label: '31', x: 280, y: 335 },
-            { id: 'K1_32', comp: 'K1', label: '32', x: 332, y: 335 },
-            { id: 'K1_43', comp: 'K1', label: '43', x: 392, y: 335 },
-            { id: 'K1_44', comp: 'K1', label: '44', x: 444, y: 335 },
-            { id: 'K1_A1', comp: 'K1', label: 'A1', x: 180, y: 472 },
-            { id: 'K1_A2', comp: 'K1', label: 'A2', x: 320, y: 472 },
+            { id: 'K1_13', comp: 'K1', label: '13', x: 56, y: 340 },
+            { id: 'K1_14', comp: 'K1', label: '14', x: 108, y: 340 },
+            { id: 'K1_21', comp: 'K1', label: '21', x: 168, y: 340 },
+            { id: 'K1_22', comp: 'K1', label: '22', x: 220, y: 340 },
+            { id: 'K1_31', comp: 'K1', label: '31', x: 280, y: 340 },
+            { id: 'K1_32', comp: 'K1', label: '32', x: 332, y: 340 },
+            { id: 'K1_43', comp: 'K1', label: '43', x: 392, y: 340 },
+            { id: 'K1_44', comp: 'K1', label: '44', x: 444, y: 340 },
+            { id: 'K1_A1', comp: 'K1', label: 'A1', x: 180, y: 474 },
+            { id: 'K1_A2', comp: 'K1', label: 'A2', x: 320, y: 474 },
             // K2 terminals
-            { id: 'K2_13', comp: 'K2', label: '13', x: 536, y: 335 },
-            { id: 'K2_14', comp: 'K2', label: '14', x: 588, y: 335 },
-            { id: 'K2_21', comp: 'K2', label: '21', x: 648, y: 335 },
-            { id: 'K2_22', comp: 'K2', label: '22', x: 700, y: 335 },
-            { id: 'K2_31', comp: 'K2', label: '31', x: 760, y: 335 },
-            { id: 'K2_32', comp: 'K2', label: '32', x: 812, y: 335 },
-            { id: 'K2_43', comp: 'K2', label: '43', x: 872, y: 335 },
-            { id: 'K2_44', comp: 'K2', label: '44', x: 924, y: 335 },
-            { id: 'K2_A1', comp: 'K2', label: 'A1', x: 660, y: 472 },
-            { id: 'K2_A2', comp: 'K2', label: 'A2', x: 800, y: 472 }
+            { id: 'K2_13', comp: 'K2', label: '13', x: 536, y: 340 },
+            { id: 'K2_14', comp: 'K2', label: '14', x: 588, y: 340 },
+            { id: 'K2_21', comp: 'K2', label: '21', x: 648, y: 340 },
+            { id: 'K2_22', comp: 'K2', label: '22', x: 700, y: 340 },
+            { id: 'K2_31', comp: 'K2', label: '31', x: 760, y: 340 },
+            { id: 'K2_32', comp: 'K2', label: '32', x: 812, y: 340 },
+            { id: 'K2_43', comp: 'K2', label: '43', x: 872, y: 340 },
+            { id: 'K2_44', comp: 'K2', label: '44', x: 924, y: 340 },
+            { id: 'K2_A1', comp: 'K2', label: 'A1', x: 660, y: 474 },
+            { id: 'K2_A2', comp: 'K2', label: 'A2', x: 800, y: 474 }
         ]),
         contacts: [
             { id: 'c_F2', from: 'F2_95', to: 'F2_96', type: 'overload_nc' },
@@ -240,10 +240,10 @@ var LESSONS = [
             { id: 'S1', kind: 'stop', label: 'S1 (STOP)', sub: 'NC 1-2', x: 356, y: 30, w: 148, h: 120 },
             { id: 'S2', kind: 'start', label: 'S2 (START)', sub: 'NO 3-4', x: 520, y: 30, w: 148, h: 120 }
         ].concat(PILOT_LAMP_COMPONENTS, [
-            { id: 'K1', kind: 'contactor', label: 'K1 (Main)', sub: 'แมกเนติกหลัก', x: 24, y: 315, w: 260, h: 175 },
-            { id: 'T1', kind: 'timer', label: 'T1 (Timer)', sub: 'หน่วงเวลา Y→Δ', x: 304, y: 315, w: 224, h: 175 },
-            { id: 'K3', kind: 'contactor', label: 'K3 (Star - Y)', sub: 'แมกเนติกสตาร์', x: 548, y: 315, w: 196, h: 175 },
-            { id: 'K2', kind: 'contactor', label: 'K2 (Delta - Δ)', sub: 'แมกเนติกเดลต้า', x: 764, y: 315, w: 196, h: 175 }
+            { id: 'K1', kind: 'contactor', label: 'K1 (Main)', sub: 'แมกเนติกหลัก', x: 24, y: 305, w: 260, h: 186 },
+            { id: 'T1', kind: 'timer', label: 'T1 (Timer)', sub: 'หน่วงเวลา Y→Δ', x: 304, y: 305, w: 224, h: 186 },
+            { id: 'K3', kind: 'contactor', label: 'K3 (Star - Y)', sub: 'แมกเนติกสตาร์', x: 548, y: 305, w: 196, h: 186 },
+            { id: 'K2', kind: 'contactor', label: 'K2 (Delta - Δ)', sub: 'แมกเนติกเดลต้า', x: 764, y: 305, w: 196, h: 186 }
         ]),
         terminals: [
             { id: 'L', comp: 'PWR', label: 'L', x: 58, y: 132, role: 'live' },
@@ -258,28 +258,28 @@ var LESSONS = [
             { id: 'S2_4', comp: 'S2', label: '4', x: 626, y: 132 }
         ].concat(PILOT_LAMP_TERMINALS, [
             // K1
-            { id: 'K1_13', comp: 'K1', label: '13', x: 58, y: 335 },
-            { id: 'K1_14', comp: 'K1', label: '14', x: 114, y: 335 },
-            { id: 'K1_21', comp: 'K1', label: '21(NC)', x: 184, y: 335 },
-            { id: 'K1_22', comp: 'K1', label: '22(NC)', x: 244, y: 335 },
-            { id: 'K1_A1', comp: 'K1', label: 'A1', x: 96, y: 472 },
-            { id: 'K1_A2', comp: 'K1', label: 'A2', x: 208, y: 472 },
-            // T1
-            { id: 'T1_15', comp: 'T1', label: '15(C)', x: 348, y: 335 },
-            { id: 'T1_16', comp: 'T1', label: '16(NC)', x: 416, y: 335 },
-            { id: 'T1_18', comp: 'T1', label: '18(NO)', x: 484, y: 335 },
-            { id: 'T1_A1', comp: 'T1', label: 'A1', x: 368, y: 472 },
-            { id: 'T1_A2', comp: 'T1', label: 'A2', x: 464, y: 472 },
+            { id: 'K1_13', comp: 'K1', label: '13', x: 58, y: 340 },
+            { id: 'K1_14', comp: 'K1', label: '14', x: 114, y: 340 },
+            { id: 'K1_21', comp: 'K1', label: '21(NC)', x: 184, y: 340 },
+            { id: 'K1_22', comp: 'K1', label: '22(NC)', x: 244, y: 340 },
+            { id: 'K1_A1', comp: 'K1', label: 'A1', x: 96, y: 474 },
+            { id: 'K1_A2', comp: 'K1', label: 'A2', x: 208, y: 474 },
+            // T1 (วาง 15(C) ไว้ตรงกลางระหว่าง 16(NC) และ 18(NO) เพื่อไม่ให้สัญลักษณ์คอนแทคทับกัน)
+            { id: 'T1_16', comp: 'T1', label: '16(NC)', x: 348, y: 340 },
+            { id: 'T1_15', comp: 'T1', label: '15(C)', x: 416, y: 340 },
+            { id: 'T1_18', comp: 'T1', label: '18(NO)', x: 484, y: 340 },
+            { id: 'T1_A1', comp: 'T1', label: 'A1', x: 368, y: 474 },
+            { id: 'T1_A2', comp: 'T1', label: 'A2', x: 464, y: 474 },
             // K3 (Star)
-            { id: 'K3_21', comp: 'K3', label: '21(NC)', x: 600, y: 335 },
-            { id: 'K3_22', comp: 'K3', label: '22(NC)', x: 692, y: 335 },
-            { id: 'K3_A1', comp: 'K3', label: 'A1', x: 600, y: 472 },
-            { id: 'K3_A2', comp: 'K3', label: 'A2', x: 692, y: 472 },
+            { id: 'K3_21', comp: 'K3', label: '21(NC)', x: 600, y: 340 },
+            { id: 'K3_22', comp: 'K3', label: '22(NC)', x: 692, y: 340 },
+            { id: 'K3_A1', comp: 'K3', label: 'A1', x: 600, y: 474 },
+            { id: 'K3_A2', comp: 'K3', label: 'A2', x: 692, y: 474 },
             // K2 (Delta)
-            { id: 'K2_21', comp: 'K2', label: '21(NC)', x: 816, y: 335 },
-            { id: 'K2_22', comp: 'K2', label: '22(NC)', x: 908, y: 335 },
-            { id: 'K2_A1', comp: 'K2', label: 'A1', x: 816, y: 472 },
-            { id: 'K2_A2', comp: 'K2', label: 'A2', x: 908, y: 472 }
+            { id: 'K2_21', comp: 'K2', label: '21(NC)', x: 816, y: 340 },
+            { id: 'K2_22', comp: 'K2', label: '22(NC)', x: 908, y: 340 },
+            { id: 'K2_A1', comp: 'K2', label: 'A1', x: 816, y: 474 },
+            { id: 'K2_A2', comp: 'K2', label: 'A2', x: 908, y: 474 }
         ]),
         contacts: [
             { id: 'c_F2', from: 'F2_95', to: 'F2_96', type: 'overload_nc' },
@@ -362,10 +362,10 @@ var LESSONS = [
             { id: 'H2', kind: 'lamp', lampColor: 'red', label: 'H2 (OFF)', sub: 'แดง ปั๊มหยุด', x: 704, y: 30, w: 84, h: 120 },
             { id: 'H3', kind: 'lamp', lampColor: 'amber', label: 'H3 (OL)', sub: 'เหลือง ทริป', x: 796, y: 30, w: 84, h: 120 },
             { id: 'H4', kind: 'lamp', lampColor: 'red', label: 'H4 (ALARM)', sub: 'แดง น้ำแห้ง', x: 888, y: 30, w: 84, h: 120 },
-            { id: 'K1', kind: 'contactor', label: 'K1 (Pump)', sub: 'แมกเนติกปั๊มน้ำ', x: 24, y: 315, w: 230, h: 175 },
-            { id: 'R1', kind: 'relay', sensorKey: 'flowActive', label: 'R1 (Flow s0)', sub: 'MY2N 24VAC · 9-5 NO / 9-1 NC', x: 274, y: 315, w: 204, h: 175 },
-            { id: 'R2', kind: 'relay', sensorKey: 'tankLow', label: 'R2 (Tank s1)', sub: 'MY2N 24VAC · 9-5 / 12-8 NO', x: 498, y: 315, w: 220, h: 175 },
-            { id: 'T1', kind: 'timer', label: 'T1 (Dry-Run)', sub: '8-5 NC / 1-3 NO', x: 738, y: 315, w: 234, h: 175 }
+            { id: 'K1', kind: 'contactor', label: 'K1 (Pump)', sub: 'แมกเนติกปั๊มน้ำ', x: 24, y: 305, w: 230, h: 186 },
+            { id: 'R1', kind: 'relay', sensorKey: 'flowActive', label: 'R1 (Flow s0)', sub: 'MY2N 24VAC · 9-5 NO / 9-1 NC', x: 274, y: 305, w: 204, h: 186 },
+            { id: 'R2', kind: 'relay', sensorKey: 'tankLow', label: 'R2 (Tank s1)', sub: 'MY2N 24VAC · 9-5 / 12-8 NO', x: 498, y: 305, w: 220, h: 186 },
+            { id: 'T1', kind: 'timer', label: 'T1 (Dry-Run)', sub: '8-5 NC / 1-3 NO', x: 738, y: 305, w: 234, h: 186 }
         ],
         terminals: [
             { id: 'L', comp: 'PWR', label: 'L', x: 44, y: 132, role: 'live' },
@@ -374,8 +374,8 @@ var LESSONS = [
             { id: 'F2_96', comp: 'F2', label: '96', x: 168, y: 132 },
             { id: 'F2_97', comp: 'F2', label: '97', x: 204, y: 132 },
             { id: 'F2_98', comp: 'F2', label: '98', x: 238, y: 132 },
-            { id: 'SE_C', comp: 'SE', label: 'C', x: 294, y: 132 },
-            { id: 'SE_M', comp: 'SE', label: 'MAN', x: 331, y: 132 },
+            { id: 'SE_M', comp: 'SE', label: 'MAN', x: 294, y: 132 },
+            { id: 'SE_C', comp: 'SE', label: 'C', x: 331, y: 132 },
             { id: 'SE_A', comp: 'SE', label: 'AUTO', x: 368, y: 132 },
             { id: 'S1_1', comp: 'S1', label: '1', x: 426, y: 132 },
             { id: 'S1_2', comp: 'S1', label: '2', x: 470, y: 132 },
@@ -391,28 +391,28 @@ var LESSONS = [
             { id: 'H4_X1', comp: 'H4', label: 'X1', x: 910, y: 132 },
             { id: 'H4_X2', comp: 'H4', label: 'X2', x: 950, y: 132 },
             // K1 (Pump Contactor)
-            { id: 'K1_13', comp: 'K1', label: '13', x: 58, y: 335 },
-            { id: 'K1_14', comp: 'K1', label: '14', x: 108, y: 335 },
-            { id: 'K1_21', comp: 'K1', label: '21(NC)', x: 170, y: 335 },
-            { id: 'K1_22', comp: 'K1', label: '22(NC)', x: 222, y: 335 },
-            { id: 'K1_A1', comp: 'K1', label: 'A1', x: 94, y: 472 },
-            { id: 'K1_A2', comp: 'K1', label: 'A2', x: 184, y: 472 },
-            // R1 (MY2N ฐานแบน - 1C Changeover: 9 COM, 5 NO, 1 NC)
-            { id: 'R1_9', comp: 'R1', label: '9(C)', x: 314, y: 335 },
-            { id: 'R1_5', comp: 'R1', label: '5(NO)', x: 376, y: 335 },
-            { id: 'R1_1', comp: 'R1', label: '1(NC)', x: 438, y: 335 },
+            { id: 'K1_13', comp: 'K1', label: '13', x: 58, y: 340 },
+            { id: 'K1_14', comp: 'K1', label: '14', x: 108, y: 340 },
+            { id: 'K1_21', comp: 'K1', label: '21(NC)', x: 170, y: 340 },
+            { id: 'K1_22', comp: 'K1', label: '22(NC)', x: 222, y: 340 },
+            { id: 'K1_A1', comp: 'K1', label: 'A1', x: 94, y: 474 },
+            { id: 'K1_A2', comp: 'K1', label: 'A2', x: 184, y: 474 },
+            // R1 (MY2N ฐานแบน - 1C Changeover: วาง 9(C) ไว้กลางระหว่าง 1(NC) กับ 5(NO) เพื่อเห็นสัญลักษณ์ชัดเจน)
+            { id: 'R1_1', comp: 'R1', label: '1(NC)', x: 314, y: 340 },
+            { id: 'R1_9', comp: 'R1', label: '9(C)', x: 376, y: 340 },
+            { id: 'R1_5', comp: 'R1', label: '5(NO)', x: 438, y: 340 },
             // R2 (MY2N ฐานแบน - 2NO: 9-5, 12-8)
-            { id: 'R2_9', comp: 'R2', label: '9(C)', x: 530, y: 335 },
-            { id: 'R2_5', comp: 'R2', label: '5(NO)', x: 580, y: 335 },
-            { id: 'R2_12', comp: 'R2', label: '12(C)', x: 636, y: 335 },
-            { id: 'R2_8', comp: 'R2', label: '8(NO)', x: 686, y: 335 },
+            { id: 'R2_9', comp: 'R2', label: '9(C)', x: 530, y: 340 },
+            { id: 'R2_5', comp: 'R2', label: '5(NO)', x: 580, y: 340 },
+            { id: 'R2_12', comp: 'R2', label: '12(C)', x: 636, y: 340 },
+            { id: 'R2_8', comp: 'R2', label: '8(NO)', x: 686, y: 340 },
             // T1 (Dry-Run On-Delay Timer: 8-5 NC, 1-3 NO)
-            { id: 'T1_8', comp: 'T1', label: '8(NC)', x: 768, y: 335 },
-            { id: 'T1_5', comp: 'T1', label: '5(NC)', x: 822, y: 335 },
-            { id: 'T1_1', comp: 'T1', label: '1(NO)', x: 886, y: 335 },
-            { id: 'T1_3', comp: 'T1', label: '3(NO)', x: 940, y: 335 },
-            { id: 'T1_A1', comp: 'T1', label: 'A1(2)', x: 806, y: 472 },
-            { id: 'T1_A2', comp: 'T1', label: 'A2(7)', x: 904, y: 472 }
+            { id: 'T1_8', comp: 'T1', label: '8(NC)', x: 768, y: 340 },
+            { id: 'T1_5', comp: 'T1', label: '5(NC)', x: 822, y: 340 },
+            { id: 'T1_1', comp: 'T1', label: '1(NO)', x: 886, y: 340 },
+            { id: 'T1_3', comp: 'T1', label: '3(NO)', x: 940, y: 340 },
+            { id: 'T1_A1', comp: 'T1', label: 'A1(2)', x: 806, y: 474 },
+            { id: 'T1_A2', comp: 'T1', label: 'A2(7)', x: 904, y: 474 }
         ],
         contacts: [
             { id: 'c_F2', from: 'F2_95', to: 'F2_96', type: 'overload_nc' },
