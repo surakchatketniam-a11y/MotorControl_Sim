@@ -1,0 +1,12 @@
+{
+  "name": "motor-control-sim",
+  "version": "0.1.0",
+  "private": true,
+  "description": "เว็บจำลองและฝึกต่อสายวงจรควบคุมมอเตอร์ 3 เฟส (Wiring Lab) สำหรับห้องเรียน Desktop",
+  "scripts": {
+    "build": "node scripts/build.cjs",
+    "test": "node --test \"tests/*.test.cjs\"",
+    "check": "node scripts/build.cjs && node --test \"tests/*.test.cjs\"",
+    "serve": "node scripts/serve.cjs 8125"
+  }
+}
