@@ -504,3 +504,305 @@ function getLessonById(id) {
     }
     return LESSONS[0];
 }
+
+function getFixedComponentIds(lesson) {
+    if (lesson && Array.isArray(lesson.fixedComponents) && lesson.fixedComponents.length > 0) {
+        return lesson.fixedComponents.slice();
+    }
+    return ['PWR'];
+}
+
+function getPlaceableComponents(lesson) {
+    var fixedList = getFixedComponentIds(lesson);
+    var fixedMap = {};
+    for (var i = 0; i < fixedList.length; i++) {
+        fixedMap[fixedList[i]] = true;
+    }
+    return ((lesson && lesson.components) || []).filter(function (c) {
+        return !fixedMap[c.id];
+    });
+}
+
+function normalizePlacedComponentIds(lesson, rawPlacedIds) {
+    var validCompMap = {};
+    ((lesson && lesson.components) || []).forEach(function (c) {
+        validCompMap[c.id] = true;
+    });
+    var seen = {};
+    var result = [];
+    var fixedList = getFixedComponentIds(lesson);
+    for (var i = 0; i < fixedList.length; i++) {
+        var fid = fixedList[i];
+        if (validCompMap[fid] && !seen[fid]) {
+            seen[fid] = true;
+            result.push(fid);
+        }
+    }
+    if (Array.isArray(rawPlacedIds)) {
+        for (var j = 0; j < rawPlacedIds.length; j++) {
+            var id = rawPlacedIds[j];
+            if (typeof id === 'string' && validCompMap[id] && !seen[id]) {
+                seen[id] = true;
+                result.push(id);
+            }
+        }
+    }
+    return result;
+}
+
+function getEffectiveLesson(lesson, placedComponentIds) {
+    if (!lesson || !Array.isArray(placedComponentIds)) {
+        return lesson;
+    }
+    var normalizedIds = normalizePlacedComponentIds(lesson, placedComponentIds);
+    var placedMap = {};
+    for (var i = 0; i < normalizedIds.length; i++) {
+        placedMap[normalizedIds[i]] = true;
+    }
+
+    var activeComponents = (lesson.components || []).filter(function (c) {
+        return Boolean(placedMap[c.id]);
+    });
+    var activeTerminals = (lesson.terminals || []).filter(function (t) {
+        return Boolean(placedMap[t.comp]);
+    });
+    var validTermMap = {};
+    for (var k = 0; k < activeTerminals.length; k++) {
+        validTermMap[activeTerminals[k].id] = true;
+    }
+    var activeContacts = (lesson.contacts || []).filter(function (ct) {
+        return Boolean(validTermMap[ct.from] && validTermMap[ct.to]);
+    });
+    var activeCoils = (lesson.coils || []).filter(function (c) {
+        return Boolean(validTermMap[c.a1] && validTermMap[c.a2]);
+    });
+    var activeLamps = (lesson.lamps || []).filter(function (l) {
+        return Boolean(validTermMap[l.x1] && validTermMap[l.x2]);
+    });
+
+    return Object.assign({}, lesson, {
+        components: activeComponents,
+        terminals: activeTerminals,
+        contacts: activeContacts,
+        coils: activeCoils,
+        lamps: activeLamps
+    });
+}
+
+// ==============================================================
+// ห้องเครื่องมือกลาง (Tool Room Catalog) — ใช้ร่วมกันทุกบทเรียน ไม่เฉลยล่วงหน้า
+// ==============================================================
+var TOOLROOM_CATALOG = [
+    {
+        sku: 'overload',
+        category: 'อุปกรณ์ป้องกันและปุ่มควบคุม',
+        name: 'Overload Relay (F2 / OL)',
+        spec: 'หน้าสัมผัส NC 95-96 / NO 97-98 ป้องกันกระแสเกิน',
+        badge: 'OL',
+        maxQty: 1
+    },
+    {
+        sku: 'stop',
+        category: 'อุปกรณ์ป้องกันและปุ่มควบคุม',
+        name: 'ปุ่มกดหยุด STOP (NC)',
+        spec: 'ปุ่มแดง หน้าสัมผัสปกติปิด NC 1-2',
+        badge: 'NC',
+        maxQty: 1
+    },
+    {
+        sku: 'start',
+        category: 'อุปกรณ์ป้องกันและปุ่มควบคุม',
+        name: 'ปุ่มกดสตาร์ท START / FWD (NO)',
+        spec: 'ปุ่มเขียว หน้าสัมผัสปกติเปิด NO 3-4',
+        badge: 'NO',
+        maxQty: 1
+    },
+    {
+        sku: 'reverse',
+        category: 'อุปกรณ์ป้องกันและปุ่มควบคุม',
+        name: 'ปุ่มกดกลับทางหมุน REV (NO)',
+        spec: 'ปุ่มน้ำเงิน หน้าสัมผัสปกติเปิด NO 3-4',
+        badge: 'REV',
+        maxQty: 1
+    },
+    {
+        sku: 'selector',
+        category: 'อุปกรณ์ป้องกันและปุ่มควบคุม',
+        name: 'Selector Switch (MAN-OFF-AUTO)',
+        spec: 'สวิตช์บิดเลือกโหมด 3 ตำแหน่ง (C / MAN / AUTO)',
+        badge: 'SE',
+        maxQty: 1
+    },
+    {
+        sku: 'contactor',
+        category: 'คอยล์ รีเลย์ และตัวตั้งเวลา',
+        name: 'Magnetic Contactor (K)',
+        spec: 'คอยล์ 220VAC พร้อมหน้าสัมผัสช่วย NO/NC (เลือกจำนวนตามวงจร)',
+        badge: 'K',
+        maxQty: 3
+    },
+    {
+        sku: 'timer',
+        category: 'คอยล์ รีเลย์ และตัวตั้งเวลา',
+        name: 'On-Delay Timer (T1)',
+        spec: 'ไทเมอร์หน่วงเวลา 220VAC พร้อมคอนแทคหน่วงเวลา NO/NC',
+        badge: 'T1',
+        maxQty: 1
+    },
+    {
+        sku: 'relay',
+        category: 'คอยล์ รีเลย์ และตัวตั้งเวลา',
+        name: 'Control Relay 24VAC (R)',
+        spec: 'รีเลย์ช่วยรับสัญญาณเซนเซอร์ (Flow_SW / Float_SW)',
+        badge: 'R',
+        maxQty: 2
+    },
+    {
+        sku: 'lamp_green',
+        category: 'หลอดไฟสัญญาณ (Pilot Lamps)',
+        name: 'Pilot Lamp สีเขียว (RUN)',
+        spec: 'หลอดสัญญาณ 220VAC แสดงสถานะเดินเครื่อง (X1-X2)',
+        badge: 'H1',
+        lampColor: 'green',
+        maxQty: 1
+    },
+    {
+        sku: 'lamp_red',
+        category: 'หลอดไฟสัญญาณ (Pilot Lamps)',
+        name: 'Pilot Lamp สีแดง (STOP / OFF)',
+        spec: 'หลอดสัญญาณ 220VAC แสดงสถานะหยุดเครื่อง (X1-X2)',
+        badge: 'H2',
+        lampColor: 'red',
+        maxQty: 1
+    },
+    {
+        sku: 'lamp_amber',
+        category: 'หลอดไฟสัญญาณ (Pilot Lamps)',
+        name: 'Pilot Lamp สีเหลือง (TRIP / OL)',
+        spec: 'หลอดสัญญาณ 220VAC แสดงสถานะโอเวอร์โหลดทริป (X1-X2)',
+        badge: 'H3',
+        lampColor: 'amber',
+        maxQty: 1
+    },
+    {
+        sku: 'lamp_alarm',
+        category: 'หลอดไฟสัญญาณ (Pilot Lamps)',
+        name: 'Pilot Lamp แจ้งเตือน (DRY-RUN ALARM)',
+        spec: 'หลอดสัญญาณ 220VAC แสดงเหตุขัดข้องน้ำแห้ง (X1-X2)',
+        badge: 'H4',
+        lampColor: 'red',
+        maxQty: 1
+    }
+];
+
+function getToolRoomItemBySku(sku) {
+    for (var i = 0; i < TOOLROOM_CATALOG.length; i++) {
+        if (TOOLROOM_CATALOG[i].sku === sku) return TOOLROOM_CATALOG[i];
+    }
+    return null;
+}
+
+function getToolRoomCategories() {
+    var seen = {};
+    var cats = [];
+    for (var i = 0; i < TOOLROOM_CATALOG.length; i++) {
+        var cat = TOOLROOM_CATALOG[i].category;
+        if (!seen[cat]) {
+            seen[cat] = true;
+            cats.push(cat);
+        }
+    }
+    return cats;
+}
+
+function getComponentSku(comp) {
+    if (!comp) return null;
+    if (comp.kind === 'lamp') {
+        if (comp.id === 'H4') return 'lamp_alarm';
+        if (comp.lampColor === 'green') return 'lamp_green';
+        if (comp.lampColor === 'amber') return 'lamp_amber';
+        return 'lamp_red';
+    }
+    if (comp.kind === 'power') return null;
+    return comp.kind || null;
+}
+
+function getLessonRequiredCart(lesson) {
+    var required = {};
+    var placeable = getPlaceableComponents(lesson);
+    for (var i = 0; i < placeable.length; i++) {
+        var sku = getComponentSku(placeable[i]);
+        if (sku) {
+            required[sku] = (required[sku] || 0) + 1;
+        }
+    }
+    return required;
+}
+
+function sanitizeCart(rawCart) {
+    var clean = {};
+    if (!rawCart || typeof rawCart !== 'object') return clean;
+    for (var i = 0; i < TOOLROOM_CATALOG.length; i++) {
+        var item = TOOLROOM_CATALOG[i];
+        var val = Number(rawCart[item.sku]);
+        if (isFinite(val) && val > 0) {
+            clean[item.sku] = Math.min(item.maxQty, Math.floor(val));
+        }
+    }
+    return clean;
+}
+
+// ตรวจใบเบิกอุปกรณ์จากตะกร้า (แจ้งระดับกลาง: บอกจำนวนที่ขาด/เกิน และระบุเฉพาะรายการที่เกิน แต่ไม่เฉลยรายการที่ขาด)
+function validateToolRoomCart(lesson, rawCart) {
+    var cart = sanitizeCart(rawCart);
+    var required = getLessonRequiredCart(lesson);
+    var totalSelected = 0;
+    var missingCount = 0;
+    var extraCount = 0;
+    var extraItems = [];
+
+    for (var i = 0; i < TOOLROOM_CATALOG.length; i++) {
+        var item = TOOLROOM_CATALOG[i];
+        var sel = cart[item.sku] || 0;
+        var req = required[item.sku] || 0;
+        totalSelected += sel;
+        if (sel < req) {
+            missingCount += (req - sel);
+        } else if (sel > req) {
+            var diff = sel - req;
+            extraCount += diff;
+            extraItems.push({
+                sku: item.sku,
+                name: item.name,
+                extraQty: diff,
+                isUnused: req === 0
+            });
+        }
+    }
+
+    var ok = missingCount === 0 && extraCount === 0;
+    var summaryParts = [];
+    if (ok) {
+        summaryParts.push('ใบเบิกอุปกรณ์ถูกต้องครบถ้วน (' + totalSelected + ' ชิ้น) — อนุมัตินำอุปกรณ์ลงแผงเพื่อฝึกต่อสาย');
+    } else {
+        if (totalSelected === 0) {
+            summaryParts.push('ตะกร้ายังว่างอยู่ กรุณาอ่านโจทย์แล้วเลือกหยิบอุปกรณ์ที่จำเป็นใส่ตะกร้าก่อน');
+        } else {
+            if (missingCount > 0) {
+                summaryParts.push('ยังขาดอุปกรณ์อีก ' + missingCount + ' ชิ้น (ลองทบทวนองค์ประกอบของวงจรจากโจทย์)');
+            }
+            if (extraCount > 0) {
+                summaryParts.push('มีอุปกรณ์เกินหรือไม่จำเป็น ' + extraCount + ' ชิ้น');
+            }
+        }
+    }
+
+    return {
+        ok: ok,
+        totalSelected: totalSelected,
+        missingCount: missingCount,
+        extraCount: extraCount,
+        extraItems: extraItems,
+        message: summaryParts.join(' · ')
+    };
+}

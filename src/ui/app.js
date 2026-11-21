@@ -12,6 +12,40 @@ function createEmptyWiresMap() {
     return map;
 }
 
+function createDefaultPlacedMap() {
+    var map = {};
+    for (var i = 0; i < LESSONS.length; i++) {
+        map[LESSONS[i].id] = getFixedComponentIds(LESSONS[i]);
+    }
+    return map;
+}
+
+function createEmptyCartMap() {
+    var map = {};
+    for (var i = 0; i < LESSONS.length; i++) {
+        map[LESSONS[i].id] = {};
+    }
+    return map;
+}
+
+function sanitizePowerWiresForLesson(lesson, rawWires) {
+    if (!Array.isArray(rawWires)) return [];
+    var schema = getPowerSchemaForLesson(lesson);
+    var validTerms = {};
+    schema.terminals.forEach(function (t) { validTerms[t.id] = true; });
+    var clean = [];
+    rawWires.forEach(function (w) {
+        if (w && typeof w.from === 'string' && typeof w.to === 'string' &&
+            validTerms[w.from] && validTerms[w.to] && w.from !== w.to) {
+            var ph = (w.phase === 'L1' || w.phase === 'L2' || w.phase === 'L3' || w.phase === 'STAR')
+                ? w.phase
+                : inferPowerWirePhase(w.from, w.to);
+            clean.push({ from: w.from, to: w.to, phase: ph });
+        }
+    });
+    return clean;
+}
+
 function sanitizeWiresForLesson(lesson, rawWires) {
     if (!Array.isArray(rawWires)) return [];
     var validTerms = {};
@@ -34,9 +68,15 @@ function serializePersistedState() {
     return JSON.stringify({
         theme: appState.theme,
         view: appState.view,
+        labMode: appState.labMode,
+        boardStyle: appState.boardStyle,
         lessonId: appState.lessonId,
         categoryFilter: appState.categoryFilter,
         wiresByLesson: appState.wiresByLesson,
+        powerWiresByLesson: appState.powerWiresByLesson,
+        placedByLesson: appState.placedByLesson,
+        cartByLesson: appState.cartByLesson,
+        requisitionApprovedByLesson: appState.requisitionApprovedByLesson,
         passedLessons: appState.passedLessons,
         wireColor: appState.wireColor,
         selectorMode: appState.selectorMode,
@@ -55,6 +95,12 @@ function applyPersistedStateJson(rawJson) {
         }
         if (data.view === 'home' || data.view === 'lab') {
             appState.view = data.view;
+        }
+        if (data.labMode === 'preset' || data.labMode === 'assembly') {
+            appState.labMode = data.labMode;
+        }
+        if (data.boardStyle === 'schematic' || data.boardStyle === 'cabinet') {
+            appState.boardStyle = data.boardStyle;
         }
         if (typeof data.lessonId === 'string' && getLessonById(data.lessonId).id === data.lessonId) {
             appState.lessonId = data.lessonId;
@@ -90,6 +136,38 @@ function applyPersistedStateJson(rawJson) {
             }
             appState.wiresByLesson = nextWires;
         }
+        if (data.powerWiresByLesson && typeof data.powerWiresByLesson === 'object') {
+            var nextPW = createEmptyWiresMap();
+            for (var jp = 0; jp < LESSONS.length; jp++) {
+                var lesPW = LESSONS[jp];
+                nextPW[lesPW.id] = sanitizePowerWiresForLesson(lesPW, data.powerWiresByLesson[lesPW.id]);
+            }
+            appState.powerWiresByLesson = nextPW;
+        }
+        if (data.placedByLesson && typeof data.placedByLesson === 'object') {
+            var nextPlaced = createDefaultPlacedMap();
+            for (var k = 0; k < LESSONS.length; k++) {
+                var lesP = LESSONS[k];
+                nextPlaced[lesP.id] = normalizePlacedComponentIds(lesP, data.placedByLesson[lesP.id]);
+            }
+            appState.placedByLesson = nextPlaced;
+        }
+        if (data.cartByLesson && typeof data.cartByLesson === 'object') {
+            var nextCarts = createEmptyCartMap();
+            for (var m = 0; m < LESSONS.length; m++) {
+                var lesC = LESSONS[m];
+                nextCarts[lesC.id] = sanitizeCart(data.cartByLesson[lesC.id]);
+            }
+            appState.cartByLesson = nextCarts;
+        }
+        if (data.requisitionApprovedByLesson && typeof data.requisitionApprovedByLesson === 'object') {
+            var nextApproved = {};
+            for (var a = 0; a < LESSONS.length; a++) {
+                var lesId = LESSONS[a].id;
+                if (data.requisitionApprovedByLesson[lesId]) nextApproved[lesId] = true;
+            }
+            appState.requisitionApprovedByLesson = nextApproved;
+        }
         return true;
     } catch (e) {
         return false;
@@ -117,13 +195,25 @@ function loadPersistedState() {
 var appState = {
     theme: 'dark', // 'dark' | 'light'
     view: 'home', // 'home' | 'lab'
+    labMode: 'preset', // 'preset' | 'assembly'
+    boardStyle: 'schematic', // 'schematic' | 'cabinet'
     lessonId: LESSONS[0].id,
     categoryFilter: 'ALL',
     wiresByLesson: createEmptyWiresMap(),
+    powerWiresByLesson: createEmptyWiresMap(),
+    placedByLesson: createDefaultPlacedMap(),
+    cartByLesson: createEmptyCartMap(),
+    requisitionApprovedByLesson: {},
+    requisitionFeedback: null,
     passedLessons: {},
     wireColor: 'live', // 'live' | 'neutral'
+    cabinetLayer: 'all', // 'all' | 'power' | 'control'
     selectedTerminal: null,
     selectedWireIndex: null,
+    selectedPowerTerminal: null,
+    selectedPowerWireIndex: null,
+    draggingCompId: null,
+    showDiagram: false,
     powerOn: false, // แนะนำให้ปิดไฟก่อนต่อสาย แล้วค่อยเปิดเบรกเกอร์ทดสอบ
     startPressed: false,
     revPressed: false,
@@ -154,6 +244,200 @@ function setCurrentWires(nextWires) {
     appState.wiresByLesson[appState.lessonId] = nextWires;
 }
 
+function currentPowerWires() {
+    return appState.powerWiresByLesson[appState.lessonId] || [];
+}
+
+function setCurrentPowerWires(nextPowerWires) {
+    appState.powerWiresByLesson[appState.lessonId] = nextPowerWires;
+}
+
+function currentPlacedIds(lesson) {
+    var les = lesson || currentLesson();
+    if (appState.labMode !== 'assembly') {
+        return (les.components || []).map(function (c) { return c.id; });
+    }
+    if (!isRequisitionApproved(les)) {
+        return getFixedComponentIds(les);
+    }
+    var raw = appState.placedByLesson[les.id] || getFixedComponentIds(les);
+    return normalizePlacedComponentIds(les, raw);
+}
+
+function setCurrentPlacedIds(nextIds) {
+    var les = currentLesson();
+    appState.placedByLesson[les.id] = normalizePlacedComponentIds(les, nextIds);
+}
+
+function removeWiresForComponent(lesson, compId) {
+    var termMap = {};
+    (lesson.terminals || []).forEach(function (t) {
+        if (t.comp === compId) termMap[t.id] = true;
+    });
+    var nextWires = currentWires().filter(function (w) {
+        return !termMap[w.from] && !termMap[w.to];
+    });
+    setCurrentWires(nextWires);
+    if (appState.selectedTerminal && termMap[appState.selectedTerminal]) {
+        appState.selectedTerminal = null;
+    }
+    appState.selectedWireIndex = null;
+
+    var pSchema = getPowerSchemaForLesson(lesson);
+    var pTermMap = {};
+    pSchema.terminals.forEach(function (pt) {
+        if (pt.comp === compId) pTermMap[pt.id] = true;
+    });
+    var nextPowerWires = currentPowerWires().filter(function (pw) {
+        return !pTermMap[pw.from] && !pTermMap[pw.to];
+    });
+    setCurrentPowerWires(nextPowerWires);
+    if (appState.selectedPowerTerminal && pTermMap[appState.selectedPowerTerminal]) {
+        appState.selectedPowerTerminal = null;
+    }
+    appState.selectedPowerWireIndex = null;
+}
+
+function placeComponent(compId) {
+    if (appState.powerOn || appState.labMode !== 'assembly') return false;
+    var lesson = currentLesson();
+    var placed = currentPlacedIds(lesson);
+    if (placed.indexOf(compId) !== -1) return false;
+    setCurrentPlacedIds(placed.concat([compId]));
+    appState.gradeResult = null;
+    return true;
+}
+
+function togglePlaceComponent(compId) {
+    if (appState.powerOn || appState.labMode !== 'assembly') return false;
+    var lesson = currentLesson();
+    var fixedIds = getFixedComponentIds(lesson);
+    if (fixedIds.indexOf(compId) !== -1) return false;
+    var placed = currentPlacedIds(lesson);
+    if (placed.indexOf(compId) !== -1) {
+        var remaining = placed.filter(function (id) { return id !== compId; });
+        setCurrentPlacedIds(remaining);
+        removeWiresForComponent(lesson, compId);
+        appState.coils = {};
+        appState.gradeResult = null;
+        return true;
+    }
+    setCurrentPlacedIds(placed.concat([compId]));
+    appState.gradeResult = null;
+    return true;
+}
+
+function placeAllComponents() {
+    var lesson = currentLesson();
+    var allIds = (lesson.components || []).map(function (c) { return c.id; });
+    setCurrentPlacedIds(allIds);
+    appState.gradeResult = null;
+}
+
+function clearPlacedComponents() {
+    if (appState.powerOn) return;
+    var lesson = currentLesson();
+    setCurrentPlacedIds(getFixedComponentIds(lesson));
+    setCurrentWires([]);
+    setCurrentPowerWires([]);
+    appState.selectedTerminal = null;
+    appState.selectedWireIndex = null;
+    appState.selectedPowerTerminal = null;
+    appState.selectedPowerWireIndex = null;
+    appState.coils = {};
+    appState.gradeResult = null;
+}
+
+function setLabMode(nextMode) {
+    if (nextMode !== 'preset' && nextMode !== 'assembly') return;
+    if (appState.labMode === nextMode) return;
+    appState.labMode = nextMode;
+    appState.powerOn = false;
+    appState.selectedTerminal = null;
+    appState.selectedWireIndex = null;
+    appState.coils = {};
+    appState.elapsedSeconds = 0;
+    appState.t1TimedOut = false;
+    appState.gradeResult = null;
+    appState.requisitionFeedback = null;
+    stopTimerLoop();
+}
+
+function currentCart(lesson) {
+    var les = lesson || currentLesson();
+    if (!appState.cartByLesson[les.id]) {
+        appState.cartByLesson[les.id] = {};
+    }
+    return appState.cartByLesson[les.id];
+}
+
+function isRequisitionApproved(lesson) {
+    var les = lesson || currentLesson();
+    if (appState.labMode !== 'assembly') return true;
+    return Boolean(appState.requisitionApprovedByLesson[les.id]);
+}
+
+function adjustCartItem(sku, delta) {
+    var item = getToolRoomItemBySku(sku);
+    if (!item) return false;
+    var lesson = currentLesson();
+    var cart = Object.assign({}, currentCart(lesson));
+    var cur = cart[sku] || 0;
+    var next = Math.max(0, Math.min(item.maxQty, cur + delta));
+    if (next === cur) return false;
+    if (next === 0) {
+        delete cart[sku];
+    } else {
+        cart[sku] = next;
+    }
+    appState.cartByLesson[lesson.id] = cart;
+    appState.requisitionFeedback = null;
+    return true;
+}
+
+function clearCart() {
+    var lesson = currentLesson();
+    appState.cartByLesson[lesson.id] = {};
+    appState.requisitionFeedback = null;
+}
+
+function submitRequisition() {
+    var lesson = currentLesson();
+    var res = validateToolRoomCart(lesson, currentCart(lesson));
+    appState.requisitionFeedback = res;
+    if (res.ok) {
+        appState.requisitionApprovedByLesson[lesson.id] = true;
+        if (!appState.placedByLesson[lesson.id] || appState.placedByLesson[lesson.id].length === 0) {
+            setCurrentPlacedIds(getFixedComponentIds(lesson));
+        }
+        appState.gradeResult = null;
+    }
+    return res;
+}
+
+function reopenToolRoom() {
+    var lesson = currentLesson();
+    appState.requisitionApprovedByLesson[lesson.id] = false;
+    appState.requisitionFeedback = null;
+    appState.powerOn = false;
+    appState.selectedTerminal = null;
+    appState.selectedWireIndex = null;
+    appState.coils = {};
+    appState.elapsedSeconds = 0;
+    appState.t1TimedOut = false;
+    appState.gradeResult = null;
+    stopTimerLoop();
+}
+
+function applyTeacherRequisitionSolution() {
+    var lesson = currentLesson();
+    appState.cartByLesson[lesson.id] = getLessonRequiredCart(lesson);
+    appState.requisitionApprovedByLesson[lesson.id] = true;
+    appState.requisitionFeedback = validateToolRoomCart(lesson, appState.cartByLesson[lesson.id]);
+    placeAllComponents();
+    appState.gradeResult = null;
+}
+
 function wireExists(wires, a, b) {
     return wires.some(function (w) {
         return (w.from === a && w.to === b) || (w.from === b && w.to === a);
@@ -182,6 +466,7 @@ function inferWireColor(fromId, toId, wires) {
 
 function evaluateNow() {
     var lesson = currentLesson();
+    var placedArg = appState.labMode === 'assembly' ? currentPlacedIds(lesson) : null;
     var sim = solveCircuit(lesson, currentWires(), {
         powerOn: appState.powerOn,
         startPressed: appState.startPressed,
@@ -192,7 +477,7 @@ function evaluateNow() {
         tankLow: appState.tankLow,
         flowActive: appState.flowActive,
         t1TimedOut: appState.t1TimedOut
-    }, appState.coils);
+    }, appState.coils, placedArg);
 
     appState.coils = sim.coils;
 
@@ -249,8 +534,11 @@ function updateTimerDomOnly() {
     if (typeof document === 'undefined') return;
     var readout = document.getElementById('timerReadout');
     var bar = document.getElementById('timerFill');
+    var cabDisp = document.getElementById('cabTimerDisplay');
+    var remaining = Math.max(0, appState.presetSeconds - appState.elapsedSeconds);
     if (readout) readout.textContent = appState.elapsedSeconds.toFixed(1) + ' / ' + appState.presetSeconds.toFixed(1) + ' s';
     if (bar) bar.setAttribute('value', String(Math.round((appState.elapsedSeconds / appState.presetSeconds) * 100)));
+    if (cabDisp) cabDisp.textContent = remaining.toFixed(1) + 's';
 }
 
 function formatTerminalName(lesson, termId) {
@@ -326,6 +614,255 @@ function renderBanner(sim) {
     }
     return '<div class="status-banner" data-state="' + stateAttr + '" role="status" aria-live="polite">' +
         '<span class="status-dot"></span><span>' + escapeHtml(text) + '</span></div>';
+}
+
+function renderDiagramToggleBtn() {
+    var active = Boolean(appState.showDiagram);
+    return '<button type="button" class="diagram-toggle-btn' + (active ? ' is-active' : '') + '" data-toggle-diagram="1" aria-pressed="' + active + '">' +
+        (active ? '← กลับไปหน้าปฏิบัติการ' : 'ดูแบบวงจร (Single Line)') +
+    '</button>';
+}
+
+function renderSingleLineViewHtml(lesson) {
+    var backLabel = (appState.labMode === 'assembly' && !isRequisitionApproved(lesson))
+        ? '← กลับไปห้องเครื่องมือ (เลือกใส่ตะกร้า)'
+        : '← กลับไปแผงฝึกต่อสาย';
+    return '<div class="sld-view-shell" role="region" aria-label="แบบวงจร Single Line Diagram">' +
+        '<div class="sld-view-bar">' +
+            '<div>' +
+                '<strong>แบบวงจร Single-Line (Power 3~) และวงจรควบคุม (Control 220VAC)</strong>' +
+                '<p>ใช้วิเคราะห์ชนิดและจำนวนอุปกรณ์ทั้งหมดในวงจร (เช่น คอยล์ K, ไทเมอร์ T1, รีเลย์ R, ปุ่มกด, โอเวอร์โหลด และหลอดไฟสัญญาณ) ก่อนไปเบิกจากห้องเครื่องมือ</p>' +
+            '</div>' +
+            '<button type="button" class="primary-btn" data-toggle-diagram="1">' + escapeHtml(backLabel) + '</button>' +
+        '</div>' +
+        '<div class="svg-wrap">' + renderSingleLineDiagramSvg(lesson) + '</div>' +
+    '</div>';
+}
+
+function renderModeSwitcher() {
+    var isAssembly = appState.labMode === 'assembly';
+    return '<div class="mode-switcher" role="group" aria-label="เลือกโหมดฝึกปฏิบัติ">' +
+        '<button type="button" class="mode-btn" data-lab-mode="preset" aria-pressed="' + (!isAssembly) + '">อุปกรณ์พร้อม</button>' +
+        '<button type="button" class="mode-btn" data-lab-mode="assembly" aria-pressed="' + isAssembly + '">ห้องเครื่องมือ + จัดแผง</button>' +
+    '</div>';
+}
+
+function renderBoardStyleSwitcher() {
+    var isCabinet = appState.boardStyle === 'cabinet';
+    return '<div class="mode-switcher style-switcher" role="group" aria-label="เลือกมุมมองแผง">' +
+        '<button type="button" class="mode-btn" data-board-style="schematic" aria-pressed="' + (!isCabinet) + '">แผงมาตรฐาน</button>' +
+        '<button type="button" class="mode-btn" data-board-style="cabinet" aria-pressed="' + isCabinet + '">ตู้จริง 2 ฝั่ง</button>' +
+    '</div>';
+}
+
+function renderCabinetLayerBar(lesson, powerWires) {
+    if (appState.boardStyle !== 'cabinet') return '';
+    var layer = appState.cabinetLayer || 'all';
+    var selHint = appState.selectedPowerTerminal
+        ? ' · กำลังต่อสายกำลังจาก ' + escapeHtml(appState.selectedPowerTerminal)
+        : '';
+    return '<div class="cabinet-layer-bar" role="region" aria-label="ตัวกรองสายไฟตู้คอนโทรล">' +
+        '<div class="cabinet-layer-left">' +
+            '<span class="cab-layer-badge mono">สายกำลัง 3~: ' + powerWires.length + ' เส้น</span>' +
+            '<span class="cab-layer-hint">ขั้วสีทอง = วงจรกำลัง 380V (L1/L2/L3 → K → F2 → Terminal Block)' + selHint + '</span>' +
+        '</div>' +
+        '<div class="cabinet-layer-right">' +
+            '<div class="mode-switcher" role="group" aria-label="กรองชั้นสายไฟ">' +
+                '<button type="button" class="mode-btn" data-cabinet-layer="all" aria-pressed="' + (layer === 'all') + '">ทั้งหมด</button>' +
+                '<button type="button" class="mode-btn" data-cabinet-layer="power" aria-pressed="' + (layer === 'power') + '">เน้นกำลัง 3~</button>' +
+                '<button type="button" class="mode-btn" data-cabinet-layer="control" aria-pressed="' + (layer === 'control') + '">เน้นควบคุม</button>' +
+            '</div>' +
+            '<button type="button" class="mini-btn" data-action="autowire-power">เฉลยสายกำลัง 3~</button>' +
+        '</div>' +
+    '</div>';
+}
+
+function renderPowerWireInspector(powerWires, powerSim) {
+    var idx = appState.selectedPowerWireIndex;
+    if (typeof idx !== 'number' || !powerWires[idx]) return '';
+    var pw = powerWires[idx];
+    var activePh = powerSim.powerOn ? (powerSim.nodePhases[pw.from] || powerSim.nodePhases[pw.to] || null) : null;
+    var stateText = !powerSim.powerOn
+        ? 'เบรกเกอร์ปิด'
+        : (activePh === 'SHORT' ? 'ลัดวงจรระหว่างเฟส!' : (activePh ? 'มีไฟเฟส ' + activePh + ' (380V)' : 'ยังไม่มีไฟ'));
+    return '<div class="wire-inspector is-power" role="region" aria-label="ข้อมูลสายกำลัง 3 เฟสที่เลือก">' +
+        '<div class="wire-inspector-info">' +
+            '<span class="wire-badge is-power">สายกำลัง #' + (idx + 1) + ' (' + escapeHtml(pw.phase || 'L1') + ')</span>' +
+            '<strong class="wire-route">' + escapeHtml(pw.from) + ' <span class="wire-arrow">↔</span> ' + escapeHtml(pw.to) + '</strong>' +
+            '<span class="wire-meta">' + escapeHtml(stateText) + '</span>' +
+        '</div>' +
+        '<div class="wire-inspector-actions">' +
+            '<button type="button" class="mini-btn danger" data-action="delete-selected-power-wire">ลบสายนี้ (Del)</button>' +
+            '<button type="button" class="mini-btn" data-action="deselect-power-wire">ปิด (Esc)</button>' +
+        '</div>' +
+    '</div>';
+}
+
+function renderApprovedRequisitionBar(lesson) {
+    var placeable = getPlaceableComponents(lesson);
+    var placedIds = currentPlacedIds(lesson);
+    var placedMap = {};
+    for (var i = 0; i < placedIds.length; i++) {
+        placedMap[placedIds[i]] = true;
+    }
+    var installedCount = placeable.filter(function (c) { return Boolean(placedMap[c.id]); }).length;
+    var locked = Boolean(appState.powerOn);
+
+    if (installedCount === placeable.length) {
+        return '<div class="requisition-approved-bar" role="status">' +
+            '<div class="requisition-approved-info">' +
+                '<span class="req-ok-badge">✓ ติดตั้งครบ ' + installedCount + '/' + placeable.length + ' ชิ้น</span>' +
+                '<span>ติดตั้งอุปกรณ์ลงราง DIN Rail และฝาตู้ครบแล้ว — พร้อมเดินสายไฟและทดสอบวงจร</span>' +
+            '</div>' +
+            '<div class="toolbox-actions">' +
+                '<button type="button" class="mini-btn danger" data-action="clear-board"' + (locked ? ' disabled' : '') + '>ถอดอุปกรณ์จัดใหม่</button>' +
+                '<button type="button" class="mini-btn" data-action="reopen-toolroom">กลับไปห้องเครื่องมือ</button>' +
+            '</div>' +
+        '</div>';
+    }
+
+    var chipsHtml = placeable.map(function (c) {
+        var isPlaced = Boolean(placedMap[c.id]);
+        var isDoor = c.kind === 'lamp' || c.kind === 'stop' || c.kind === 'start' || c.kind === 'reverse' || c.kind === 'selector';
+        var zoneTag = isDoor ? 'ฝาตู้' : 'ราง DIN';
+        var draggableAttr = (!locked && !isPlaced) ? ' draggable="true"' : '';
+        var statusText = isPlaced ? 'ติดตั้งแล้ว · คลิกถอด' : ('คลิกหรือลากลง' + zoneTag);
+        return '<button type="button" class="toolbox-chip' + (isPlaced ? ' is-placed' : '') + '" data-place-comp="' + escapeHtml(c.id) + '"' + draggableAttr + (locked ? ' disabled' : '') + ' aria-pressed="' + isPlaced + '">' +
+            '<span class="toolbox-chip-top">' +
+                '<strong class="toolbox-chip-label">' + escapeHtml(c.label) + '</strong>' +
+                '<span class="zone-pill ' + (isDoor ? 'is-door' : 'is-din') + '">' + escapeHtml(zoneTag) + '</span>' +
+            '</span>' +
+            '<span class="toolbox-chip-sub">' + escapeHtml(c.sub) + '</span>' +
+            '<span class="toolbox-chip-state">' + escapeHtml(statusText) + '</span>' +
+        '</button>';
+    }).join('');
+
+    return '<div class="toolbox-panel issued-tray" role="region" aria-label="ถาดอุปกรณ์ที่เบิกมาแล้วสำหรับติดตั้งลงตู้">' +
+        '<div class="toolbox-head">' +
+            '<div class="toolbox-title-wrap">' +
+                '<span class="req-ok-badge">✓ ผ่านใบเบิกแล้ว</span>' +
+                '<strong>ขั้นที่ 2: ติดตั้งอุปกรณ์ที่เบิกมาลงราง DIN Rail และรูเจาะฝาตู้</strong>' +
+                '<span class="toolbox-counter mono">ติดตั้งแล้ว ' + installedCount + ' / ' + placeable.length + ' ชิ้น</span>' +
+                (locked ? '<span class="toolbox-lock-note">ปิดเบรกเกอร์ก่อนติดตั้งหรือถอดอุปกรณ์</span>' : '') +
+            '</div>' +
+            '<div class="toolbox-actions">' +
+                '<button type="button" class="mini-btn" data-action="place-all"' + (locked ? ' disabled' : '') + '>ติดตั้งครบทั้งหมด</button>' +
+                '<button type="button" class="mini-btn danger" data-action="clear-board"' + (locked || installedCount === 0 ? ' disabled' : '') + '>ถอดทั้งหมด</button>' +
+                '<button type="button" class="mini-btn" data-action="reopen-toolroom">กลับไปห้องเครื่องมือ</button>' +
+            '</div>' +
+        '</div>' +
+        '<div class="toolbox-grid">' + chipsHtml + '</div>' +
+    '</div>';
+}
+
+function renderToolRoomHtml(lesson) {
+    var cart = sanitizeCart(currentCart(lesson));
+    var categories = getToolRoomCategories();
+    var totalInCart = 0;
+    var cartRows = [];
+
+    for (var i = 0; i < TOOLROOM_CATALOG.length; i++) {
+        var it = TOOLROOM_CATALOG[i];
+        var qty = cart[it.sku] || 0;
+        if (qty > 0) {
+            totalInCart += qty;
+            cartRows.push(
+                '<li class="cart-item">' +
+                    '<div class="cart-item-info">' +
+                        '<strong>' + escapeHtml(it.name) + '</strong>' +
+                        '<span class="cart-item-spec">' + escapeHtml(it.spec) + '</span>' +
+                    '</div>' +
+                    '<div class="cart-qty-ctrl">' +
+                        '<button type="button" class="qty-btn" data-cart-dec="' + escapeHtml(it.sku) + '" aria-label="ลดจำนวน ' + escapeHtml(it.name) + '">−</button>' +
+                        '<span class="qty-num mono">' + qty + '</span>' +
+                        '<button type="button" class="qty-btn" data-cart-inc="' + escapeHtml(it.sku) + '"' + (qty >= it.maxQty ? ' disabled' : '') + ' aria-label="เพิ่มจำนวน ' + escapeHtml(it.name) + '">+</button>' +
+                    '</div>' +
+                '</li>'
+            );
+        }
+    }
+
+    var catalogSectionsHtml = categories.map(function (cat) {
+        var itemsInCat = TOOLROOM_CATALOG.filter(function (c) { return c.category === cat; });
+        var cardsHtml = itemsInCat.map(function (item) {
+            var q = cart[item.sku] || 0;
+            var inCart = q > 0;
+            var lampDot = item.lampColor
+                ? '<span class="store-lamp-dot color-' + escapeHtml(item.lampColor) + '"></span>'
+                : '';
+            var actionHtml = inCart
+                ? '<div class="store-qty-ctrl">' +
+                    '<button type="button" class="qty-btn" data-cart-dec="' + escapeHtml(item.sku) + '" aria-label="ลดจำนวน ' + escapeHtml(item.name) + '">−</button>' +
+                    '<span class="qty-num mono">' + q + '</span>' +
+                    '<button type="button" class="qty-btn" data-cart-inc="' + escapeHtml(item.sku) + '"' + (q >= item.maxQty ? ' disabled' : '') + ' aria-label="เพิ่มจำนวน ' + escapeHtml(item.name) + '">+</button>' +
+                  '</div>'
+                : '<button type="button" class="store-add-btn" data-cart-inc="' + escapeHtml(item.sku) + '">+ ใส่ตะกร้า</button>';
+
+            return '<div class="store-item-card' + (inCart ? ' is-in-cart' : '') + '">' +
+                '<div class="store-item-top">' +
+                    '<span class="store-badge mono">' + lampDot + escapeHtml(item.badge) + '</span>' +
+                    (item.maxQty > 1 ? '<span class="store-max-hint">เบิกได้สูงสุด ' + item.maxQty + ' ตัว</span>' : '') +
+                '</div>' +
+                '<strong class="store-item-name">' + escapeHtml(item.name) + '</strong>' +
+                '<span class="store-item-spec">' + escapeHtml(item.spec) + '</span>' +
+                '<div class="store-item-foot">' + actionHtml + '</div>' +
+            '</div>';
+        }).join('');
+
+        return '<section class="store-cat-section">' +
+            '<h4 class="store-cat-title">' + escapeHtml(cat) + '</h4>' +
+            '<div class="store-grid">' + cardsHtml + '</div>' +
+        '</section>';
+    }).join('');
+
+    var feedbackHtml = '';
+    if (appState.requisitionFeedback && !appState.requisitionFeedback.ok) {
+        var fb = appState.requisitionFeedback;
+        var extraListHtml = '';
+        if (fb.extraItems && fb.extraItems.length > 0) {
+            extraListHtml = '<ul class="req-extra-list">' + fb.extraItems.map(function (ex) {
+                var reason = ex.isUnused
+                    ? 'ไม่จำเป็นต้องใช้ในวงจรนี้ (×' + ex.extraQty + ')'
+                    : 'เบิกเกินจำนวนที่ต้องใช้ (เกิน ' + ex.extraQty + ' ตัว)';
+                return '<li><strong>' + escapeHtml(ex.name) + '</strong> — ' + escapeHtml(reason) + '</li>';
+            }).join('') + '</ul>';
+        }
+        feedbackHtml = '<div class="requisition-feedback is-fail" role="alert">' +
+            '<strong>ใบเบิกยังไม่ตรงตามแบบวงจร</strong>' +
+            '<p>' + escapeHtml(fb.message) + '</p>' +
+            extraListHtml +
+        '</div>';
+    }
+
+    return '<div class="toolroom-shell" role="region" aria-label="ห้องเครื่องมือและตะกร้าเบิกอุปกรณ์">' +
+        '<div class="toolroom-intro">' +
+            '<div>' +
+                '<h3>ขั้นที่ 1: ห้องเครื่องมือ — วิเคราะห์วงจรแล้วเลือกเบิกอุปกรณ์ใส่ตะกร้า</h3>' +
+                '<p>เปิดดูแบบวงจร Single Line Diagram แล้วหยิบอุปกรณ์ที่จำเป็นสำหรับต่อวงจรควบคุม 220VAC (แหล่งจ่ายไฟ 220VAC ติดตั้งไว้บนแผงแล้ว)</p>' +
+            '</div>' +
+            '<button type="button" class="diagram-toggle-btn" data-toggle-diagram="1">ดูแบบวงจร (Single Line) →</button>' +
+        '</div>' +
+        '<div class="toolroom-layout">' +
+            '<div class="toolroom-catalog">' + catalogSectionsHtml + '</div>' +
+            '<aside class="toolroom-cart" aria-label="ตะกร้าเบิกอุปกรณ์">' +
+                '<div class="cart-head">' +
+                    '<h4>ตะกร้าเบิกอุปกรณ์ (ใบเบิก BOM)</h4>' +
+                    '<span class="cart-count-pill mono">' + totalInCart + ' ชิ้น</span>' +
+                '</div>' +
+                (cartRows.length > 0
+                    ? '<ul class="cart-list">' + cartRows.join('') + '</ul>'
+                    : '<div class="cart-empty">ยังไม่มีอุปกรณ์ในตะกร้า<br><span>กด "+ ใส่ตะกร้า" จากรายการด้านซ้าย</span></div>') +
+                feedbackHtml +
+                '<div class="cart-actions">' +
+                    '<button type="button" class="primary-btn" data-action="submit-requisition">ยืนยันใบเบิกและนำอุปกรณ์ลงแผง →</button>' +
+                    '<div class="cart-sub-actions">' +
+                        '<button type="button" class="mini-btn danger" data-action="clear-cart"' + (totalInCart === 0 ? ' disabled' : '') + '>ล้างตะกร้า</button>' +
+                        '<button type="button" class="mini-btn" data-action="teacher-requisition">เฉลยใบเบิก (สำหรับครู)</button>' +
+                    '</div>' +
+                '</div>' +
+            '</aside>' +
+        '</div>' +
+    '</div>';
 }
 
 function renderThemeToggleBtn() {
@@ -515,7 +1052,28 @@ function renderLabHtml() {
         '</div>';
 
     var wireInspectorHtml = renderWireInspector(lesson, wires, sim);
-    var svgHtml = renderWorkbenchSvg(lesson, wires, sim, appState);
+    var isToolRoomPhase = appState.labMode === 'assembly' && !isRequisitionApproved(lesson);
+    var boardBodyHtml = '';
+    if (appState.showDiagram) {
+        boardBodyHtml = renderSingleLineViewHtml(lesson);
+    } else if (isToolRoomPhase) {
+        boardBodyHtml = renderToolRoomHtml(lesson);
+    } else {
+        var approvedBarHtml = appState.labMode === 'assembly' ? renderApprovedRequisitionBar(lesson) : '';
+        var powerWires = currentPowerWires();
+        var powerSim = solvePowerCircuit(lesson, powerWires, sim.coils || {}, sim.powerOn);
+        var cabinetBarHtml = renderCabinetLayerBar(lesson, powerWires);
+        var powerInspectorHtml = appState.boardStyle === 'cabinet' ? renderPowerWireInspector(powerWires, powerSim) : '';
+        var svgUi = Object.assign({}, appState, {
+            placedComponentIds: currentPlacedIds(lesson),
+            powerWires: powerWires,
+            powerSim: powerSim
+        });
+        var svgHtml = appState.boardStyle === 'cabinet'
+            ? renderCabinetSvg(lesson, wires, sim, svgUi)
+            : renderWorkbenchSvg(lesson, wires, sim, svgUi);
+        boardBodyHtml = approvedBarHtml + cabinetBarHtml + powerInspectorHtml + wireInspectorHtml + '<div class="svg-wrap">' + svgHtml + '</div>';
+    }
 
     return '<header class="top-bar">' +
             '<div class="top-bar-inner">' +
@@ -574,17 +1132,27 @@ function renderLabHtml() {
             '<section class="board-panel">' +
                 '<div class="card">' +
                     '<div class="board-head">' +
-                        '<h2>แผงฝึกต่อสาย (คลิกขั้วต้นทาง → ขั้วปลายทาง' + (appState.selectedTerminal ? ' · กำลังลอกจากขั้ว ' + escapeHtml(appState.selectedTerminal) : '') + ')</h2>' +
+                        '<div class="board-head-left">' +
+                            '<h2>' + (appState.showDiagram
+                                ? 'แบบวงจร Single Line & Control Diagram'
+                                : (isToolRoomPhase
+                                    ? 'ห้องเครื่องมือเบิกอุปกรณ์ (เลือกสินค้าใส่ตะกร้าตามแบบวงจร)'
+                                    : ('แผงฝึกต่อสาย (คลิกขั้วต้นทาง → ขั้วปลายทาง' + (appState.selectedTerminal ? ' · กำลังลอกจากขั้ว ' + escapeHtml(appState.selectedTerminal) : '') + ')'))) +
+                            '</h2>' +
+                            renderModeSwitcher() +
+                            (appState.showDiagram || isToolRoomPhase ? '' : renderBoardStyleSwitcher()) +
+                            renderDiagramToggleBtn() +
+                        '</div>' +
+                        (appState.showDiagram || isToolRoomPhase ? '' :
                         '<div class="legend">' +
                             '<span class="leg-item"><span class="swatch sw-live"></span>ไฟวิ่ง (Live 220V)</span>' +
                             '<span class="leg-item"><span class="swatch sw-neutral"></span>สายนิวทรัล (N แสดงตลอด)</span>' +
                             '<span class="leg-item"><span class="swatch sw-dead"></span>' +
                                 (appState.powerOn ? 'ซ่อนสายที่ไม่มีไฟวิ่ง (ปิดเบรกเกอร์เพื่อดูทุกเส้น)' : 'โหมดต่อสาย (แสดงสายครบทุกเส้น)') +
                             '</span>' +
-                        '</div>' +
+                        '</div>') +
                     '</div>' +
-                    wireInspectorHtml +
-                    '<div class="svg-wrap">' + svgHtml + '</div>' +
+                    boardBodyHtml +
                 '</div>' +
             '</section>' +
         '</main>';
@@ -607,6 +1175,8 @@ function renderApp() {
 
 function handleTerminalClick(termId) {
     appState.selectedWireIndex = null;
+    appState.selectedPowerTerminal = null;
+    appState.selectedPowerWireIndex = null;
     if (!appState.selectedTerminal) {
         appState.selectedTerminal = termId;
         appState.wireColor = isNeutralTerminalId(termId) ? 'neutral' : 'live';
@@ -630,12 +1200,50 @@ function handleTerminalClick(termId) {
     renderApp();
 }
 
+function handlePowerTerminalClick(termId) {
+    appState.selectedTerminal = null;
+    appState.selectedWireIndex = null;
+    appState.selectedPowerWireIndex = null;
+    if (!appState.selectedPowerTerminal) {
+        appState.selectedPowerTerminal = termId;
+        renderApp();
+        return;
+    }
+    if (appState.selectedPowerTerminal === termId) {
+        appState.selectedPowerTerminal = null;
+        renderApp();
+        return;
+    }
+    var pWires = currentPowerWires().slice();
+    if (!wireExists(pWires, appState.selectedPowerTerminal, termId)) {
+        pWires.push({
+            from: appState.selectedPowerTerminal,
+            to: termId,
+            phase: inferPowerWirePhase(appState.selectedPowerTerminal, termId)
+        });
+        setCurrentPowerWires(pWires);
+        appState.gradeResult = null;
+    }
+    appState.selectedPowerTerminal = null;
+    renderApp();
+}
+
 function deleteSelectedWire() {
     var idx = appState.selectedWireIndex;
     if (typeof idx !== 'number') return;
     var next = currentWires().filter(function (_, i) { return i !== idx; });
     setCurrentWires(next);
     appState.selectedWireIndex = null;
+    appState.gradeResult = null;
+    renderApp();
+}
+
+function deleteSelectedPowerWire() {
+    var idx = appState.selectedPowerWireIndex;
+    if (typeof idx !== 'number') return;
+    var next = currentPowerWires().filter(function (_, i) { return i !== idx; });
+    setCurrentPowerWires(next);
+    appState.selectedPowerWireIndex = null;
     appState.gradeResult = null;
     renderApp();
 }
@@ -655,6 +1263,7 @@ function switchLesson(nextLessonId) {
     appState.t1TimedOut = false;
     appState.hintStep = 0;
     appState.gradeResult = null;
+    appState.requisitionFeedback = null;
     stopTimerLoop();
 }
 
@@ -665,6 +1274,76 @@ function onDocClick(event) {
     if (target.closest('[data-toggle-theme]')) {
         appState.theme = appState.theme === 'light' ? 'dark' : 'light';
         renderApp();
+        return;
+    }
+
+    if (target.closest('[data-toggle-diagram]')) {
+        appState.showDiagram = !appState.showDiagram;
+        renderApp();
+        return;
+    }
+
+    var modeBtn = target.closest('[data-lab-mode]');
+    if (modeBtn) {
+        setLabMode(modeBtn.getAttribute('data-lab-mode'));
+        renderApp();
+        return;
+    }
+
+    var styleBtn = target.closest('[data-board-style]');
+    if (styleBtn) {
+        var nextStyle = styleBtn.getAttribute('data-board-style');
+        if (nextStyle === 'schematic' || nextStyle === 'cabinet') {
+            appState.boardStyle = nextStyle;
+            appState.showDiagram = false;
+            appState.selectedTerminal = null;
+            appState.selectedWireIndex = null;
+            appState.selectedPowerTerminal = null;
+            appState.selectedPowerWireIndex = null;
+            renderApp();
+        }
+        return;
+    }
+
+    var layerBtn = target.closest('[data-cabinet-layer]');
+    if (layerBtn) {
+        var nextLayer = layerBtn.getAttribute('data-cabinet-layer');
+        if (nextLayer === 'all' || nextLayer === 'power' || nextLayer === 'control') {
+            appState.cabinetLayer = nextLayer;
+            renderApp();
+        }
+        return;
+    }
+
+    var cartIncBtn = target.closest('[data-cart-inc]');
+    if (cartIncBtn) {
+        if (adjustCartItem(cartIncBtn.getAttribute('data-cart-inc'), 1)) {
+            renderApp();
+        }
+        return;
+    }
+
+    var cartDecBtn = target.closest('[data-cart-dec]');
+    if (cartDecBtn) {
+        if (adjustCartItem(cartDecBtn.getAttribute('data-cart-dec'), -1)) {
+            renderApp();
+        }
+        return;
+    }
+
+    var placeBtn = target.closest('[data-place-comp]');
+    if (placeBtn) {
+        if (togglePlaceComponent(placeBtn.getAttribute('data-place-comp'))) {
+            renderApp();
+        }
+        return;
+    }
+
+    var slotEl = target.closest('[data-drop-slot]');
+    if (slotEl) {
+        if (placeComponent(slotEl.getAttribute('data-drop-slot'))) {
+            renderApp();
+        }
         return;
     }
 
@@ -741,19 +1420,57 @@ function onDocClick(event) {
         var lesson = currentLesson();
         if (act === 'clear') {
             setCurrentWires([]);
+            setCurrentPowerWires([]);
             appState.selectedTerminal = null;
             appState.selectedWireIndex = null;
+            appState.selectedPowerTerminal = null;
+            appState.selectedPowerWireIndex = null;
             appState.coils = {};
             appState.gradeResult = null;
         } else if (act === 'autowire') {
+            if (appState.labMode === 'assembly') {
+                applyTeacherRequisitionSolution();
+            }
             setCurrentWires(lesson.solutionWires.map(function (w) { return Object.assign({}, w); }));
+            if (appState.boardStyle === 'cabinet') {
+                var pSchema = getPowerSchemaForLesson(lesson);
+                setCurrentPowerWires(pSchema.solutionPowerWires.map(function (w) { return Object.assign({}, w); }));
+            }
             appState.selectedTerminal = null;
             appState.selectedWireIndex = null;
+            appState.selectedPowerTerminal = null;
+            appState.selectedPowerWireIndex = null;
             appState.gradeResult = null;
+        } else if (act === 'autowire-power') {
+            var pSch = getPowerSchemaForLesson(lesson);
+            setCurrentPowerWires(pSch.solutionPowerWires.map(function (w) { return Object.assign({}, w); }));
+            appState.selectedPowerTerminal = null;
+            appState.selectedPowerWireIndex = null;
+            appState.gradeResult = null;
+        } else if (act === 'submit-requisition') {
+            submitRequisition();
+        } else if (act === 'clear-cart') {
+            clearCart();
+        } else if (act === 'teacher-requisition') {
+            applyTeacherRequisitionSolution();
+        } else if (act === 'reopen-toolroom') {
+            reopenToolRoom();
+        } else if (act === 'place-all') {
+            if (!appState.powerOn) {
+                placeAllComponents();
+            }
+        } else if (act === 'clear-board') {
+            clearPlacedComponents();
         } else if (act === 'hint') {
             appState.hintStep = (appState.hintStep % lesson.hints.length) + 1;
         } else if (act === 'grade') {
-            appState.gradeResult = gradeWiring(lesson, currentWires());
+            appState.gradeResult = gradeWiring(lesson, currentWires(), {
+                mode: appState.labMode,
+                requisitionApproved: isRequisitionApproved(lesson),
+                placedComponentIds: currentPlacedIds(lesson),
+                boardStyle: appState.boardStyle,
+                powerWires: currentPowerWires()
+            });
             if (appState.gradeResult.allPassed) {
                 appState.passedLessons[lesson.id] = true;
             }
@@ -762,6 +1479,11 @@ function onDocClick(event) {
             return;
         } else if (act === 'deselect-wire') {
             appState.selectedWireIndex = null;
+        } else if (act === 'delete-selected-power-wire') {
+            deleteSelectedPowerWire();
+            return;
+        } else if (act === 'deselect-power-wire') {
+            appState.selectedPowerWireIndex = null;
         }
         renderApp();
         return;
@@ -789,9 +1511,26 @@ function onDocClick(event) {
         return;
     }
 
+    var powerTermEl = target.closest('[data-power-term]');
+    if (powerTermEl) {
+        handlePowerTerminalClick(powerTermEl.getAttribute('data-power-term'));
+        return;
+    }
+
     var termEl = target.closest('[data-term]');
     if (termEl) {
         handleTerminalClick(termEl.getAttribute('data-term'));
+        return;
+    }
+
+    var powerWireEl = target.closest('[data-select-power-wire]');
+    if (powerWireEl) {
+        var pIdx = Number(powerWireEl.getAttribute('data-select-power-wire'));
+        appState.selectedTerminal = null;
+        appState.selectedWireIndex = null;
+        appState.selectedPowerTerminal = null;
+        appState.selectedPowerWireIndex = (appState.selectedPowerWireIndex === pIdx) ? null : pIdx;
+        renderApp();
         return;
     }
 
@@ -799,15 +1538,20 @@ function onDocClick(event) {
     if (wireEl) {
         var idx = Number(wireEl.getAttribute('data-select-wire'));
         appState.selectedTerminal = null;
+        appState.selectedPowerTerminal = null;
+        appState.selectedPowerWireIndex = null;
         appState.selectedWireIndex = (appState.selectedWireIndex === idx) ? null : idx;
         renderApp();
         return;
     }
 
     if (target.closest('[data-clear-selection]')) {
-        if (appState.selectedWireIndex !== null || appState.selectedTerminal !== null) {
+        if (appState.selectedWireIndex !== null || appState.selectedTerminal !== null ||
+            appState.selectedPowerWireIndex !== null || appState.selectedPowerTerminal !== null) {
             appState.selectedWireIndex = null;
             appState.selectedTerminal = null;
+            appState.selectedPowerWireIndex = null;
+            appState.selectedPowerTerminal = null;
             renderApp();
         }
     }
@@ -816,11 +1560,22 @@ function onDocClick(event) {
 function onDocKeyDown(event) {
     if (event.target && (event.target.tagName === 'INPUT' || event.target.tagName === 'TEXTAREA')) return;
     if (event.key === 'Escape') {
-        if (appState.selectedWireIndex !== null || appState.selectedTerminal !== null) {
+        if (appState.showDiagram) {
+            appState.showDiagram = false;
+            renderApp();
+            return;
+        }
+        if (appState.selectedWireIndex !== null || appState.selectedTerminal !== null ||
+            appState.selectedPowerWireIndex !== null || appState.selectedPowerTerminal !== null) {
             appState.selectedWireIndex = null;
             appState.selectedTerminal = null;
+            appState.selectedPowerWireIndex = null;
+            appState.selectedPowerTerminal = null;
             renderApp();
         }
+    } else if ((event.key === 'Delete' || event.key === 'Backspace') && appState.selectedPowerWireIndex !== null) {
+        event.preventDefault();
+        deleteSelectedPowerWire();
     } else if ((event.key === 'Delete' || event.key === 'Backspace') && appState.selectedWireIndex !== null) {
         event.preventDefault();
         deleteSelectedWire();
@@ -835,11 +1590,79 @@ function onDocInput(event) {
     }
 }
 
+function clearDragOverHighlights() {
+    if (typeof document === 'undefined') return;
+    var highlighted = document.querySelectorAll('.wb-slot-empty.is-drag-over');
+    for (var i = 0; i < highlighted.length; i++) {
+        highlighted[i].classList.remove('is-drag-over');
+    }
+}
+
+function onDocDragStart(event) {
+    var target = event.target;
+    if (!target || !target.closest) return;
+    var chip = target.closest('[data-place-comp]');
+    if (!chip || appState.powerOn || appState.labMode !== 'assembly') return;
+    var compId = chip.getAttribute('data-place-comp');
+    if (!compId) return;
+    appState.draggingCompId = compId;
+    if (event.dataTransfer) {
+        event.dataTransfer.effectAllowed = 'copyMove';
+        event.dataTransfer.setData('text/plain', compId);
+    }
+}
+
+function onDocDragOver(event) {
+    if (appState.labMode !== 'assembly' || appState.powerOn || !appState.draggingCompId) return;
+    var target = event.target;
+    if (!target || !target.closest) return;
+    var slot = target.closest('[data-drop-slot]');
+    var board = target.closest('.workbench-svg');
+    if (!slot && !board) return;
+    event.preventDefault();
+    if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy';
+    clearDragOverHighlights();
+    if (slot) {
+        slot.classList.add('is-drag-over');
+    } else if (typeof document !== 'undefined') {
+        var matchingSlot = document.querySelector('[data-drop-slot="' + appState.draggingCompId + '"]');
+        if (matchingSlot) matchingSlot.classList.add('is-drag-over');
+    }
+}
+
+function onDocDrop(event) {
+    if (appState.labMode !== 'assembly' || appState.powerOn) return;
+    var target = event.target;
+    if (!target || !target.closest) return;
+    var slot = target.closest('[data-drop-slot]');
+    var board = target.closest('.workbench-svg');
+    if (!slot && !board) return;
+    event.preventDefault();
+    var compId = appState.draggingCompId;
+    if (!compId && event.dataTransfer) {
+        compId = event.dataTransfer.getData('text/plain');
+    }
+    clearDragOverHighlights();
+    appState.draggingCompId = null;
+    if (compId && placeComponent(compId)) {
+        renderApp();
+    }
+}
+
+function onDocDragEnd() {
+    clearDragOverHighlights();
+    appState.draggingCompId = null;
+}
+
 if (typeof document !== 'undefined') {
     loadPersistedState();
     document.addEventListener('click', onDocClick);
     document.addEventListener('keydown', onDocKeyDown);
     document.addEventListener('input', onDocInput);
+    document.addEventListener('dragstart', onDocDragStart);
+    document.addEventListener('dragover', onDocDragOver);
+    document.addEventListener('drop', onDocDrop);
+    document.addEventListener('dragend', onDocDragEnd);
     if (document.readyState === 'loading') {
         document.addEventListener('DOMContentLoaded', renderApp);
     } else {

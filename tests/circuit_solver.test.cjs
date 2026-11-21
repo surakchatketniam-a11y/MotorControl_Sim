@@ -325,3 +325,262 @@ test('Wire Duct Routing: สายไฟทุกเส้นวิ่งเข�
         }
     }
 });
+
+test('Assembly Mode: getEffectiveLesson กรองอุปกรณ์ ขั้วต่อ คอยล์ และหลอดไฟเฉพาะที่วางบนแผงจริง', () => {
+    const dol = plain(sim.getLessonById('dol'));
+    const partial = plain(sim.getEffectiveLesson(dol, ['PWR', 'F2', 'S1']));
+    const compIds = partial.components.map((c) => c.id);
+    assert.deepEqual(compIds, ['PWR', 'F2', 'S1']);
+    assert.equal(partial.terminals.some((t) => t.comp === 'K1'), false);
+    assert.equal(partial.coils.length, 0);
+    assert.equal(partial.lamps.length, 0);
+
+    // ถ้ายังไม่วาง K1 ต่อสายเฉลยแล้วกด START คอยล์ K1 ต้องไม่ทำงาน
+    const sStart = plain(sim.solveCircuit(dol, dol.solutionWires, { powerOn: true, startPressed: true }, {}, ['PWR', 'F2', 'S1', 'S2']));
+    assert.equal(sStart.coils.K1, false);
+    assert.equal(sStart.motorMode, 'STOPPED');
+});
+
+test('Assembly Mode Grading: ตรวจข้อ 0 (ติดตั้งอุปกรณ์ครบ) และผ่าน 100% ทุกบทเรียนเมื่อวางครบ + ต่อสายเฉลย', () => {
+    const dol = plain(sim.getLessonById('dol'));
+    const incomplete = plain(sim.gradeWiring(dol, dol.solutionWires, {
+        mode: 'assembly',
+        placedComponentIds: ['PWR', 'F2', 'S1', 'S2']
+    }));
+    assert.equal(incomplete.allPassed, false);
+    assert.equal(incomplete.checks[0].pass, false);
+    assert.match(incomplete.checks[0].detail, /K1 \(Main\)/);
+    assert.match(incomplete.checks[0].detail, /H1 \(RUN\)/);
+
+    for (const lesson of plain(sim.LESSONS)) {
+        const allIds = lesson.components.map((c) => c.id);
+        const passed = plain(sim.gradeWiring(lesson, lesson.solutionWires, {
+            mode: 'assembly',
+            placedComponentIds: allIds
+        }));
+        assert.equal(passed.allPassed, true, lesson.id + ': ' + JSON.stringify(passed.checks));
+        assert.equal(passed.checks[0].pass, true);
+    }
+});
+
+test('Assembly Mode UI & Persistence: แสดงช่องว่าง (Ghost Slots) ถอดอุปกรณ์แล้วลบสายที่เกี่ยวข้อง และจำสถานะได้', () => {
+    const dol = plain(sim.getLessonById('dol'));
+
+    // 1. ทดสอบ validateToolRoomCart: ขาด + เกิน + ตัวไม่จำเป็น (แจ้งระดับกลาง ไม่เฉลยชื่อที่ขาด)
+    const badCart = { overload: 1, contactor: 2, timer: 1 };
+    const badRes = plain(sim.validateToolRoomCart(dol, badCart));
+    assert.equal(badRes.ok, false);
+    assert.equal(badRes.missingCount, 5); // ขาด stop, start, lamp_green, lamp_red, lamp_amber
+    assert.equal(badRes.extraCount, 2);   // เกิน contactor 1 + timer 1
+    assert.equal(badRes.extraItems.length, 2);
+    assert.equal(badRes.extraItems.some((e) => e.sku === 'timer' && e.isUnused === true), true);
+    assert.equal(badRes.extraItems.some((e) => e.sku === 'contactor' && e.isUnused === false && e.extraQty === 1), true);
+    assert.doesNotMatch(badRes.message, /STOP|START|Pilot Lamp/);
+
+    // 2. ทดสอบตะกร้าที่ถูกต้องครบทุกบทเรียน (DOL, FWD/REV, Star-Delta, Water Pump)
+    for (const lesson of plain(sim.LESSONS)) {
+        const reqCart = plain(sim.getLessonRequiredCart(lesson));
+        const okRes = plain(sim.validateToolRoomCart(lesson, reqCart));
+        assert.equal(okRes.ok, true, lesson.id + ': ' + JSON.stringify(okRes));
+    }
+
+    // 3. ทดสอบ UI ห้องเครื่องมือ -> อนุมัติใบเบิก -> ต่อสาย -> Persistence
+    sim.switchLesson('dol');
+    sim.setLabMode('assembly');
+    sim.reopenToolRoom();
+    sim.clearCart();
+
+    const storeHtml = sim.renderAppHtml();
+    assert.match(storeHtml, /data-lab-mode="assembly" aria-pressed="true"/);
+    assert.match(storeHtml, /class="toolroom-shell"/);
+    assert.match(storeHtml, /data-cart-inc="timer"/); // ห้องเครื่องมือรวมแสดงทุกอุปกรณ์ ไม่เฉลยล่วงหน้า
+    assert.doesNotMatch(storeHtml, /class="workbench-svg"/); // ยังไม่เปิดแผงก่อนผ่านใบเบิก
+
+    // หยิบไม่ครบแล้วกดยืนยันใบเบิก -> แสดงข้อความแจ้งเตือน
+    assert.equal(sim.adjustCartItem('overload', 1), true);
+    assert.equal(sim.adjustCartItem('timer', 1), true);
+    const failSubmit = plain(sim.submitRequisition());
+    assert.equal(failSubmit.ok, false);
+    const failHtml = sim.renderAppHtml();
+    assert.match(failHtml, /class="requisition-feedback is-fail"/);
+    assert.match(failHtml, /On-Delay Timer/);
+
+    // หยิบให้ครบถูกต้องตามบท DOL แล้วกดยืนยัน -> อนุมัติและเข้าสู่ขั้นที่ 2 (ถาดอุปกรณ์ที่เบิกมาแล้ว + ช่องราง DIN / รูเจาะฝาตู้)
+    sim.clearCart();
+    const reqDol = plain(sim.getLessonRequiredCart(dol));
+    Object.keys(reqDol).forEach((sku) => sim.adjustCartItem(sku, reqDol[sku]));
+    const okSubmit = plain(sim.submitRequisition());
+    assert.equal(okSubmit.ok, true);
+    assert.equal(sim.isRequisitionApproved(dol), true);
+
+    // ขั้นที่ 2 (เฟส 3): ในมุมมองตู้จริง แสดงถาดอุปกรณ์ที่เบิกมาแล้ว + ช่องว่างราง DIN และรูเจาะฝาตู้
+    sim.appState.boardStyle = 'cabinet';
+    const trayHtml = sim.renderAppHtml();
+    assert.match(trayHtml, /class="toolbox-panel issued-tray"/);
+    assert.match(trayHtml, /cab-din-slot-empty/);
+    assert.match(trayHtml, /cab-door-knockout/);
+    assert.match(trayHtml, /data-drop-slot="K1"/);
+    assert.match(trayHtml, /data-drop-slot="H1"/);
+    assert.doesNotMatch(trayHtml, /data-term="K1_A1"/);
+    assert.doesNotMatch(trayHtml, /data-power-term="K1_L1"/);
+
+    // ติดตั้ง K1 แล้วต่อสายควบคุม + สายกำลัง จากนั้นถอด K1 -> สายทั้งสองประเภทที่ผูกกับ K1 ต้องถูกลบออก
+    sim.setCurrentWires([]);
+    sim.setCurrentPowerWires([]);
+    assert.equal(sim.togglePlaceComponent('K1'), true);
+    sim.handleTerminalClick('L');
+    sim.handleTerminalClick('K1_A1');
+    sim.handlePowerTerminalClick('P_L1');
+    sim.handlePowerTerminalClick('K1_L1');
+    assert.equal(plain(sim.currentWires()).length, 1);
+    assert.equal(plain(sim.currentPowerWires()).length, 1);
+
+    assert.equal(sim.togglePlaceComponent('K1'), true);
+    assert.equal(plain(sim.currentWires()).length, 0);
+    assert.equal(plain(sim.currentPowerWires()).length, 0);
+
+    // ติดตั้งครบทุกตัว -> แสดงแถบพร้อมต่อสายและแสดงขั้ว K1_A1 / K1_L1 ครบ
+    sim.placeAllComponents();
+    const boardHtml = sim.renderAppHtml();
+    assert.match(boardHtml, /class="requisition-approved-bar"/);
+    assert.match(boardHtml, /class="workbench-svg cabinet-svg"/);
+    assert.match(boardHtml, /data-term="K1_A1"/);
+    assert.match(boardHtml, /data-power-term="K1_L1"/);
+
+    // ทดสอบ Persistence (labMode + cartByLesson + requisitionApprovedByLesson + placedByLesson)
+    const savedJson = sim.serializePersistedState();
+    const sim2 = loadSim();
+    assert.equal(sim2.applyPersistedStateJson(savedJson), true);
+    assert.equal(sim2.appState.labMode, 'assembly');
+    assert.equal(sim2.isRequisitionApproved(plain(sim2.getLessonById('dol'))), true);
+    assert.deepEqual(plain(sim2.currentCart(plain(sim2.getLessonById('dol')))), reqDol);
+
+    // ตรวจวงจรเมื่อยังไม่ผ่านใบเบิก หรือผ่านใบเบิกแล้วแต่ยังติดตั้งไม่ครบ ต้องไม่ผ่านข้อ 0
+    const unapprovedGrade = plain(sim.gradeWiring(dol, dol.solutionWires, {
+        mode: 'assembly',
+        requisitionApproved: false
+    }));
+    assert.equal(unapprovedGrade.allPassed, false);
+    assert.equal(unapprovedGrade.checks[0].pass, false);
+
+    const unmountedGrade = plain(sim.gradeWiring(dol, dol.solutionWires, {
+        mode: 'assembly',
+        requisitionApproved: true,
+        placedComponentIds: ['PWR', 'F2']
+    }));
+    assert.equal(unmountedGrade.allPassed, false);
+    assert.equal(unmountedGrade.checks[0].pass, false);
+    assert.match(unmountedGrade.checks[0].detail, /ยังไม่ได้ติดตั้งลงราง\/ฝาตู้/);
+
+    // คืนสถานะเป็น preset + schematic
+    sim.appState.boardStyle = 'schematic';
+    sim.setLabMode('preset');
+});
+
+test('Single Line Diagram: เรนเดอร์แบบวงจร Power 3~ + Control 220VAC ได้ครบทุกบทเรียนและสลับเปิด/ปิดในหน้า Lab ได้', () => {
+    for (const lesson of plain(sim.LESSONS)) {
+        const svg = sim.renderSingleLineDiagramSvg(lesson);
+        assert.match(svg, /class="sld-svg"/, lesson.id);
+        assert.match(svg, /POWER SINGLE-LINE/, lesson.id);
+        assert.match(svg, /CONTROL CIRCUIT DIAGRAM/, lesson.id);
+    }
+
+    sim.switchLesson('star_delta');
+    sim.appState.showDiagram = true;
+    const html = sim.renderAppHtml();
+    assert.match(html, /class="sld-view-shell"/);
+    assert.match(html, /class="sld-svg"/);
+    assert.match(html, /Star Y/);
+    assert.match(html, /Delta Δ/);
+    sim.appState.showDiagram = false;
+});
+
+test('Cabinet View (Phase 1): เรนเดอร์ตู้คอนโทรล 2 ฝั่งครบทุกบทเรียน พร้อมขั้วต่อครบทุกจุดและจำมุมมองได้', () => {
+    for (const lesson of plain(sim.LESSONS)) {
+        const solved = plain(sim.solveCircuit(lesson, lesson.solutionWires, { powerOn: false }, {}));
+        const svg = sim.renderCabinetSvg(lesson, lesson.solutionWires, solved, { powerOn: false });
+        assert.match(svg, /cabinet-svg/, lesson.id);
+        assert.match(svg, /cab-backplate/, lesson.id);
+        assert.match(svg, /cab-door-panel/, lesson.id);
+        for (const t of lesson.terminals) {
+            assert.ok(svg.includes('data-term="' + t.id + '"'), lesson.id + ' missing terminal ' + t.id);
+        }
+    }
+
+    sim.switchLesson('water_pump');
+    sim.setLabMode('preset');
+    sim.appState.boardStyle = 'cabinet';
+    const cabHtml = sim.renderAppHtml();
+    assert.match(cabHtml, /data-board-style="cabinet" aria-pressed="true"/);
+    assert.match(cabHtml, /cabinet-svg/);
+    assert.match(cabHtml, /TRANSFORMER/);
+
+    const saved = sim.serializePersistedState();
+    const sim2 = loadSim();
+    assert.equal(sim2.applyPersistedStateJson(saved), true);
+    assert.equal(sim2.appState.boardStyle, 'cabinet');
+
+    sim.appState.boardStyle = 'schematic';
+});
+
+test('Power Wiring 3-Phase (Phase 2): สายกำลังเฉลยทุกบทเรียนผ่าน 100%, ตรวจจับ Phase Short และตรวจการสลับเฟส/Star-Delta ได้', () => {
+    // 1. ทุกบทเรียน (DOL, FWD/REV, Star-Delta, Water Pump) ผ่านทั้ง Control + Power 3~
+    for (const lesson of plain(sim.LESSONS)) {
+        const schema = plain(sim.getPowerSchemaForLesson(lesson));
+        const res = plain(sim.gradeWiring(lesson, lesson.solutionWires, {
+            boardStyle: 'cabinet',
+            powerWires: schema.solutionPowerWires
+        }));
+        assert.equal(res.allPassed, true, lesson.id + ': ' + JSON.stringify(res.checks));
+    }
+
+    // 2. ตรวจจับ Phase Short (L1 ชน L2)
+    const dol = plain(sim.getLessonById('dol'));
+    const shorted = plain(sim.solvePowerCircuit(dol, [{ from: 'P_L1', to: 'P_L2', phase: 'L1' }], {}, true));
+    assert.equal(shorted.phaseShort, true);
+    assert.equal(shorted.powerState, 'PHASE_SHORT');
+
+    // 3. FWD/REV: ถ้า K2 ไม่สลับเฟส (ต่อตรง L1->L1, L2->L2, L3->L3) ต้องไม่ผ่านข้อ P2
+    const fr = plain(sim.getLessonById('fwd_rev'));
+    const noSwapPower = [
+        { from: 'P_L1', to: 'K1_L1' }, { from: 'P_L2', to: 'K1_L2' }, { from: 'P_L3', to: 'K1_L3' },
+        { from: 'K1_L1', to: 'K2_L1' }, { from: 'K1_L2', to: 'K2_L2' }, { from: 'K1_L3', to: 'K2_L3' },
+        { from: 'K1_T1', to: 'F2_L1' }, { from: 'K1_T2', to: 'F2_L2' }, { from: 'K1_T3', to: 'F2_L3' },
+        { from: 'K2_T1', to: 'F2_L1' }, { from: 'K2_T2', to: 'F2_L2' }, { from: 'K2_T3', to: 'F2_L3' },
+        { from: 'F2_T1', to: 'TB_U' }, { from: 'F2_T2', to: 'TB_V' }, { from: 'F2_T3', to: 'TB_W' }
+    ];
+    const frGrade = plain(sim.gradeWiring(fr, fr.solutionWires, {
+        boardStyle: 'cabinet',
+        powerWires: noSwapPower
+    }));
+    assert.equal(frGrade.allPassed, false);
+    assert.equal(frGrade.checks[frGrade.checks.length - 1].pass, false);
+
+    // 4. Star-Delta: ตรวจสอบสภาวะ STAR_3PHASE และ DELTA_3PHASE
+    const sd = plain(sim.getLessonById('star_delta'));
+    const sdSchema = plain(sim.getPowerSchemaForLesson(sd));
+    const pStar = plain(sim.solvePowerCircuit(sd, sdSchema.solutionPowerWires, { K1: true, K3: true, K2: false }, true));
+    const pDelta = plain(sim.solvePowerCircuit(sd, sdSchema.solutionPowerWires, { K1: true, K2: true, K3: false }, true));
+    assert.equal(pStar.powerState, 'STAR_3PHASE');
+    assert.equal(pDelta.powerState, 'DELTA_3PHASE');
+
+    // 5. UI & Persistence ของสายกำลัง 3 เฟส
+    sim.switchLesson('dol');
+    sim.setLabMode('preset');
+    sim.appState.boardStyle = 'cabinet';
+    sim.setCurrentPowerWires([]);
+    sim.handlePowerTerminalClick('P_L1');
+    sim.handlePowerTerminalClick('K1_L1');
+    assert.equal(plain(sim.currentPowerWires()).length, 1);
+
+    const html = sim.renderAppHtml();
+    assert.match(html, /class="cabinet-layer-bar"/);
+    assert.match(html, /data-power-term="TB_U"/);
+
+    const saved = sim.serializePersistedState();
+    const sim2 = loadSim();
+    assert.equal(sim2.applyPersistedStateJson(saved), true);
+    assert.equal(plain(sim2.appState.powerWiresByLesson.dol).length, 1);
+
+    sim.appState.boardStyle = 'schematic';
+});

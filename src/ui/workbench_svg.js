@@ -117,6 +117,19 @@ function buildWirePath(a, b, idx, lesson) {
 
 function renderWorkbenchSvg(lesson, wires, sim, ui) {
     var parts = [];
+    var isAssembly = Boolean(ui && ui.labMode === 'assembly');
+    var placedMap = null;
+    if (isAssembly) {
+        placedMap = {};
+        var normalizedIds = normalizePlacedComponentIds(lesson, (ui && ui.placedComponentIds) || []);
+        for (var p = 0; p < normalizedIds.length; p++) {
+            placedMap[normalizedIds[p]] = true;
+        }
+    }
+    function isCompPlaced(compId) {
+        return !isAssembly || Boolean(placedMap && placedMap[compId]);
+    }
+
     var selectedTerm = ui && ui.selectedTerminal ? ui.selectedTerminal : null;
     var selectedWireIdx = (ui && typeof ui.selectedWireIndex === 'number' && wires && wires[ui.selectedWireIndex])
         ? ui.selectedWireIndex
@@ -135,8 +148,20 @@ function renderWorkbenchSvg(lesson, wires, sim, ui) {
     parts.push('<rect x="18" y="508" width="958" height="52" rx="6" class="wb-duct" data-clear-selection="1"/>');
     parts.push('<text x="32" y="553" class="wb-duct-label">รางสายนิวทรัลและคอยล์ (Coil &amp; Neutral Duct)</text>');
 
-    // วาดกรอบอุปกรณ์ (Components)
+    // วาดกรอบอุปกรณ์ (Components) หรือช่องว่าง (Ghost Slots) ในโหมดจัดแผงเอง
     lesson.components.forEach(function (c) {
+        if (!isCompPlaced(c.id)) {
+            var scx = c.x + c.w / 2;
+            var scy = c.y + c.h / 2;
+            var slotHint = c.w >= 130 ? 'ลากหรือคลิกวางอุปกรณ์' : 'ช่องว่าง';
+            parts.push('<g class="wb-slot-empty" data-drop-slot="' + escapeHtml(c.id) + '" role="button" tabindex="0" aria-label="ช่องว่าง ' + escapeHtml(c.id) + ' (' + escapeHtml(c.label) + ')">' +
+                '<rect x="' + c.x + '" y="' + c.y + '" width="' + c.w + '" height="' + c.h + '" rx="8" class="wb-slot-rect"/>' +
+                '<text x="' + scx + '" y="' + (scy - 4) + '" text-anchor="middle" class="wb-slot-id">' + escapeHtml(c.id) + '</text>' +
+                '<text x="' + scx + '" y="' + (scy + 14) + '" text-anchor="middle" class="wb-slot-hint">' + escapeHtml(slotHint) + '</text>' +
+                '</g>');
+            return;
+        }
+
         if (c.kind === 'lamp') {
             var isLampOn = Boolean(sim.lamps && sim.lamps[c.id]);
             var lampColor = c.lampColor || 'green';
@@ -196,6 +221,7 @@ function renderWorkbenchSvg(lesson, wires, sim, ui) {
         var t1 = findTerminal(lesson, ct.from);
         var t2 = findTerminal(lesson, ct.to);
         if (!t1 || !t2) return;
+        if (!isCompPlaced(t1.comp) || !isCompPlaced(t2.comp)) return;
         var leftT = t1.x <= t2.x ? t1 : t2;
         var rightT = t1.x <= t2.x ? t2 : t1;
         var closed = isContactClosed(ct, {
@@ -251,6 +277,7 @@ function renderWorkbenchSvg(lesson, wires, sim, ui) {
         var a = findTerminal(lesson, w.from);
         var b = findTerminal(lesson, w.to);
         if (!a || !b) return;
+        if (!isCompPlaced(a.comp) || !isCompPlaced(b.comp)) return;
         var d = buildWirePath(a, b, idx, lesson);
         var isTraced = selectedWireIdx === idx;
         var isDimmed = selectedWireIdx !== null && !isTraced;
@@ -281,6 +308,7 @@ function renderWorkbenchSvg(lesson, wires, sim, ui) {
 
     // วาดขั้วต่อสายไฟ (Terminals) ให้คลิกง่าย
     lesson.terminals.forEach(function (t) {
+        if (!isCompPlaced(t.comp)) return;
         var isSelected = selectedTerm === t.id;
         var isTraceEnd = Boolean(tracedWire && (tracedWire.from === t.id || tracedWire.to === t.id));
         var isLive = Boolean(sim.powerOn && sim.liveNodes[t.id]);

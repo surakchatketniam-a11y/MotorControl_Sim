@@ -476,9 +476,13 @@ body {
     margin: 0 auto;
     padding: 20px 24px 32px;
     display: grid;
-    grid-template-columns: 360px 1fr;
+    grid-template-columns: 360px minmax(0, 1fr);
     gap: 20px;
     align-items: start;
+}
+.side-panel,
+.board-panel {
+    min-width: 0;
 }
 @media (max-width: 1080px) {
     .lab-layout { grid-template-columns: 1fr; }
@@ -729,7 +733,805 @@ body {
     gap: 12px;
     margin-bottom: 10px;
 }
+.board-head-left {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
+}
 .board-head h2 { margin: 0; }
+.mode-switcher {
+    display: inline-flex;
+    padding: 3px;
+    border-radius: 8px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    gap: 4px;
+}
+.mode-btn {
+    padding: 5px 12px;
+    border-radius: 6px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--muted);
+    font: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+}
+.mode-btn:hover { color: var(--ink); }
+.mode-btn[aria-pressed="true"] {
+    background: var(--accent);
+    color: #052e16;
+    border-color: var(--accent);
+}
+[data-theme="light"] .mode-btn[aria-pressed="true"] {
+    color: #ffffff;
+}
+
+.toolbox-panel {
+    margin-bottom: 12px;
+    padding: 12px 14px;
+    border-radius: 10px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+}
+.toolbox-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 10px;
+}
+.toolbox-title-wrap {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    font-size: 13px;
+}
+.toolbox-counter {
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: rgba(56, 189, 248, 0.16);
+    border: 1px solid rgba(56, 189, 248, 0.45);
+    color: var(--cyan);
+    font-size: 12px;
+    font-weight: 600;
+}
+.toolbox-lock-note {
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: rgba(245, 158, 11, 0.16);
+    border: 1px solid rgba(245, 158, 11, 0.5);
+    color: var(--amber);
+    font-size: 12px;
+    font-weight: 600;
+}
+.toolbox-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+.toolbox-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(156px, 1fr));
+    gap: 8px;
+}
+.toolbox-chip {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+    padding: 8px 10px;
+    border-radius: 8px;
+    border: 1px dashed var(--border);
+    background: var(--surface);
+    color: var(--ink);
+    font: inherit;
+    text-align: left;
+    cursor: grab;
+}
+.toolbox-chip:hover:not(:disabled) {
+    border-color: var(--cyan);
+    border-style: solid;
+}
+.toolbox-chip.is-placed {
+    border-style: solid;
+    border-color: var(--accent);
+    background: rgba(16, 185, 129, 0.12);
+    cursor: pointer;
+}
+.toolbox-chip:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+}
+.toolbox-chip-top {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+}
+.toolbox-chip-label {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--ink);
+}
+.toolbox-chip-badge {
+    width: 20px;
+    height: 20px;
+    border-radius: 999px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-family: var(--font-mono);
+    font-size: 12px;
+    font-weight: 700;
+    background: var(--surface-2);
+    color: var(--muted);
+    flex-shrink: 0;
+}
+.toolbox-chip.is-placed .toolbox-chip-badge {
+    background: var(--accent);
+    color: #052e16;
+}
+[data-theme="light"] .toolbox-chip.is-placed .toolbox-chip-badge {
+    color: #ffffff;
+}
+.toolbox-chip-sub {
+    font-size: 11px;
+    color: var(--muted);
+    line-height: 1.3;
+}
+.toolbox-chip-state {
+    margin-top: 2px;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--cyan);
+}
+.toolbox-chip.is-placed .toolbox-chip-state {
+    color: var(--accent);
+}
+
+/* ห้องเครื่องมือและตะกร้าเบิกอุปกรณ์ (Tool Room & BOM Cart) */
+.requisition-approved-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 10px 14px;
+    margin-bottom: 12px;
+    border-radius: 10px;
+    background: rgba(16, 185, 129, 0.12);
+    border: 1px solid var(--accent);
+}
+.requisition-approved-info {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    font-size: 13px;
+}
+.req-ok-badge {
+    padding: 2px 10px;
+    border-radius: 999px;
+    background: var(--accent);
+    color: #052e16;
+    font-size: 12px;
+    font-weight: 700;
+}
+[data-theme="light"] .req-ok-badge {
+    color: #ffffff;
+}
+
+.toolroom-shell {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+}
+.toolroom-intro {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 12px 16px;
+    border-radius: 10px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+}
+.toolroom-intro h3 {
+    margin: 0 0 4px;
+    font-size: 15px;
+    color: var(--ink);
+}
+.toolroom-intro p {
+    margin: 0;
+    font-size: 13px;
+    color: var(--muted);
+}
+
+.toolroom-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 310px;
+    gap: 16px;
+    align-items: start;
+}
+@media (max-width: 1200px) {
+    .toolroom-layout {
+        grid-template-columns: 1fr;
+    }
+}
+
+.toolroom-catalog {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    min-width: 0;
+}
+.store-cat-section {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+.store-cat-title {
+    margin: 0;
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--cyan);
+    letter-spacing: 0.02em;
+}
+.store-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(185px, 1fr));
+    gap: 10px;
+}
+.store-item-card {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 12px;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+}
+.store-item-card.is-in-cart {
+    border-color: var(--accent);
+    background: rgba(16, 185, 129, 0.1);
+}
+.store-item-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+}
+.store-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 2px 8px;
+    border-radius: 6px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--ink);
+}
+.store-lamp-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    display: inline-block;
+}
+.store-lamp-dot.color-green { background: #22c55e; }
+.store-lamp-dot.color-red { background: #ef4444; }
+.store-lamp-dot.color-amber { background: #facc15; }
+.store-max-hint {
+    font-size: 11px;
+    color: var(--muted);
+}
+.store-item-name {
+    font-size: 13.5px;
+    font-weight: 600;
+    color: var(--ink);
+    line-height: 1.35;
+}
+.store-item-spec {
+    font-size: 11.5px;
+    color: var(--muted);
+    line-height: 1.4;
+    flex: 1;
+}
+.store-item-foot {
+    margin-top: 4px;
+    display: flex;
+    justify-content: flex-end;
+}
+.store-add-btn {
+    width: 100%;
+    padding: 7px 10px;
+    border-radius: 7px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--ink);
+    font: inherit;
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
+}
+.store-add-btn:hover {
+    border-color: var(--cyan);
+    color: var(--cyan);
+}
+.store-qty-ctrl,
+.cart-qty-ctrl {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+.qty-btn {
+    width: 28px;
+    height: 28px;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--ink);
+    font: inherit;
+    font-size: 15px;
+    font-weight: 700;
+    line-height: 1;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+.qty-btn:hover:not(:disabled) {
+    border-color: var(--cyan);
+    color: var(--cyan);
+}
+.qty-btn:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+}
+.qty-num {
+    min-width: 22px;
+    text-align: center;
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--ink);
+}
+
+.toolroom-cart {
+    position: sticky;
+    top: 16px;
+    padding: 14px;
+    border-radius: 10px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+.cart-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding-bottom: 8px;
+    border-bottom: 1px solid var(--border);
+}
+.cart-head h4 {
+    margin: 0;
+    font-size: 14px;
+    color: var(--ink);
+}
+.cart-count-pill {
+    padding: 2px 10px;
+    border-radius: 999px;
+    background: rgba(56, 189, 248, 0.16);
+    border: 1px solid rgba(56, 189, 248, 0.45);
+    color: var(--cyan);
+    font-size: 12px;
+    font-weight: 700;
+}
+.cart-empty {
+    padding: 22px 12px;
+    text-align: center;
+    border-radius: 8px;
+    border: 1px dashed var(--border);
+    color: var(--muted);
+    font-size: 13px;
+}
+.cart-empty span {
+    font-size: 12px;
+    opacity: 0.85;
+}
+.cart-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    max-height: 320px;
+    overflow-y: auto;
+}
+.cart-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 8px 10px;
+    border-radius: 8px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+}
+.cart-item-info {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+}
+.cart-item-info strong {
+    font-size: 12.5px;
+    color: var(--ink);
+}
+.cart-item-spec {
+    font-size: 11px;
+    color: var(--muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.requisition-feedback {
+    padding: 10px 12px;
+    border-radius: 8px;
+    font-size: 12.5px;
+}
+.requisition-feedback.is-fail {
+    background: rgba(239, 68, 68, 0.14);
+    border: 1px solid var(--red);
+    color: var(--ink);
+}
+.requisition-feedback strong {
+    display: block;
+    margin-bottom: 4px;
+    color: var(--red);
+}
+.requisition-feedback p {
+    margin: 0;
+    color: var(--ink);
+    line-height: 1.45;
+}
+.req-extra-list {
+    margin: 8px 0 0;
+    padding-left: 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    font-size: 12px;
+    color: var(--muted);
+}
+.req-extra-list strong {
+    display: inline;
+    margin: 0;
+    color: var(--ink);
+}
+.cart-actions {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+.cart-sub-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    justify-content: space-between;
+}
+.cart-sub-actions .mini-btn {
+    flex: 1;
+}
+
+/* หน้าแบบวงจร Single Line & Control Diagram */
+.diagram-toggle-btn {
+    padding: 6px 12px;
+    border-radius: 8px;
+    border: 1px solid var(--cyan);
+    background: rgba(56, 189, 248, 0.14);
+    color: var(--cyan);
+    font: inherit;
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
+    white-space: nowrap;
+}
+.diagram-toggle-btn:hover,
+.diagram-toggle-btn.is-active {
+    background: var(--cyan);
+    color: #082f49;
+}
+[data-theme="light"] .diagram-toggle-btn:hover,
+[data-theme="light"] .diagram-toggle-btn.is-active {
+    color: #ffffff;
+}
+
+.sld-view-shell {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+.sld-view-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 12px 16px;
+    border-radius: 10px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+}
+.sld-view-bar strong {
+    display: block;
+    font-size: 14px;
+    color: var(--ink);
+    margin-bottom: 2px;
+}
+.sld-view-bar p {
+    margin: 0;
+    font-size: 12.5px;
+    color: var(--muted);
+}
+
+.sld-svg {
+    width: 100%;
+    height: auto;
+    display: block;
+}
+.sld-board { fill: var(--wb-board); stroke: var(--border); stroke-width: 1.5; }
+.sld-zone { fill: var(--wb-duct); stroke: var(--wb-duct-stroke); stroke-width: 1.25; }
+.sld-zone-title { fill: var(--cyan); font-family: var(--font-mono); font-size: 12px; font-weight: 700; letter-spacing: 0.04em; }
+.sld-rail-live { stroke: var(--live); stroke-width: 3; stroke-linecap: round; }
+.sld-rail-neutral { stroke: var(--cyan); stroke-width: 3; stroke-linecap: round; }
+.sld-rail-label { font-family: var(--font-mono); font-size: 11px; font-weight: 700; }
+.sld-rail-label.is-live { fill: var(--live); }
+.sld-rail-label.is-neutral { fill: var(--cyan); }
+.sld-power-line { stroke: var(--ink); stroke-width: 2.8; stroke-linecap: round; }
+.sld-wire { stroke: var(--ink); stroke-width: 2; stroke-linecap: round; }
+.sld-node { fill: var(--ink); }
+.sld-slash3 line { stroke: var(--live); stroke-width: 1.8; stroke-linecap: round; }
+.sld-contact-arm { stroke: var(--ink); stroke-width: 2.2; stroke-linecap: round; }
+.sld-contact-arm.is-nc { stroke: var(--cyan); }
+.sld-interlock { stroke: var(--amber); stroke-width: 1.5; stroke-dasharray: 4 3; }
+.sld-coil-box { fill: var(--wb-comp); stroke: var(--accent); stroke-width: 2; }
+.sld-coil-box.is-timer { stroke: var(--amber); }
+.sld-coil-text { fill: var(--ink); font-family: var(--font-mono); font-size: 13px; font-weight: 700; }
+.sld-power-box { fill: var(--wb-comp); stroke: var(--wb-comp-stroke); stroke-width: 1.8; }
+.sld-ol-wave { fill: none; stroke: var(--amber); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.sld-motor-circle { fill: var(--wb-motor-ring); stroke: var(--accent); stroke-width: 2.8; }
+.sld-motor-text { fill: var(--ink); font-family: var(--font-mono); font-size: 14px; font-weight: 700; }
+.sld-lamp-circle { fill: var(--wb-comp); stroke-width: 2.2; }
+.sld-lamp-circle.color-green { stroke: #22c55e; }
+.sld-lamp-circle.color-red { stroke: #ef4444; }
+.sld-lamp-circle.color-amber { stroke: #facc15; }
+.sld-lamp-x { stroke: var(--ink); stroke-width: 1.8; stroke-linecap: round; }
+.sld-label { fill: var(--ink); font-size: 11.5px; font-weight: 600; }
+.sld-pin { fill: var(--muted); font-family: var(--font-mono); font-size: 10px; }
+.sld-legend-bar { fill: var(--surface); stroke: var(--border); stroke-width: 1; }
+.sld-legend-text { fill: var(--muted); font-size: 11.5px; }
+
+/* มุมมองตู้คอนโทรลเสมือนจริง 2 ฝั่ง (Realistic Control Cabinet View) */
+.workbench-svg.cabinet-svg {
+    min-width: 0;
+    width: 100%;
+    height: auto;
+}
+.cab-outer-bg { fill: #0f172a; stroke: var(--border); stroke-width: 1.5; }
+[data-theme="light"] .cab-outer-bg { fill: #cbd5e1; }
+.cab-backplate { fill: #e2e8f0; stroke: #64748b; stroke-width: 2; }
+.cab-door-panel { fill: #f1f5f9; stroke: #64748b; stroke-width: 2; }
+.cab-door-inner { fill: #f8fafc; stroke: #94a3b8; stroke-width: 1.25; }
+.cab-hinge-gap { fill: #334155; }
+.cab-hinge { fill: #94a3b8; stroke: #475569; stroke-width: 1.5; }
+.cab-panel-label { fill: #334155; font-size: 12px; font-weight: 700; }
+
+.cab-din-rail { fill: #cbd5e1; stroke: #64748b; stroke-width: 1.2; }
+.cab-din-edge { stroke: #94a3b8; stroke-width: 1; }
+.cab-din-slot { fill: #94a3b8; }
+
+.cab-mccb-body { fill: #ffffff; stroke: #334155; stroke-width: 2; }
+.cab-mccb-cap { fill: #e2e8f0; stroke: #94a3b8; stroke-width: 1; }
+.cab-mccb-well { fill: #1e293b; stroke: #475569; stroke-width: 1; }
+.cab-mccb-toggle { fill: #64748b; stroke: #cbd5e1; stroke-width: 1; }
+.cab-mccb-toggle.is-on { fill: #10b981; stroke: #a7f3d0; }
+.cab-toggle-text { fill: #ffffff; font-family: var(--font-mono); font-size: 9px; font-weight: 700; pointer-events: none; }
+
+.cab-vp-body { fill: #ffffff; stroke: #64748b; stroke-width: 1.6; }
+.cab-xfmr-body { fill: #fef08a; stroke: #a16207; stroke-width: 1.8; }
+.cab-xfmr-core { fill: #fde047; stroke: #854d0e; stroke-width: 1.4; }
+
+.cab-ol-body { fill: #334155; stroke: #0f172a; stroke-width: 2; }
+.cab-ol-body.is-trip { stroke: #ef4444; stroke-width: 2.8; }
+.cab-ol-dial { fill: #0284c7; stroke: #bae6fd; stroke-width: 1.5; }
+.cab-ol-dial-mark { stroke: #ffffff; stroke-width: 2; stroke-linecap: round; }
+.cab-ol-reset { fill: #2563eb; stroke: #93c5fd; stroke-width: 1.2; }
+.cab-ol-test { fill: #b91c1c; stroke: #fca5a5; stroke-width: 1.2; }
+.cab-ol-test.is-trip { fill: #ef4444; }
+
+.cab-contactor-body { fill: #f8fafc; stroke: #475569; stroke-width: 2; }
+.cab-contactor-body.is-on { stroke: #10b981; stroke-width: 2.6; }
+.cab-contactor-face { fill: #ffffff; stroke: #cbd5e1; stroke-width: 1.2; }
+.cab-contactor-win { fill: #334155; stroke: #64748b; stroke-width: 1.2; }
+.cab-contactor-win.is-on { fill: #10b981; stroke: #047857; }
+.cab-aux-block { fill: #e2e8f0; stroke: #475569; stroke-width: 1.6; }
+.cab-aux-block.is-on { fill: #d1fae5; stroke: #10b981; }
+.cab-aux-label { fill: #475569; font-family: var(--font-mono); font-size: 9px; font-weight: 700; pointer-events: none; }
+
+.cab-relay-socket { fill: #1e293b; stroke: #0f172a; stroke-width: 2; }
+.cab-relay-cover { fill: rgba(148, 163, 184, 0.35); stroke: #cbd5e1; stroke-width: 1.5; }
+.cab-relay-cover.is-on { stroke: #f59e0b; fill: rgba(245, 158, 11, 0.24); }
+.cab-relay-coil { fill: #b45309; stroke: #fcd34d; stroke-width: 1.2; }
+.cab-relay-led { fill: #475569; }
+.cab-relay-led.is-on { fill: #f59e0b; }
+
+.cab-timer-body { fill: #f1f5f9; stroke: #475569; stroke-width: 2; }
+.cab-timer-body.is-on { stroke: #f59e0b; stroke-width: 2.6; }
+.cab-timer-screen { fill: #0f172a; stroke: #334155; stroke-width: 1.2; }
+.cab-7seg { fill: #7f1d1d; font-family: var(--font-mono); font-size: 16px; font-weight: 700; }
+.cab-7seg.is-active { fill: #ef4444; }
+.cab-timer-btn { fill: #334155; stroke: #64748b; stroke-width: 1; }
+
+.cab-tb-body { fill: #451a03; stroke: #78350f; stroke-width: 1.6; }
+.cab-tb-cell { fill: #fef3c7; stroke: #92400e; stroke-width: 1; }
+.cab-tb-screw { fill: #d97706; stroke: #78350f; stroke-width: 1; }
+.cab-power-cable-l { fill: none; stroke: #7c2d12; stroke-width: 5; stroke-linecap: round; stroke-linejoin: round; opacity: 0.85; }
+.cab-power-cable-n { fill: none; stroke: #0284c7; stroke-width: 5; stroke-linecap: round; stroke-linejoin: round; opacity: 0.85; }
+
+.cab-door-plate { fill: #ffffff; stroke: #94a3b8; stroke-width: 1.5; }
+.cab-lamp-nut { fill: #64748b; stroke: #334155; stroke-width: 1.8; }
+.cab-pb-core { fill: #f1f5f9; stroke: #64748b; stroke-width: 1.5; }
+.cab-pb-strip.is-nc-red { fill: #dc2626; }
+.cab-pb-strip.is-no-green { fill: #16a34a; }
+.cab-pb-strip.is-no-blue { fill: #2563eb; }
+.cab-pb-strip.is-sel-amber { fill: #d97706; }
+
+.cab-comp-title { fill: #0f172a; font-size: 11.5px; font-weight: 700; pointer-events: none; }
+.cab-comp-title.is-light { fill: #f8fafc; }
+.cab-comp-sub { fill: #475569; font-size: 9.5px; pointer-events: none; }
+.cab-comp-sub.is-light { fill: #cbd5e1; }
+.cab-mini-label { fill: #ffffff; font-family: var(--font-mono); font-size: 9px; font-weight: 700; pointer-events: none; }
+
+.cab-ctrl-wire.color-live { stroke: #ea580c; stroke-width: 2.6; }
+.cab-ctrl-wire.color-neutral { stroke: #0284c7; stroke-width: 2.6; }
+.cab-ctrl-wire.is-live { stroke: #f59e0b; stroke-width: 3.4; }
+.cab-ctrl-wire.is-neutral { stroke: #0ea5e9; stroke-width: 3.2; }
+.cab-screw-pin { fill: #e2e8f0; stroke: #475569; stroke-width: 1.8; }
+.cab-term-label { fill: #0f172a; font-size: 9.5px; font-weight: 700; }
+.cab-term-label.is-on-dark { fill: #f8fafc; }
+.cab-rotor { transform-box: view-box; }
+
+/* เฟส 2: แถบกรองสายไฟกำลัง 3 เฟส และขั้ว/สายกำลังสีตามเฟส L1/L2/L3 */
+.cabinet-layer-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 8px 12px;
+    margin-bottom: 10px;
+    border-radius: 8px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+}
+.cabinet-layer-left,
+.cabinet-layer-right {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+.cab-layer-badge {
+    padding: 2px 9px;
+    border-radius: 999px;
+    background: rgba(245, 158, 11, 0.16);
+    border: 1px solid rgba(245, 158, 11, 0.55);
+    color: var(--amber);
+    font-size: 12px;
+    font-weight: 700;
+}
+.cab-layer-hint {
+    font-size: 12px;
+    color: var(--muted);
+}
+.wire-inspector.is-power {
+    background: rgba(245, 158, 11, 0.14);
+    border-color: var(--amber);
+}
+.wire-badge.is-power {
+    background: var(--amber);
+    color: #451a03;
+}
+
+.cab-pwr-wire {
+    stroke-width: 4.5;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+.cab-pwr-wire.phase-l1 { stroke: #9a3412; }
+.cab-pwr-wire.phase-l2 { stroke: #1e293b; }
+.cab-pwr-wire.phase-l3 { stroke: #475569; }
+.cab-pwr-wire.phase-star { stroke: #0f766e; }
+.cab-pwr-wire.is-energized.phase-l1 { stroke: #ea580c; stroke-width: 5.2; }
+.cab-pwr-wire.is-energized.phase-l2 { stroke: #0284c7; stroke-width: 5.2; }
+.cab-pwr-wire.is-energized.phase-l3 { stroke: #7c3aed; stroke-width: 5.2; }
+.cab-pwr-wire.is-layer-dim { opacity: 0.16; }
+
+.cab-power-pin {
+    fill: #fef3c7;
+    stroke: #b45309;
+    stroke-width: 2.2;
+}
+.cab-power-pin.phase-l1 { stroke: #9a3412; fill: #fed7aa; }
+.cab-power-pin.phase-l2 { stroke: #0f172a; fill: #cbd5e1; }
+.cab-power-pin.phase-l3 { stroke: #6d28d9; fill: #ddd6fe; }
+.cab-power-pin.is-short { fill: #ef4444; stroke: #7f1d1d; }
+.cab-power-label {
+    fill: #78350f;
+    font-size: 9px;
+    font-weight: 700;
+}
+.cab-power-label.is-tb {
+    fill: #fef3c7;
+    font-size: 10px;
+}
+.cab-power-label.is-on-dark {
+    fill: #fef08a;
+}
+.cab-pwr-status {
+    fill: var(--amber);
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    font-weight: 700;
+}
+
+/* เฟส 3: ถาดอุปกรณ์ที่เบิกมาแล้ว + ช่องราง DIN และรูเจาะฝาตู้ */
+.zone-pill {
+    padding: 1px 7px;
+    border-radius: 999px;
+    font-size: 10px;
+    font-weight: 700;
+    flex-shrink: 0;
+}
+.zone-pill.is-din {
+    background: rgba(56, 189, 248, 0.16);
+    border: 1px solid rgba(56, 189, 248, 0.45);
+    color: var(--cyan);
+}
+.zone-pill.is-door {
+    background: rgba(245, 158, 11, 0.16);
+    border: 1px solid rgba(245, 158, 11, 0.5);
+    color: var(--amber);
+}
+.cab-slot-rect {
+    fill: rgba(15, 23, 42, 0.06);
+    stroke: #64748b;
+    stroke-width: 1.75;
+    stroke-dasharray: 6 4;
+}
+.cab-knockout-hole {
+    fill: rgba(15, 23, 42, 0.14);
+    stroke: #64748b;
+    stroke-width: 1.8;
+    stroke-dasharray: 4 3;
+}
+.wb-slot-empty:hover .cab-knockout-hole,
+.wb-slot-empty.is-drag-over .cab-knockout-hole {
+    fill: rgba(56, 189, 248, 0.22);
+    stroke: var(--cyan);
+}
 .legend { display: flex; flex-wrap: wrap; gap: 14px; font-size: 13px; color: var(--muted); }
 .leg-item { display: inline-flex; align-items: center; gap: 6px; }
 .swatch { width: 16px; height: 4px; border-radius: 2px; display: inline-block; }
@@ -786,6 +1588,10 @@ body {
     border-color: var(--red);
     color: #fecaca;
 }
+[data-theme="light"] .mini-btn.danger {
+    background: rgba(220, 38, 38, 0.1);
+    color: #b91c1c;
+}
 .mini-btn.danger:hover { background: var(--red); color: #fff; }
 
 .svg-wrap { overflow-x: auto; }
@@ -803,6 +1609,36 @@ body {
 .wb-comp.is-lamp-amber { stroke: var(--amber); fill: rgba(245, 158, 11, 0.16); }
 .wb-comp-title { fill: var(--ink); font-size: 13px; font-weight: 600; }
 .wb-comp-sub { fill: var(--muted); font-size: 10.5px; }
+
+.wb-slot-empty { cursor: pointer; }
+.wb-slot-rect {
+    fill: rgba(56, 189, 248, 0.05);
+    stroke: var(--wb-comp-stroke);
+    stroke-width: 1.75;
+    stroke-dasharray: 6 4;
+}
+.wb-slot-empty:hover .wb-slot-rect,
+.wb-slot-empty.is-drag-over .wb-slot-rect {
+    fill: rgba(56, 189, 248, 0.16);
+    stroke: var(--cyan);
+    stroke-width: 2.25;
+}
+.wb-slot-id {
+    fill: var(--muted);
+    font-family: var(--font-mono);
+    font-size: 14px;
+    font-weight: 700;
+    pointer-events: none;
+}
+.wb-slot-hint {
+    fill: var(--wb-duct-text);
+    font-size: 10.5px;
+    pointer-events: none;
+}
+.wb-slot-empty:hover .wb-slot-id,
+.wb-slot-empty.is-drag-over .wb-slot-id {
+    fill: var(--cyan);
+}
 
 .wb-lamp-bezel { fill: var(--wb-pill-off); stroke: #64748b; stroke-width: 2; }
 .wb-lamp-lens { stroke-width: 1.5; transition: fill 0.15s ease, stroke 0.15s ease; }

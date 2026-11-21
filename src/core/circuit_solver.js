@@ -59,13 +59,33 @@ function bfsReachable(adj, startNode) {
     return visited;
 }
 
+function filterActiveWires(lesson, wires) {
+    var validTermMap = {};
+    ((lesson && lesson.terminals) || []).forEach(function (t) {
+        validTermMap[t.id] = true;
+    });
+    return (wires || []).filter(function (w) {
+        return Boolean(w && validTermMap[w.from] && validTermMap[w.to]);
+    });
+}
+
 // คำนวณสถานะวงจรจริงจากสายที่นักเรียนต่อ + ปุ่มกด + สถานะคอยล์เดิม
-function solveCircuit(lesson, wires, inputs, prevCoils) {
+function solveCircuit(lesson, wires, inputs, prevCoils, placedComponentIds) {
+    var activeLesson = Array.isArray(placedComponentIds)
+        ? getEffectiveLesson(lesson, placedComponentIds)
+        : lesson;
+    var activeWires = Array.isArray(placedComponentIds)
+        ? filterActiveWires(activeLesson, wires)
+        : (wires || []);
+
     var inp = inputs || {};
     var powerOn = inp.powerOn !== false;
-    var coils = Object.assign({}, prevCoils || {});
+    var coils = {};
     (lesson.coils || []).forEach(function (c) {
-        if (coils[c.id] === undefined) coils[c.id] = false;
+        coils[c.id] = false;
+    });
+    (activeLesson.coils || []).forEach(function (c) {
+        coils[c.id] = Boolean(prevCoils && prevCoils[c.id]);
     });
 
     if (!powerOn) {
@@ -90,7 +110,7 @@ function solveCircuit(lesson, wires, inputs, prevCoils) {
 
     // วนหาจุดเสถียร (รองรับ Self-holding และ NC Interlock)
     for (var pass = 0; pass < 6; pass++) {
-        var adj = buildAdjacency(lesson, wires, inp, coils);
+        var adj = buildAdjacency(activeLesson, activeWires, inp, coils);
         liveNodes = bfsReachable(adj, 'L');
         neutralNodes = bfsReachable(adj, 'N');
 
@@ -101,8 +121,9 @@ function solveCircuit(lesson, wires, inputs, prevCoils) {
         }
 
         var nextCoils = {};
+        (lesson.coils || []).forEach(function (c) { nextCoils[c.id] = false; });
         var changed = false;
-        (lesson.coils || []).forEach(function (c) {
+        (activeLesson.coils || []).forEach(function (c) {
             var on = Boolean((liveNodes[c.a1] && neutralNodes[c.a2]) || (liveNodes[c.a2] && neutralNodes[c.a1]));
             nextCoils[c.id] = on;
             if (nextCoils[c.id] !== coils[c.id]) changed = true;
@@ -112,7 +133,8 @@ function solveCircuit(lesson, wires, inputs, prevCoils) {
     }
 
     var lamps = {};
-    (lesson.lamps || []).forEach(function (l) {
+    (lesson.lamps || []).forEach(function (l) { lamps[l.id] = false; });
+    (activeLesson.lamps || []).forEach(function (l) {
         lamps[l.id] = !shortCircuit && Boolean(
             (liveNodes[l.x1] && neutralNodes[l.x2]) ||
             (liveNodes[l.x2] && neutralNodes[l.x1])
@@ -269,14 +291,54 @@ var LESSON_GRADERS = {
 };
 
 // ตรวจวงจรที่นักเรียนต่ออัตโนมัติทีละเงื่อนไขจริง (ไม่ต้องต่อสายเรียงตามเฉลยเป๊ะ ขอแค่ทำงานถูกต้องปลอดภัย!)
-function gradeWiring(lesson, wires) {
+function gradeWiring(lesson, wires, options) {
     var checks = [];
+    var opts = options || {};
+    var isAssembly = opts.mode === 'assembly';
+    var activeLesson = lesson;
+    var activeWires = wires || [];
+
+    if (isAssembly) {
+        if (typeof opts.requisitionApproved === 'boolean' && !opts.requisitionApproved) {
+            checks.push({
+                label: '0. เบิกอุปกรณ์จากห้องเครื่องมือและติดตั้งลงตู้ครบถ้วนตามแบบวงจร',
+                pass: false,
+                detail: 'ยังไม่ผ่านการตรวจใบเบิกห้องเครื่องมือ — กรุณาเลือกเบิกอุปกรณ์ใส่ตะกร้าและยืนยันใบเบิกก่อน'
+            });
+            activeLesson = getEffectiveLesson(lesson, getFixedComponentIds(lesson));
+            activeWires = filterActiveWires(activeLesson, wires);
+        } else {
+            var placedIds = normalizePlacedComponentIds(lesson, opts.placedComponentIds || []);
+            var placedMap = {};
+            for (var i = 0; i < placedIds.length; i++) {
+                placedMap[placedIds[i]] = true;
+            }
+            var placeable = getPlaceableComponents(lesson);
+            var missingNames = [];
+            for (var j = 0; j < placeable.length; j++) {
+                if (!placedMap[placeable[j].id]) {
+                    missingNames.push(placeable[j].label);
+                }
+            }
+            var installedCount = placeable.length - missingNames.length;
+            var allPlaced = missingNames.length === 0;
+            checks.push({
+                label: '0. เบิกอุปกรณ์จากห้องเครื่องมือและติดตั้งลงตู้ครบถ้วนตามแบบวงจร',
+                pass: allPlaced,
+                detail: allPlaced
+                    ? 'ผ่าน (ผ่านใบเบิกและติดตั้งลงตู้ครบ ' + installedCount + '/' + placeable.length + ' ชิ้น)'
+                    : 'ผ่านใบเบิกแล้ว แต่ยังไม่ได้ติดตั้งลงราง/ฝาตู้ (' + installedCount + '/' + placeable.length + ' ชิ้น): ' + missingNames.join(', ')
+            });
+            activeLesson = getEffectiveLesson(lesson, placedIds);
+            activeWires = filterActiveWires(activeLesson, wires);
+        }
+    }
 
     // 1. Standby (เปิดไฟ ยังไม่กดปุ่ม)
-    var standbyInputs = lesson.controls && lesson.controls.selector
+    var standbyInputs = activeLesson.controls && activeLesson.controls.selector
         ? { powerOn: true, selectorMode: 'OFF' }
         : { powerOn: true };
-    var s0 = solveCircuit(lesson, wires, standbyInputs, {});
+    var s0 = solveCircuit(activeLesson, activeWires, standbyInputs, {});
     var standbyOk = !s0.shortCircuit && !s0.phaseShort && s0.motorMode === 'STOPPED';
     checks.push({
         label: '1. สถานะสแตนด์บายปลอดภัย (ไม่ลัดวงจรและมอเตอร์ยังไม่หมุนเอง)',
@@ -285,8 +347,304 @@ function gradeWiring(lesson, wires) {
     });
 
     var grader = LESSON_GRADERS[lesson.id];
-    if (grader) grader(lesson, wires, s0, checks);
+    if (grader) grader(activeLesson, activeWires, s0, checks);
+
+    // ตรวจวงจรกำลัง 3 เฟส (Power Wiring) เมื่ออยู่ในโหมดตู้จริง 2 ฝั่งและส่ง powerWires มาด้วย
+    if (opts.boardStyle === 'cabinet' && Array.isArray(opts.powerWires)) {
+        appendPowerWiringChecks(checks, lesson, opts.powerWires);
+    }
 
     var allPassed = checks.every(function (c) { return c.pass; });
     return { allPassed: allPassed, checks: checks };
+}
+
+// ==============================================================
+// 3-Phase Power Circuit Schema & Solver (เฟส 2: วงจรกำลัง 380VAC + Terminal Block)
+// ==============================================================
+function getPowerSchemaForLesson(lesson) {
+    var lid = lesson ? lesson.id : 'dol';
+    var terminals = [
+        { id: 'P_L1', comp: 'PWR', label: 'L1', phase: 'L1', pos: 'bot' },
+        { id: 'P_L2', comp: 'PWR', label: 'L2', phase: 'L2', pos: 'bot' },
+        { id: 'P_L3', comp: 'PWR', label: 'L3', phase: 'L3', pos: 'bot' },
+        { id: 'F2_L1', comp: 'F2', label: '1/L1', pos: 'top' },
+        { id: 'F2_L2', comp: 'F2', label: '3/L2', pos: 'top' },
+        { id: 'F2_L3', comp: 'F2', label: '5/L3', pos: 'top' },
+        { id: 'F2_T1', comp: 'F2', label: '2/T1', pos: 'bot' },
+        { id: 'F2_T2', comp: 'F2', label: '4/T2', pos: 'bot' },
+        { id: 'F2_T3', comp: 'F2', label: '6/T3', pos: 'bot' }
+    ];
+
+    var contacts = [
+        { from: 'F2_L1', to: 'F2_T1', type: 'always' },
+        { from: 'F2_L2', to: 'F2_T2', type: 'always' },
+        { from: 'F2_L3', to: 'F2_T3', type: 'always' }
+    ];
+
+    var contactorIds = (lesson && lesson.components || []).filter(function (c) {
+        return c.kind === 'contactor';
+    }).map(function (c) { return c.id; });
+
+    for (var i = 0; i < contactorIds.length; i++) {
+        var cid = contactorIds[i];
+        terminals.push({ id: cid + '_L1', comp: cid, label: 'L1', pos: 'top' });
+        terminals.push({ id: cid + '_L2', comp: cid, label: 'L2', pos: 'top' });
+        terminals.push({ id: cid + '_L3', comp: cid, label: 'L3', pos: 'top' });
+        terminals.push({ id: cid + '_T1', comp: cid, label: 'T1', pos: 'bot' });
+        terminals.push({ id: cid + '_T2', comp: cid, label: 'T2', pos: 'bot' });
+        terminals.push({ id: cid + '_T3', comp: cid, label: 'T3', pos: 'bot' });
+        contacts.push({ from: cid + '_L1', to: cid + '_T1', type: 'coil', coil: cid });
+        contacts.push({ from: cid + '_L2', to: cid + '_T2', type: 'coil', coil: cid });
+        contacts.push({ from: cid + '_L3', to: cid + '_T3', type: 'coil', coil: cid });
+    }
+
+    var motorTerminals = [];
+    var solutionPowerWires = [];
+
+    if (lid === 'star_delta') {
+        motorTerminals = [
+            { id: 'TB_U1', comp: 'TB', label: 'U1' },
+            { id: 'TB_V1', comp: 'TB', label: 'V1' },
+            { id: 'TB_W1', comp: 'TB', label: 'W1' },
+            { id: 'TB_U2', comp: 'TB', label: 'U2' },
+            { id: 'TB_V2', comp: 'TB', label: 'V2' },
+            { id: 'TB_W2', comp: 'TB', label: 'W2' }
+        ];
+        solutionPowerWires = [
+            { from: 'P_L1', to: 'K1_L1', phase: 'L1' },
+            { from: 'P_L2', to: 'K1_L2', phase: 'L2' },
+            { from: 'P_L3', to: 'K1_L3', phase: 'L3' },
+            { from: 'K1_T1', to: 'F2_L1', phase: 'L1' },
+            { from: 'K1_T2', to: 'F2_L2', phase: 'L2' },
+            { from: 'K1_T3', to: 'F2_L3', phase: 'L3' },
+            { from: 'F2_T1', to: 'TB_U1', phase: 'L1' },
+            { from: 'F2_T2', to: 'TB_V1', phase: 'L2' },
+            { from: 'F2_T3', to: 'TB_W1', phase: 'L3' },
+            // แขนง Delta (K2): คร่อมต่างเฟส U1-U2=L1-L2, V1-V2=L2-L3, W1-W2=L3-L1
+            { from: 'K1_L1', to: 'K2_L1', phase: 'L1' },
+            { from: 'K1_L2', to: 'K2_L2', phase: 'L2' },
+            { from: 'K1_L3', to: 'K2_L3', phase: 'L3' },
+            { from: 'K2_T1', to: 'TB_W2', phase: 'L1' },
+            { from: 'K2_T2', to: 'TB_U2', phase: 'L2' },
+            { from: 'K2_T3', to: 'TB_V2', phase: 'L3' },
+            // แขนง Star (K3): ชอร์ตจุดร่วมด้านบน K3_L1-L2-L3 และต่อขาออกเข้า U2-V2-W2
+            { from: 'K3_L1', to: 'K3_L2', phase: 'STAR' },
+            { from: 'K3_L2', to: 'K3_L3', phase: 'STAR' },
+            { from: 'K3_T1', to: 'TB_U2', phase: 'L2' },
+            { from: 'K3_T2', to: 'TB_V2', phase: 'L3' },
+            { from: 'K3_T3', to: 'TB_W2', phase: 'L1' }
+        ];
+    } else if (lid === 'fwd_rev') {
+        motorTerminals = [
+            { id: 'TB_U', comp: 'TB', label: 'U' },
+            { id: 'TB_V', comp: 'TB', label: 'V' },
+            { id: 'TB_W', comp: 'TB', label: 'W' }
+        ];
+        solutionPowerWires = [
+            { from: 'P_L1', to: 'K1_L1', phase: 'L1' },
+            { from: 'P_L2', to: 'K1_L2', phase: 'L2' },
+            { from: 'P_L3', to: 'K1_L3', phase: 'L3' },
+            // สลับเฟส L1 <-> L3 ที่ K2 (REV)
+            { from: 'K1_L1', to: 'K2_L3', phase: 'L1' },
+            { from: 'K1_L2', to: 'K2_L2', phase: 'L2' },
+            { from: 'K1_L3', to: 'K2_L1', phase: 'L3' },
+            { from: 'K1_T1', to: 'F2_L1', phase: 'L1' },
+            { from: 'K1_T2', to: 'F2_L2', phase: 'L2' },
+            { from: 'K1_T3', to: 'F2_L3', phase: 'L3' },
+            { from: 'K2_T1', to: 'F2_L1', phase: 'L3' },
+            { from: 'K2_T2', to: 'F2_L2', phase: 'L2' },
+            { from: 'K2_T3', to: 'F2_L3', phase: 'L1' },
+            { from: 'F2_T1', to: 'TB_U', phase: 'L1' },
+            { from: 'F2_T2', to: 'TB_V', phase: 'L2' },
+            { from: 'F2_T3', to: 'TB_W', phase: 'L3' }
+        ];
+    } else {
+        // DOL & Water Pump
+        motorTerminals = [
+            { id: 'TB_U', comp: 'TB', label: 'U' },
+            { id: 'TB_V', comp: 'TB', label: 'V' },
+            { id: 'TB_W', comp: 'TB', label: 'W' }
+        ];
+        solutionPowerWires = [
+            { from: 'P_L1', to: 'K1_L1', phase: 'L1' },
+            { from: 'P_L2', to: 'K1_L2', phase: 'L2' },
+            { from: 'P_L3', to: 'K1_L3', phase: 'L3' },
+            { from: 'K1_T1', to: 'F2_L1', phase: 'L1' },
+            { from: 'K1_T2', to: 'F2_L2', phase: 'L2' },
+            { from: 'K1_T3', to: 'F2_L3', phase: 'L3' },
+            { from: 'F2_T1', to: 'TB_U', phase: 'L1' },
+            { from: 'F2_T2', to: 'TB_V', phase: 'L2' },
+            { from: 'F2_T3', to: 'TB_W', phase: 'L3' }
+        ];
+    }
+
+    for (var m = 0; m < motorTerminals.length; m++) {
+        terminals.push(motorTerminals[m]);
+    }
+
+    return {
+        terminals: terminals,
+        motorTerminals: motorTerminals,
+        contacts: contacts,
+        solutionPowerWires: solutionPowerWires
+    };
+}
+
+function inferPowerWirePhase(fromId, toId) {
+    var s = String(fromId || '') + ' ' + String(toId || '');
+    if (/_L1\b|_T1\b|_U1?\b/.test(s)) return 'L1';
+    if (/_L2\b|_T2\b|_V1?\b/.test(s)) return 'L2';
+    if (/_L3\b|_T3\b|_W1?\b/.test(s)) return 'L3';
+    return 'L1';
+}
+
+function getPhaseSequenceDirection(pU, pV, pW) {
+    if (!pU || !pV || !pW) return 'NONE';
+    if (pU === pV || pV === pW || pU === pW) return 'INVALID';
+    var seq = pU + '-' + pV + '-' + pW;
+    if (seq === 'L1-L2-L3' || seq === 'L2-L3-L1' || seq === 'L3-L1-L2') return 'FWD';
+    return 'REV';
+}
+
+function solvePowerCircuit(lesson, powerWires, coils, powerOn) {
+    var schema = getPowerSchemaForLesson(lesson);
+    if (!powerOn) {
+        return {
+            powerOn: false,
+            phaseShort: false,
+            powerState: 'POWER_OFF',
+            nodePhases: {},
+            motorPhases: {}
+        };
+    }
+
+    var adj = {};
+    function addEdge(a, b) {
+        if (!adj[a]) adj[a] = [];
+        if (!adj[b]) adj[b] = [];
+        adj[a].push(b);
+        adj[b].push(a);
+    }
+
+    var validTerms = {};
+    schema.terminals.forEach(function (t) { validTerms[t.id] = true; });
+    (powerWires || []).forEach(function (w) {
+        if (w && validTerms[w.from] && validTerms[w.to]) addEdge(w.from, w.to);
+    });
+    schema.contacts.forEach(function (ct) {
+        if (ct.type === 'always' || (ct.type === 'coil' && coils && coils[ct.coil])) {
+            addEdge(ct.from, ct.to);
+        }
+    });
+
+    var r1 = bfsReachable(adj, 'P_L1');
+    var r2 = bfsReachable(adj, 'P_L2');
+    var r3 = bfsReachable(adj, 'P_L3');
+
+    var phaseShort = Boolean(r1['P_L2'] || r1['P_L3'] || r2['P_L3']);
+    var nodePhases = {};
+    schema.terminals.forEach(function (t) {
+        var hits = [];
+        if (r1[t.id]) hits.push('L1');
+        if (r2[t.id]) hits.push('L2');
+        if (r3[t.id]) hits.push('L3');
+        if (hits.length > 1) phaseShort = true;
+        if (hits.length === 1) nodePhases[t.id] = hits[0];
+        else if (hits.length > 1) nodePhases[t.id] = 'SHORT';
+    });
+
+    var motorPhases = {};
+    schema.motorTerminals.forEach(function (mt) {
+        motorPhases[mt.id] = nodePhases[mt.id] || null;
+    });
+
+    if (phaseShort) {
+        return { powerOn: true, phaseShort: true, powerState: 'PHASE_SHORT', nodePhases: nodePhases, motorPhases: motorPhases };
+    }
+
+    var powerState = 'NO_POWER';
+    if (lesson.id === 'star_delta') {
+        var u1 = motorPhases.TB_U1;
+        var v1 = motorPhases.TB_V1;
+        var w1 = motorPhases.TB_W1;
+        var u2 = motorPhases.TB_U2;
+        var v2 = motorPhases.TB_V2;
+        var w2 = motorPhases.TB_W2;
+        var top3Ok = getPhaseSequenceDirection(u1, v1, w1) !== 'NONE' && getPhaseSequenceDirection(u1, v1, w1) !== 'INVALID';
+        if (top3Ok) {
+            var rU2 = bfsReachable(adj, 'TB_U2');
+            var starShorted = Boolean(rU2['TB_V2'] && rU2['TB_W2']) && !u2 && !v2 && !w2;
+            var bot3Ok = getPhaseSequenceDirection(u2, v2, w2) !== 'NONE' && getPhaseSequenceDirection(u2, v2, w2) !== 'INVALID';
+            if (starShorted) {
+                powerState = 'STAR_3PHASE';
+            } else if (bot3Ok && u1 !== u2 && v1 !== v2 && w1 !== w2) {
+                powerState = 'DELTA_3PHASE';
+            } else {
+                powerState = 'NO_WINDING';
+            }
+        } else if (u1 || v1 || w1) {
+            powerState = 'PHASE_LOSS';
+        }
+    } else {
+        var dir = getPhaseSequenceDirection(motorPhases.TB_U, motorPhases.TB_V, motorPhases.TB_W);
+        if (dir === 'FWD') powerState = 'FWD_3PHASE';
+        else if (dir === 'REV') powerState = 'REV_3PHASE';
+        else if (motorPhases.TB_U || motorPhases.TB_V || motorPhases.TB_W) powerState = 'PHASE_LOSS';
+    }
+
+    return {
+        powerOn: true,
+        phaseShort: false,
+        powerState: powerState,
+        nodePhases: nodePhases,
+        motorPhases: motorPhases
+    };
+}
+
+function appendPowerWiringChecks(checks, lesson, powerWires) {
+    var pStandby = solvePowerCircuit(lesson, powerWires, {}, true);
+    var standbySafe = !pStandby.phaseShort && pStandby.powerState === 'NO_POWER';
+    checks.push({
+        label: 'P1. วงจรกำลัง 3 เฟส: สแตนด์บายปลอดภัย (ไม่ลัดวงจรเฟสและยังไม่มีไฟออกมอเตอร์)',
+        pass: standbySafe,
+        detail: pStandby.phaseShort
+            ? 'พบการลัดวงจรระหว่างเฟส L1/L2/L3!'
+            : (standbySafe ? 'ผ่าน' : 'มีไฟ 3 เฟสออกไปยัง Terminal Block โดยไม่ผ่าน Contactor')
+    });
+
+    if (lesson.id === 'fwd_rev') {
+        var pFwd = solvePowerCircuit(lesson, powerWires, { K1: true, K2: false }, true);
+        var pRev = solvePowerCircuit(lesson, powerWires, { K1: false, K2: true }, true);
+        var fwdOk = !pFwd.phaseShort && (pFwd.powerState === 'FWD_3PHASE' || pFwd.powerState === 'REV_3PHASE');
+        var revOk = !pRev.phaseShort && (pRev.powerState === 'FWD_3PHASE' || pRev.powerState === 'REV_3PHASE') && pRev.powerState !== pFwd.powerState;
+        checks.push({
+            label: 'P2. วงจรกำลัง 3 เฟส: K1 จ่ายไฟครบ 3 เฟส และ K2 สลับเฟสกลับทางหมุนได้จริง',
+            pass: fwdOk && revOk,
+            detail: (fwdOk && revOk)
+                ? 'ผ่าน (K1 เดินหน้า · K2 สลับเฟสกลับทางหมุนถูกต้อง)'
+                : (!fwdOk ? 'ตรวจสาย L1-L2-L3 จาก MCCB → K1 → F2 → TB(U,V,W)' : 'K2 ยังไม่ได้สลับคู่เฟส (เช่น L1↔L3) ทำให้มอเตอร์หมุนทิศทางเดิม')
+        });
+    } else if (lesson.id === 'star_delta') {
+        var pStar = solvePowerCircuit(lesson, powerWires, { K1: true, K3: true, K2: false }, true);
+        var pDelta = solvePowerCircuit(lesson, powerWires, { K1: true, K2: true, K3: false }, true);
+        var starOk = !pStar.phaseShort && pStar.powerState === 'STAR_3PHASE';
+        var deltaOk = !pDelta.phaseShort && pDelta.powerState === 'DELTA_3PHASE';
+        checks.push({
+            label: 'P2. วงจรกำลัง 3 เฟส: ช่วง Star (K1+K3) ชอร์ตจุดร่วม U2-V2-W2 และช่วง Delta (K1+K2) คร่อมต่างเฟสครบ',
+            pass: starOk && deltaOk,
+            detail: (starOk && deltaOk)
+                ? 'ผ่าน (Star Y และ Delta Δ ถูกต้องปลอดภัย)'
+                : (!starOk ? 'ตรวจสาย Star: จัมพ์ K3(L1-L2-L3) เป็นจุดร่วมและต่อ K3(T1-T2-T3) เข้า TB(U2-V2-W2)' : 'ตรวจสาย Delta: K2 ต้องจ่ายเฟสให้ U2-V2-W2 ต่างเฟสกับ U1-V1-W1 (ไม่ชอร์ตเฟสเดียวกัน)')
+        });
+    } else {
+        var pRun = solvePowerCircuit(lesson, powerWires, { K1: true }, true);
+        var runOk = !pRun.phaseShort && (pRun.powerState === 'FWD_3PHASE' || pRun.powerState === 'REV_3PHASE');
+        checks.push({
+            label: 'P2. วงจรกำลัง 3 เฟส: เมื่อ K1 ทำงาน จ่ายไฟครบ 3 เฟสผ่าน F2 ออก Terminal Block (U, V, W)',
+            pass: runOk,
+            detail: runOk
+                ? 'ผ่าน (มอเตอร์ได้รับไฟ 3 เฟสครบถ้วน)'
+                : (pRun.phaseShort ? 'พบการลัดวงจรระหว่างเฟส!' : 'ต่อสาย L1, L2, L3 จาก MCCB → K1(L1-L3/T1-T3) → F2 → TB(U, V, W)')
+        });
+    }
 }

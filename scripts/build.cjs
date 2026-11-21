@@ -13,6 +13,8 @@ const sourceFiles = [
     'src/core/lessons.js',
     'src/core/circuit_solver.js',
     'src/ui/workbench_svg.js',
+    'src/ui/cabinet_svg.js',
+    'src/ui/diagram_svg.js',
     'src/ui/app.js'
 ];
 

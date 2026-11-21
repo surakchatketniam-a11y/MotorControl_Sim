@@ -527,6 +527,308 @@ function getLessonById(id) {
     return LESSONS[0];
 }
 
+function getFixedComponentIds(lesson) {
+    if (lesson && Array.isArray(lesson.fixedComponents) && lesson.fixedComponents.length > 0) {
+        return lesson.fixedComponents.slice();
+    }
+    return ['PWR'];
+}
+
+function getPlaceableComponents(lesson) {
+    var fixedList = getFixedComponentIds(lesson);
+    var fixedMap = {};
+    for (var i = 0; i < fixedList.length; i++) {
+        fixedMap[fixedList[i]] = true;
+    }
+    return ((lesson && lesson.components) || []).filter(function (c) {
+        return !fixedMap[c.id];
+    });
+}
+
+function normalizePlacedComponentIds(lesson, rawPlacedIds) {
+    var validCompMap = {};
+    ((lesson && lesson.components) || []).forEach(function (c) {
+        validCompMap[c.id] = true;
+    });
+    var seen = {};
+    var result = [];
+    var fixedList = getFixedComponentIds(lesson);
+    for (var i = 0; i < fixedList.length; i++) {
+        var fid = fixedList[i];
+        if (validCompMap[fid] && !seen[fid]) {
+            seen[fid] = true;
+            result.push(fid);
+        }
+    }
+    if (Array.isArray(rawPlacedIds)) {
+        for (var j = 0; j < rawPlacedIds.length; j++) {
+            var id = rawPlacedIds[j];
+            if (typeof id === 'string' && validCompMap[id] && !seen[id]) {
+                seen[id] = true;
+                result.push(id);
+            }
+        }
+    }
+    return result;
+}
+
+function getEffectiveLesson(lesson, placedComponentIds) {
+    if (!lesson || !Array.isArray(placedComponentIds)) {
+        return lesson;
+    }
+    var normalizedIds = normalizePlacedComponentIds(lesson, placedComponentIds);
+    var placedMap = {};
+    for (var i = 0; i < normalizedIds.length; i++) {
+        placedMap[normalizedIds[i]] = true;
+    }
+
+    var activeComponents = (lesson.components || []).filter(function (c) {
+        return Boolean(placedMap[c.id]);
+    });
+    var activeTerminals = (lesson.terminals || []).filter(function (t) {
+        return Boolean(placedMap[t.comp]);
+    });
+    var validTermMap = {};
+    for (var k = 0; k < activeTerminals.length; k++) {
+        validTermMap[activeTerminals[k].id] = true;
+    }
+    var activeContacts = (lesson.contacts || []).filter(function (ct) {
+        return Boolean(validTermMap[ct.from] && validTermMap[ct.to]);
+    });
+    var activeCoils = (lesson.coils || []).filter(function (c) {
+        return Boolean(validTermMap[c.a1] && validTermMap[c.a2]);
+    });
+    var activeLamps = (lesson.lamps || []).filter(function (l) {
+        return Boolean(validTermMap[l.x1] && validTermMap[l.x2]);
+    });
+
+    return Object.assign({}, lesson, {
+        components: activeComponents,
+        terminals: activeTerminals,
+        contacts: activeContacts,
+        coils: activeCoils,
+        lamps: activeLamps
+    });
+}
+
+// ==============================================================
+// ห้องเครื่องมือกลาง (Tool Room Catalog) — ใช้ร่วมกันทุกบทเรียน ไม่เฉลยล่วงหน้า
+// ==============================================================
+var TOOLROOM_CATALOG = [
+    {
+        sku: 'overload',
+        category: 'อุปกรณ์ป้องกันและปุ่มควบคุม',
+        name: 'Overload Relay (F2 / OL)',
+        spec: 'หน้าสัมผัส NC 95-96 / NO 97-98 ป้องกันกระแสเกิน',
+        badge: 'OL',
+        maxQty: 1
+    },
+    {
+        sku: 'stop',
+        category: 'อุปกรณ์ป้องกันและปุ่มควบคุม',
+        name: 'ปุ่มกดหยุด STOP (NC)',
+        spec: 'ปุ่มแดง หน้าสัมผัสปกติปิด NC 1-2',
+        badge: 'NC',
+        maxQty: 1
+    },
+    {
+        sku: 'start',
+        category: 'อุปกรณ์ป้องกันและปุ่มควบคุม',
+        name: 'ปุ่มกดสตาร์ท START / FWD (NO)',
+        spec: 'ปุ่มเขียว หน้าสัมผัสปกติเปิด NO 3-4',
+        badge: 'NO',
+        maxQty: 1
+    },
+    {
+        sku: 'reverse',
+        category: 'อุปกรณ์ป้องกันและปุ่มควบคุม',
+        name: 'ปุ่มกดกลับทางหมุน REV (NO)',
+        spec: 'ปุ่มน้ำเงิน หน้าสัมผัสปกติเปิด NO 3-4',
+        badge: 'REV',
+        maxQty: 1
+    },
+    {
+        sku: 'selector',
+        category: 'อุปกรณ์ป้องกันและปุ่มควบคุม',
+        name: 'Selector Switch (MAN-OFF-AUTO)',
+        spec: 'สวิตช์บิดเลือกโหมด 3 ตำแหน่ง (C / MAN / AUTO)',
+        badge: 'SE',
+        maxQty: 1
+    },
+    {
+        sku: 'contactor',
+        category: 'คอยล์ รีเลย์ และตัวตั้งเวลา',
+        name: 'Magnetic Contactor (K)',
+        spec: 'คอยล์ 220VAC พร้อมหน้าสัมผัสช่วย NO/NC (เลือกจำนวนตามวงจร)',
+        badge: 'K',
+        maxQty: 3
+    },
+    {
+        sku: 'timer',
+        category: 'คอยล์ รีเลย์ และตัวตั้งเวลา',
+        name: 'On-Delay Timer (T1)',
+        spec: 'ไทเมอร์หน่วงเวลา 220VAC พร้อมคอนแทคหน่วงเวลา NO/NC',
+        badge: 'T1',
+        maxQty: 1
+    },
+    {
+        sku: 'relay',
+        category: 'คอยล์ รีเลย์ และตัวตั้งเวลา',
+        name: 'Control Relay 24VAC (R)',
+        spec: 'รีเลย์ช่วยรับสัญญาณเซนเซอร์ (Flow_SW / Float_SW)',
+        badge: 'R',
+        maxQty: 2
+    },
+    {
+        sku: 'lamp_green',
+        category: 'หลอดไฟสัญญาณ (Pilot Lamps)',
+        name: 'Pilot Lamp สีเขียว (RUN)',
+        spec: 'หลอดสัญญาณ 220VAC แสดงสถานะเดินเครื่อง (X1-X2)',
+        badge: 'H1',
+        lampColor: 'green',
+        maxQty: 1
+    },
+    {
+        sku: 'lamp_red',
+        category: 'หลอดไฟสัญญาณ (Pilot Lamps)',
+        name: 'Pilot Lamp สีแดง (STOP / OFF)',
+        spec: 'หลอดสัญญาณ 220VAC แสดงสถานะหยุดเครื่อง (X1-X2)',
+        badge: 'H2',
+        lampColor: 'red',
+        maxQty: 1
+    },
+    {
+        sku: 'lamp_amber',
+        category: 'หลอดไฟสัญญาณ (Pilot Lamps)',
+        name: 'Pilot Lamp สีเหลือง (TRIP / OL)',
+        spec: 'หลอดสัญญาณ 220VAC แสดงสถานะโอเวอร์โหลดทริป (X1-X2)',
+        badge: 'H3',
+        lampColor: 'amber',
+        maxQty: 1
+    },
+    {
+        sku: 'lamp_alarm',
+        category: 'หลอดไฟสัญญาณ (Pilot Lamps)',
+        name: 'Pilot Lamp แจ้งเตือน (DRY-RUN ALARM)',
+        spec: 'หลอดสัญญาณ 220VAC แสดงเหตุขัดข้องน้ำแห้ง (X1-X2)',
+        badge: 'H4',
+        lampColor: 'red',
+        maxQty: 1
+    }
+];
+
+function getToolRoomItemBySku(sku) {
+    for (var i = 0; i < TOOLROOM_CATALOG.length; i++) {
+        if (TOOLROOM_CATALOG[i].sku === sku) return TOOLROOM_CATALOG[i];
+    }
+    return null;
+}
+
+function getToolRoomCategories() {
+    var seen = {};
+    var cats = [];
+    for (var i = 0; i < TOOLROOM_CATALOG.length; i++) {
+        var cat = TOOLROOM_CATALOG[i].category;
+        if (!seen[cat]) {
+            seen[cat] = true;
+            cats.push(cat);
+        }
+    }
+    return cats;
+}
+
+function getComponentSku(comp) {
+    if (!comp) return null;
+    if (comp.kind === 'lamp') {
+        if (comp.id === 'H4') return 'lamp_alarm';
+        if (comp.lampColor === 'green') return 'lamp_green';
+        if (comp.lampColor === 'amber') return 'lamp_amber';
+        return 'lamp_red';
+    }
+    if (comp.kind === 'power') return null;
+    return comp.kind || null;
+}
+
+function getLessonRequiredCart(lesson) {
+    var required = {};
+    var placeable = getPlaceableComponents(lesson);
+    for (var i = 0; i < placeable.length; i++) {
+        var sku = getComponentSku(placeable[i]);
+        if (sku) {
+            required[sku] = (required[sku] || 0) + 1;
+        }
+    }
+    return required;
+}
+
+function sanitizeCart(rawCart) {
+    var clean = {};
+    if (!rawCart || typeof rawCart !== 'object') return clean;
+    for (var i = 0; i < TOOLROOM_CATALOG.length; i++) {
+        var item = TOOLROOM_CATALOG[i];
+        var val = Number(rawCart[item.sku]);
+        if (isFinite(val) && val > 0) {
+            clean[item.sku] = Math.min(item.maxQty, Math.floor(val));
+        }
+    }
+    return clean;
+}
+
+// ตรวจใบเบิกอุปกรณ์จากตะกร้า (แจ้งระดับกลาง: บอกจำนวนที่ขาด/เกิน และระบุเฉพาะรายการที่เกิน แต่ไม่เฉลยรายการที่ขาด)
+function validateToolRoomCart(lesson, rawCart) {
+    var cart = sanitizeCart(rawCart);
+    var required = getLessonRequiredCart(lesson);
+    var totalSelected = 0;
+    var missingCount = 0;
+    var extraCount = 0;
+    var extraItems = [];
+
+    for (var i = 0; i < TOOLROOM_CATALOG.length; i++) {
+        var item = TOOLROOM_CATALOG[i];
+        var sel = cart[item.sku] || 0;
+        var req = required[item.sku] || 0;
+        totalSelected += sel;
+        if (sel < req) {
+            missingCount += (req - sel);
+        } else if (sel > req) {
+            var diff = sel - req;
+            extraCount += diff;
+            extraItems.push({
+                sku: item.sku,
+                name: item.name,
+                extraQty: diff,
+                isUnused: req === 0
+            });
+        }
+    }
+
+    var ok = missingCount === 0 && extraCount === 0;
+    var summaryParts = [];
+    if (ok) {
+        summaryParts.push('ใบเบิกอุปกรณ์ถูกต้องครบถ้วน (' + totalSelected + ' ชิ้น) — อนุมัตินำอุปกรณ์ลงแผงเพื่อฝึกต่อสาย');
+    } else {
+        if (totalSelected === 0) {
+            summaryParts.push('ตะกร้ายังว่างอยู่ กรุณาอ่านโจทย์แล้วเลือกหยิบอุปกรณ์ที่จำเป็นใส่ตะกร้าก่อน');
+        } else {
+            if (missingCount > 0) {
+                summaryParts.push('ยังขาดอุปกรณ์อีก ' + missingCount + ' ชิ้น (ลองทบทวนองค์ประกอบของวงจรจากโจทย์)');
+            }
+            if (extraCount > 0) {
+                summaryParts.push('มีอุปกรณ์เกินหรือไม่จำเป็น ' + extraCount + ' ชิ้น');
+            }
+        }
+    }
+
+    return {
+        ok: ok,
+        totalSelected: totalSelected,
+        missingCount: missingCount,
+        extraCount: extraCount,
+        extraItems: extraItems,
+        message: summaryParts.join(' · ')
+    };
+}
+
 // <<< src/core/lessons.js <<<
 
 // >>> src/core/circuit_solver.js >>>
@@ -591,13 +893,33 @@ function bfsReachable(adj, startNode) {
     return visited;
 }
 
+function filterActiveWires(lesson, wires) {
+    var validTermMap = {};
+    ((lesson && lesson.terminals) || []).forEach(function (t) {
+        validTermMap[t.id] = true;
+    });
+    return (wires || []).filter(function (w) {
+        return Boolean(w && validTermMap[w.from] && validTermMap[w.to]);
+    });
+}
+
 // คำนวณสถานะวงจรจริงจากสายที่นักเรียนต่อ + ปุ่มกด + สถานะคอยล์เดิม
-function solveCircuit(lesson, wires, inputs, prevCoils) {
+function solveCircuit(lesson, wires, inputs, prevCoils, placedComponentIds) {
+    var activeLesson = Array.isArray(placedComponentIds)
+        ? getEffectiveLesson(lesson, placedComponentIds)
+        : lesson;
+    var activeWires = Array.isArray(placedComponentIds)
+        ? filterActiveWires(activeLesson, wires)
+        : (wires || []);
+
     var inp = inputs || {};
     var powerOn = inp.powerOn !== false;
-    var coils = Object.assign({}, prevCoils || {});
+    var coils = {};
     (lesson.coils || []).forEach(function (c) {
-        if (coils[c.id] === undefined) coils[c.id] = false;
+        coils[c.id] = false;
+    });
+    (activeLesson.coils || []).forEach(function (c) {
+        coils[c.id] = Boolean(prevCoils && prevCoils[c.id]);
     });
 
     if (!powerOn) {
@@ -622,7 +944,7 @@ function solveCircuit(lesson, wires, inputs, prevCoils) {
 
     // วนหาจุดเสถียร (รองรับ Self-holding และ NC Interlock)
     for (var pass = 0; pass < 6; pass++) {
-        var adj = buildAdjacency(lesson, wires, inp, coils);
+        var adj = buildAdjacency(activeLesson, activeWires, inp, coils);
         liveNodes = bfsReachable(adj, 'L');
         neutralNodes = bfsReachable(adj, 'N');
 
@@ -633,8 +955,9 @@ function solveCircuit(lesson, wires, inputs, prevCoils) {
         }
 
         var nextCoils = {};
+        (lesson.coils || []).forEach(function (c) { nextCoils[c.id] = false; });
         var changed = false;
-        (lesson.coils || []).forEach(function (c) {
+        (activeLesson.coils || []).forEach(function (c) {
             var on = Boolean((liveNodes[c.a1] && neutralNodes[c.a2]) || (liveNodes[c.a2] && neutralNodes[c.a1]));
             nextCoils[c.id] = on;
             if (nextCoils[c.id] !== coils[c.id]) changed = true;
@@ -644,7 +967,8 @@ function solveCircuit(lesson, wires, inputs, prevCoils) {
     }
 
     var lamps = {};
-    (lesson.lamps || []).forEach(function (l) {
+    (lesson.lamps || []).forEach(function (l) { lamps[l.id] = false; });
+    (activeLesson.lamps || []).forEach(function (l) {
         lamps[l.id] = !shortCircuit && Boolean(
             (liveNodes[l.x1] && neutralNodes[l.x2]) ||
             (liveNodes[l.x2] && neutralNodes[l.x1])
@@ -801,14 +1125,54 @@ var LESSON_GRADERS = {
 };
 
 // ตรวจวงจรที่นักเรียนต่ออัตโนมัติทีละเงื่อนไขจริง (ไม่ต้องต่อสายเรียงตามเฉลยเป๊ะ ขอแค่ทำงานถูกต้องปลอดภัย!)
-function gradeWiring(lesson, wires) {
+function gradeWiring(lesson, wires, options) {
     var checks = [];
+    var opts = options || {};
+    var isAssembly = opts.mode === 'assembly';
+    var activeLesson = lesson;
+    var activeWires = wires || [];
+
+    if (isAssembly) {
+        if (typeof opts.requisitionApproved === 'boolean' && !opts.requisitionApproved) {
+            checks.push({
+                label: '0. เบิกอุปกรณ์จากห้องเครื่องมือและติดตั้งลงตู้ครบถ้วนตามแบบวงจร',
+                pass: false,
+                detail: 'ยังไม่ผ่านการตรวจใบเบิกห้องเครื่องมือ — กรุณาเลือกเบิกอุปกรณ์ใส่ตะกร้าและยืนยันใบเบิกก่อน'
+            });
+            activeLesson = getEffectiveLesson(lesson, getFixedComponentIds(lesson));
+            activeWires = filterActiveWires(activeLesson, wires);
+        } else {
+            var placedIds = normalizePlacedComponentIds(lesson, opts.placedComponentIds || []);
+            var placedMap = {};
+            for (var i = 0; i < placedIds.length; i++) {
+                placedMap[placedIds[i]] = true;
+            }
+            var placeable = getPlaceableComponents(lesson);
+            var missingNames = [];
+            for (var j = 0; j < placeable.length; j++) {
+                if (!placedMap[placeable[j].id]) {
+                    missingNames.push(placeable[j].label);
+                }
+            }
+            var installedCount = placeable.length - missingNames.length;
+            var allPlaced = missingNames.length === 0;
+            checks.push({
+                label: '0. เบิกอุปกรณ์จากห้องเครื่องมือและติดตั้งลงตู้ครบถ้วนตามแบบวงจร',
+                pass: allPlaced,
+                detail: allPlaced
+                    ? 'ผ่าน (ผ่านใบเบิกและติดตั้งลงตู้ครบ ' + installedCount + '/' + placeable.length + ' ชิ้น)'
+                    : 'ผ่านใบเบิกแล้ว แต่ยังไม่ได้ติดตั้งลงราง/ฝาตู้ (' + installedCount + '/' + placeable.length + ' ชิ้น): ' + missingNames.join(', ')
+            });
+            activeLesson = getEffectiveLesson(lesson, placedIds);
+            activeWires = filterActiveWires(activeLesson, wires);
+        }
+    }
 
     // 1. Standby (เปิดไฟ ยังไม่กดปุ่ม)
-    var standbyInputs = lesson.controls && lesson.controls.selector
+    var standbyInputs = activeLesson.controls && activeLesson.controls.selector
         ? { powerOn: true, selectorMode: 'OFF' }
         : { powerOn: true };
-    var s0 = solveCircuit(lesson, wires, standbyInputs, {});
+    var s0 = solveCircuit(activeLesson, activeWires, standbyInputs, {});
     var standbyOk = !s0.shortCircuit && !s0.phaseShort && s0.motorMode === 'STOPPED';
     checks.push({
         label: '1. สถานะสแตนด์บายปลอดภัย (ไม่ลัดวงจรและมอเตอร์ยังไม่หมุนเอง)',
@@ -817,10 +1181,306 @@ function gradeWiring(lesson, wires) {
     });
 
     var grader = LESSON_GRADERS[lesson.id];
-    if (grader) grader(lesson, wires, s0, checks);
+    if (grader) grader(activeLesson, activeWires, s0, checks);
+
+    // ตรวจวงจรกำลัง 3 เฟส (Power Wiring) เมื่ออยู่ในโหมดตู้จริง 2 ฝั่งและส่ง powerWires มาด้วย
+    if (opts.boardStyle === 'cabinet' && Array.isArray(opts.powerWires)) {
+        appendPowerWiringChecks(checks, lesson, opts.powerWires);
+    }
 
     var allPassed = checks.every(function (c) { return c.pass; });
     return { allPassed: allPassed, checks: checks };
+}
+
+// ==============================================================
+// 3-Phase Power Circuit Schema & Solver (เฟส 2: วงจรกำลัง 380VAC + Terminal Block)
+// ==============================================================
+function getPowerSchemaForLesson(lesson) {
+    var lid = lesson ? lesson.id : 'dol';
+    var terminals = [
+        { id: 'P_L1', comp: 'PWR', label: 'L1', phase: 'L1', pos: 'bot' },
+        { id: 'P_L2', comp: 'PWR', label: 'L2', phase: 'L2', pos: 'bot' },
+        { id: 'P_L3', comp: 'PWR', label: 'L3', phase: 'L3', pos: 'bot' },
+        { id: 'F2_L1', comp: 'F2', label: '1/L1', pos: 'top' },
+        { id: 'F2_L2', comp: 'F2', label: '3/L2', pos: 'top' },
+        { id: 'F2_L3', comp: 'F2', label: '5/L3', pos: 'top' },
+        { id: 'F2_T1', comp: 'F2', label: '2/T1', pos: 'bot' },
+        { id: 'F2_T2', comp: 'F2', label: '4/T2', pos: 'bot' },
+        { id: 'F2_T3', comp: 'F2', label: '6/T3', pos: 'bot' }
+    ];
+
+    var contacts = [
+        { from: 'F2_L1', to: 'F2_T1', type: 'always' },
+        { from: 'F2_L2', to: 'F2_T2', type: 'always' },
+        { from: 'F2_L3', to: 'F2_T3', type: 'always' }
+    ];
+
+    var contactorIds = (lesson && lesson.components || []).filter(function (c) {
+        return c.kind === 'contactor';
+    }).map(function (c) { return c.id; });
+
+    for (var i = 0; i < contactorIds.length; i++) {
+        var cid = contactorIds[i];
+        terminals.push({ id: cid + '_L1', comp: cid, label: 'L1', pos: 'top' });
+        terminals.push({ id: cid + '_L2', comp: cid, label: 'L2', pos: 'top' });
+        terminals.push({ id: cid + '_L3', comp: cid, label: 'L3', pos: 'top' });
+        terminals.push({ id: cid + '_T1', comp: cid, label: 'T1', pos: 'bot' });
+        terminals.push({ id: cid + '_T2', comp: cid, label: 'T2', pos: 'bot' });
+        terminals.push({ id: cid + '_T3', comp: cid, label: 'T3', pos: 'bot' });
+        contacts.push({ from: cid + '_L1', to: cid + '_T1', type: 'coil', coil: cid });
+        contacts.push({ from: cid + '_L2', to: cid + '_T2', type: 'coil', coil: cid });
+        contacts.push({ from: cid + '_L3', to: cid + '_T3', type: 'coil', coil: cid });
+    }
+
+    var motorTerminals = [];
+    var solutionPowerWires = [];
+
+    if (lid === 'star_delta') {
+        motorTerminals = [
+            { id: 'TB_U1', comp: 'TB', label: 'U1' },
+            { id: 'TB_V1', comp: 'TB', label: 'V1' },
+            { id: 'TB_W1', comp: 'TB', label: 'W1' },
+            { id: 'TB_U2', comp: 'TB', label: 'U2' },
+            { id: 'TB_V2', comp: 'TB', label: 'V2' },
+            { id: 'TB_W2', comp: 'TB', label: 'W2' }
+        ];
+        solutionPowerWires = [
+            { from: 'P_L1', to: 'K1_L1', phase: 'L1' },
+            { from: 'P_L2', to: 'K1_L2', phase: 'L2' },
+            { from: 'P_L3', to: 'K1_L3', phase: 'L3' },
+            { from: 'K1_T1', to: 'F2_L1', phase: 'L1' },
+            { from: 'K1_T2', to: 'F2_L2', phase: 'L2' },
+            { from: 'K1_T3', to: 'F2_L3', phase: 'L3' },
+            { from: 'F2_T1', to: 'TB_U1', phase: 'L1' },
+            { from: 'F2_T2', to: 'TB_V1', phase: 'L2' },
+            { from: 'F2_T3', to: 'TB_W1', phase: 'L3' },
+            // แขนง Delta (K2): คร่อมต่างเฟส U1-U2=L1-L2, V1-V2=L2-L3, W1-W2=L3-L1
+            { from: 'K1_L1', to: 'K2_L1', phase: 'L1' },
+            { from: 'K1_L2', to: 'K2_L2', phase: 'L2' },
+            { from: 'K1_L3', to: 'K2_L3', phase: 'L3' },
+            { from: 'K2_T1', to: 'TB_W2', phase: 'L1' },
+            { from: 'K2_T2', to: 'TB_U2', phase: 'L2' },
+            { from: 'K2_T3', to: 'TB_V2', phase: 'L3' },
+            // แขนง Star (K3): ชอร์ตจุดร่วมด้านบน K3_L1-L2-L3 และต่อขาออกเข้า U2-V2-W2
+            { from: 'K3_L1', to: 'K3_L2', phase: 'STAR' },
+            { from: 'K3_L2', to: 'K3_L3', phase: 'STAR' },
+            { from: 'K3_T1', to: 'TB_U2', phase: 'L2' },
+            { from: 'K3_T2', to: 'TB_V2', phase: 'L3' },
+            { from: 'K3_T3', to: 'TB_W2', phase: 'L1' }
+        ];
+    } else if (lid === 'fwd_rev') {
+        motorTerminals = [
+            { id: 'TB_U', comp: 'TB', label: 'U' },
+            { id: 'TB_V', comp: 'TB', label: 'V' },
+            { id: 'TB_W', comp: 'TB', label: 'W' }
+        ];
+        solutionPowerWires = [
+            { from: 'P_L1', to: 'K1_L1', phase: 'L1' },
+            { from: 'P_L2', to: 'K1_L2', phase: 'L2' },
+            { from: 'P_L3', to: 'K1_L3', phase: 'L3' },
+            // สลับเฟส L1 <-> L3 ที่ K2 (REV)
+            { from: 'K1_L1', to: 'K2_L3', phase: 'L1' },
+            { from: 'K1_L2', to: 'K2_L2', phase: 'L2' },
+            { from: 'K1_L3', to: 'K2_L1', phase: 'L3' },
+            { from: 'K1_T1', to: 'F2_L1', phase: 'L1' },
+            { from: 'K1_T2', to: 'F2_L2', phase: 'L2' },
+            { from: 'K1_T3', to: 'F2_L3', phase: 'L3' },
+            { from: 'K2_T1', to: 'F2_L1', phase: 'L3' },
+            { from: 'K2_T2', to: 'F2_L2', phase: 'L2' },
+            { from: 'K2_T3', to: 'F2_L3', phase: 'L1' },
+            { from: 'F2_T1', to: 'TB_U', phase: 'L1' },
+            { from: 'F2_T2', to: 'TB_V', phase: 'L2' },
+            { from: 'F2_T3', to: 'TB_W', phase: 'L3' }
+        ];
+    } else {
+        // DOL & Water Pump
+        motorTerminals = [
+            { id: 'TB_U', comp: 'TB', label: 'U' },
+            { id: 'TB_V', comp: 'TB', label: 'V' },
+            { id: 'TB_W', comp: 'TB', label: 'W' }
+        ];
+        solutionPowerWires = [
+            { from: 'P_L1', to: 'K1_L1', phase: 'L1' },
+            { from: 'P_L2', to: 'K1_L2', phase: 'L2' },
+            { from: 'P_L3', to: 'K1_L3', phase: 'L3' },
+            { from: 'K1_T1', to: 'F2_L1', phase: 'L1' },
+            { from: 'K1_T2', to: 'F2_L2', phase: 'L2' },
+            { from: 'K1_T3', to: 'F2_L3', phase: 'L3' },
+            { from: 'F2_T1', to: 'TB_U', phase: 'L1' },
+            { from: 'F2_T2', to: 'TB_V', phase: 'L2' },
+            { from: 'F2_T3', to: 'TB_W', phase: 'L3' }
+        ];
+    }
+
+    for (var m = 0; m < motorTerminals.length; m++) {
+        terminals.push(motorTerminals[m]);
+    }
+
+    return {
+        terminals: terminals,
+        motorTerminals: motorTerminals,
+        contacts: contacts,
+        solutionPowerWires: solutionPowerWires
+    };
+}
+
+function inferPowerWirePhase(fromId, toId) {
+    var s = String(fromId || '') + ' ' + String(toId || '');
+    if (/_L1\b|_T1\b|_U1?\b/.test(s)) return 'L1';
+    if (/_L2\b|_T2\b|_V1?\b/.test(s)) return 'L2';
+    if (/_L3\b|_T3\b|_W1?\b/.test(s)) return 'L3';
+    return 'L1';
+}
+
+function getPhaseSequenceDirection(pU, pV, pW) {
+    if (!pU || !pV || !pW) return 'NONE';
+    if (pU === pV || pV === pW || pU === pW) return 'INVALID';
+    var seq = pU + '-' + pV + '-' + pW;
+    if (seq === 'L1-L2-L3' || seq === 'L2-L3-L1' || seq === 'L3-L1-L2') return 'FWD';
+    return 'REV';
+}
+
+function solvePowerCircuit(lesson, powerWires, coils, powerOn) {
+    var schema = getPowerSchemaForLesson(lesson);
+    if (!powerOn) {
+        return {
+            powerOn: false,
+            phaseShort: false,
+            powerState: 'POWER_OFF',
+            nodePhases: {},
+            motorPhases: {}
+        };
+    }
+
+    var adj = {};
+    function addEdge(a, b) {
+        if (!adj[a]) adj[a] = [];
+        if (!adj[b]) adj[b] = [];
+        adj[a].push(b);
+        adj[b].push(a);
+    }
+
+    var validTerms = {};
+    schema.terminals.forEach(function (t) { validTerms[t.id] = true; });
+    (powerWires || []).forEach(function (w) {
+        if (w && validTerms[w.from] && validTerms[w.to]) addEdge(w.from, w.to);
+    });
+    schema.contacts.forEach(function (ct) {
+        if (ct.type === 'always' || (ct.type === 'coil' && coils && coils[ct.coil])) {
+            addEdge(ct.from, ct.to);
+        }
+    });
+
+    var r1 = bfsReachable(adj, 'P_L1');
+    var r2 = bfsReachable(adj, 'P_L2');
+    var r3 = bfsReachable(adj, 'P_L3');
+
+    var phaseShort = Boolean(r1['P_L2'] || r1['P_L3'] || r2['P_L3']);
+    var nodePhases = {};
+    schema.terminals.forEach(function (t) {
+        var hits = [];
+        if (r1[t.id]) hits.push('L1');
+        if (r2[t.id]) hits.push('L2');
+        if (r3[t.id]) hits.push('L3');
+        if (hits.length > 1) phaseShort = true;
+        if (hits.length === 1) nodePhases[t.id] = hits[0];
+        else if (hits.length > 1) nodePhases[t.id] = 'SHORT';
+    });
+
+    var motorPhases = {};
+    schema.motorTerminals.forEach(function (mt) {
+        motorPhases[mt.id] = nodePhases[mt.id] || null;
+    });
+
+    if (phaseShort) {
+        return { powerOn: true, phaseShort: true, powerState: 'PHASE_SHORT', nodePhases: nodePhases, motorPhases: motorPhases };
+    }
+
+    var powerState = 'NO_POWER';
+    if (lesson.id === 'star_delta') {
+        var u1 = motorPhases.TB_U1;
+        var v1 = motorPhases.TB_V1;
+        var w1 = motorPhases.TB_W1;
+        var u2 = motorPhases.TB_U2;
+        var v2 = motorPhases.TB_V2;
+        var w2 = motorPhases.TB_W2;
+        var top3Ok = getPhaseSequenceDirection(u1, v1, w1) !== 'NONE' && getPhaseSequenceDirection(u1, v1, w1) !== 'INVALID';
+        if (top3Ok) {
+            var rU2 = bfsReachable(adj, 'TB_U2');
+            var starShorted = Boolean(rU2['TB_V2'] && rU2['TB_W2']) && !u2 && !v2 && !w2;
+            var bot3Ok = getPhaseSequenceDirection(u2, v2, w2) !== 'NONE' && getPhaseSequenceDirection(u2, v2, w2) !== 'INVALID';
+            if (starShorted) {
+                powerState = 'STAR_3PHASE';
+            } else if (bot3Ok && u1 !== u2 && v1 !== v2 && w1 !== w2) {
+                powerState = 'DELTA_3PHASE';
+            } else {
+                powerState = 'NO_WINDING';
+            }
+        } else if (u1 || v1 || w1) {
+            powerState = 'PHASE_LOSS';
+        }
+    } else {
+        var dir = getPhaseSequenceDirection(motorPhases.TB_U, motorPhases.TB_V, motorPhases.TB_W);
+        if (dir === 'FWD') powerState = 'FWD_3PHASE';
+        else if (dir === 'REV') powerState = 'REV_3PHASE';
+        else if (motorPhases.TB_U || motorPhases.TB_V || motorPhases.TB_W) powerState = 'PHASE_LOSS';
+    }
+
+    return {
+        powerOn: true,
+        phaseShort: false,
+        powerState: powerState,
+        nodePhases: nodePhases,
+        motorPhases: motorPhases
+    };
+}
+
+function appendPowerWiringChecks(checks, lesson, powerWires) {
+    var pStandby = solvePowerCircuit(lesson, powerWires, {}, true);
+    var standbySafe = !pStandby.phaseShort && pStandby.powerState === 'NO_POWER';
+    checks.push({
+        label: 'P1. วงจรกำลัง 3 เฟส: สแตนด์บายปลอดภัย (ไม่ลัดวงจรเฟสและยังไม่มีไฟออกมอเตอร์)',
+        pass: standbySafe,
+        detail: pStandby.phaseShort
+            ? 'พบการลัดวงจรระหว่างเฟส L1/L2/L3!'
+            : (standbySafe ? 'ผ่าน' : 'มีไฟ 3 เฟสออกไปยัง Terminal Block โดยไม่ผ่าน Contactor')
+    });
+
+    if (lesson.id === 'fwd_rev') {
+        var pFwd = solvePowerCircuit(lesson, powerWires, { K1: true, K2: false }, true);
+        var pRev = solvePowerCircuit(lesson, powerWires, { K1: false, K2: true }, true);
+        var fwdOk = !pFwd.phaseShort && (pFwd.powerState === 'FWD_3PHASE' || pFwd.powerState === 'REV_3PHASE');
+        var revOk = !pRev.phaseShort && (pRev.powerState === 'FWD_3PHASE' || pRev.powerState === 'REV_3PHASE') && pRev.powerState !== pFwd.powerState;
+        checks.push({
+            label: 'P2. วงจรกำลัง 3 เฟส: K1 จ่ายไฟครบ 3 เฟส และ K2 สลับเฟสกลับทางหมุนได้จริง',
+            pass: fwdOk && revOk,
+            detail: (fwdOk && revOk)
+                ? 'ผ่าน (K1 เดินหน้า · K2 สลับเฟสกลับทางหมุนถูกต้อง)'
+                : (!fwdOk ? 'ตรวจสาย L1-L2-L3 จาก MCCB → K1 → F2 → TB(U,V,W)' : 'K2 ยังไม่ได้สลับคู่เฟส (เช่น L1↔L3) ทำให้มอเตอร์หมุนทิศทางเดิม')
+        });
+    } else if (lesson.id === 'star_delta') {
+        var pStar = solvePowerCircuit(lesson, powerWires, { K1: true, K3: true, K2: false }, true);
+        var pDelta = solvePowerCircuit(lesson, powerWires, { K1: true, K2: true, K3: false }, true);
+        var starOk = !pStar.phaseShort && pStar.powerState === 'STAR_3PHASE';
+        var deltaOk = !pDelta.phaseShort && pDelta.powerState === 'DELTA_3PHASE';
+        checks.push({
+            label: 'P2. วงจรกำลัง 3 เฟส: ช่วง Star (K1+K3) ชอร์ตจุดร่วม U2-V2-W2 และช่วง Delta (K1+K2) คร่อมต่างเฟสครบ',
+            pass: starOk && deltaOk,
+            detail: (starOk && deltaOk)
+                ? 'ผ่าน (Star Y และ Delta Δ ถูกต้องปลอดภัย)'
+                : (!starOk ? 'ตรวจสาย Star: จัมพ์ K3(L1-L2-L3) เป็นจุดร่วมและต่อ K3(T1-T2-T3) เข้า TB(U2-V2-W2)' : 'ตรวจสาย Delta: K2 ต้องจ่ายเฟสให้ U2-V2-W2 ต่างเฟสกับ U1-V1-W1 (ไม่ชอร์ตเฟสเดียวกัน)')
+        });
+    } else {
+        var pRun = solvePowerCircuit(lesson, powerWires, { K1: true }, true);
+        var runOk = !pRun.phaseShort && (pRun.powerState === 'FWD_3PHASE' || pRun.powerState === 'REV_3PHASE');
+        checks.push({
+            label: 'P2. วงจรกำลัง 3 เฟส: เมื่อ K1 ทำงาน จ่ายไฟครบ 3 เฟสผ่าน F2 ออก Terminal Block (U, V, W)',
+            pass: runOk,
+            detail: runOk
+                ? 'ผ่าน (มอเตอร์ได้รับไฟ 3 เฟสครบถ้วน)'
+                : (pRun.phaseShort ? 'พบการลัดวงจรระหว่างเฟส!' : 'ต่อสาย L1, L2, L3 จาก MCCB → K1(L1-L3/T1-T3) → F2 → TB(U, V, W)')
+        });
+    }
 }
 
 // <<< src/core/circuit_solver.js <<<
@@ -945,6 +1605,19 @@ function buildWirePath(a, b, idx, lesson) {
 
 function renderWorkbenchSvg(lesson, wires, sim, ui) {
     var parts = [];
+    var isAssembly = Boolean(ui && ui.labMode === 'assembly');
+    var placedMap = null;
+    if (isAssembly) {
+        placedMap = {};
+        var normalizedIds = normalizePlacedComponentIds(lesson, (ui && ui.placedComponentIds) || []);
+        for (var p = 0; p < normalizedIds.length; p++) {
+            placedMap[normalizedIds[p]] = true;
+        }
+    }
+    function isCompPlaced(compId) {
+        return !isAssembly || Boolean(placedMap && placedMap[compId]);
+    }
+
     var selectedTerm = ui && ui.selectedTerminal ? ui.selectedTerminal : null;
     var selectedWireIdx = (ui && typeof ui.selectedWireIndex === 'number' && wires && wires[ui.selectedWireIndex])
         ? ui.selectedWireIndex
@@ -963,8 +1636,20 @@ function renderWorkbenchSvg(lesson, wires, sim, ui) {
     parts.push('<rect x="18" y="508" width="958" height="52" rx="6" class="wb-duct" data-clear-selection="1"/>');
     parts.push('<text x="32" y="553" class="wb-duct-label">รางสายนิวทรัลและคอยล์ (Coil &amp; Neutral Duct)</text>');
 
-    // วาดกรอบอุปกรณ์ (Components)
+    // วาดกรอบอุปกรณ์ (Components) หรือช่องว่าง (Ghost Slots) ในโหมดจัดแผงเอง
     lesson.components.forEach(function (c) {
+        if (!isCompPlaced(c.id)) {
+            var scx = c.x + c.w / 2;
+            var scy = c.y + c.h / 2;
+            var slotHint = c.w >= 130 ? 'ลากหรือคลิกวางอุปกรณ์' : 'ช่องว่าง';
+            parts.push('<g class="wb-slot-empty" data-drop-slot="' + escapeHtml(c.id) + '" role="button" tabindex="0" aria-label="ช่องว่าง ' + escapeHtml(c.id) + ' (' + escapeHtml(c.label) + ')">' +
+                '<rect x="' + c.x + '" y="' + c.y + '" width="' + c.w + '" height="' + c.h + '" rx="8" class="wb-slot-rect"/>' +
+                '<text x="' + scx + '" y="' + (scy - 4) + '" text-anchor="middle" class="wb-slot-id">' + escapeHtml(c.id) + '</text>' +
+                '<text x="' + scx + '" y="' + (scy + 14) + '" text-anchor="middle" class="wb-slot-hint">' + escapeHtml(slotHint) + '</text>' +
+                '</g>');
+            return;
+        }
+
         if (c.kind === 'lamp') {
             var isLampOn = Boolean(sim.lamps && sim.lamps[c.id]);
             var lampColor = c.lampColor || 'green';
@@ -1024,6 +1709,7 @@ function renderWorkbenchSvg(lesson, wires, sim, ui) {
         var t1 = findTerminal(lesson, ct.from);
         var t2 = findTerminal(lesson, ct.to);
         if (!t1 || !t2) return;
+        if (!isCompPlaced(t1.comp) || !isCompPlaced(t2.comp)) return;
         var leftT = t1.x <= t2.x ? t1 : t2;
         var rightT = t1.x <= t2.x ? t2 : t1;
         var closed = isContactClosed(ct, {
@@ -1079,6 +1765,7 @@ function renderWorkbenchSvg(lesson, wires, sim, ui) {
         var a = findTerminal(lesson, w.from);
         var b = findTerminal(lesson, w.to);
         if (!a || !b) return;
+        if (!isCompPlaced(a.comp) || !isCompPlaced(b.comp)) return;
         var d = buildWirePath(a, b, idx, lesson);
         var isTraced = selectedWireIdx === idx;
         var isDimmed = selectedWireIdx !== null && !isTraced;
@@ -1109,6 +1796,7 @@ function renderWorkbenchSvg(lesson, wires, sim, ui) {
 
     // วาดขั้วต่อสายไฟ (Terminals) ให้คลิกง่าย
     lesson.terminals.forEach(function (t) {
+        if (!isCompPlaced(t.comp)) return;
         var isSelected = selectedTerm === t.id;
         var isTraceEnd = Boolean(tracedWire && (tracedWire.from === t.id || tracedWire.to === t.id));
         var isLive = Boolean(sim.powerOn && sim.liveNodes[t.id]);
@@ -1208,6 +1896,1422 @@ function renderWorkbenchSvg(lesson, wires, sim, ui) {
 
 // <<< src/ui/workbench_svg.js <<<
 
+// >>> src/ui/cabinet_svg.js >>>
+// ==============================================================
+// MotorControl_Sim - UI: Realistic 2-Side Control Cabinet Renderer (Phase 1)
+// แสดงตู้คอนโทรลเสมือนจริง 2 ฝั่ง: แผ่นเพลตด้านในตู้ (DIN Rail 3 แถว) + ด้านหลังฝาตู้
+// ใช้รหัสขั้วต่อและตัวจำลองวงจรชุดเดียวกับแผงมาตรฐาน 100%
+// ==============================================================
+
+function roundedPolylinePath(pts, radius) {
+    if (!pts || pts.length === 0) return '';
+    if (pts.length === 1) return 'M ' + pts[0].x + ' ' + pts[0].y;
+    var rMax = typeof radius === 'number' ? radius : 9;
+    // กรองจุดซ้ำติดกัน
+    var clean = [pts[0]];
+    for (var i = 1; i < pts.length; i++) {
+        var prev = clean[clean.length - 1];
+        if (Math.abs(pts[i].x - prev.x) > 0.5 || Math.abs(pts[i].y - prev.y) > 0.5) {
+            clean.push(pts[i]);
+        }
+    }
+    if (clean.length < 2) return 'M ' + clean[0].x + ' ' + clean[0].y;
+    if (clean.length === 2) {
+        return 'M ' + clean[0].x + ' ' + clean[0].y + ' L ' + clean[1].x + ' ' + clean[1].y;
+    }
+
+    var d = ['M ' + clean[0].x + ' ' + clean[0].y];
+    for (var j = 1; j < clean.length - 1; j++) {
+        var p0 = clean[j - 1];
+        var p1 = clean[j];
+        var p2 = clean[j + 1];
+        var dx1 = p1.x - p0.x;
+        var dy1 = p1.y - p0.y;
+        var dx2 = p2.x - p1.x;
+        var dy2 = p2.y - p1.y;
+        var len1 = Math.sqrt(dx1 * dx1 + dy1 * dy1);
+        var len2 = Math.sqrt(dx2 * dx2 + dy2 * dy2);
+        if (len1 < 1 || len2 < 1) {
+            d.push('L ' + p1.x + ' ' + p1.y);
+            continue;
+        }
+        var r = Math.min(rMax, len1 * 0.45, len2 * 0.45);
+        var ax = Math.round((p1.x - (dx1 / len1) * r) * 10) / 10;
+        var ay = Math.round((p1.y - (dy1 / len1) * r) * 10) / 10;
+        var bx = Math.round((p1.x + (dx2 / len2) * r) * 10) / 10;
+        var by = Math.round((p1.y + (dy2 / len2) * r) * 10) / 10;
+        d.push('L ' + ax + ' ' + ay);
+        d.push('Q ' + p1.x + ' ' + p1.y + ' ' + bx + ' ' + by);
+    }
+    var last = clean[clean.length - 1];
+    d.push('L ' + last.x + ' ' + last.y);
+    return d.join(' ');
+}
+
+function buildCabinetLayout(lesson) {
+    var comps = [];
+    var terminals = [];
+    var termById = {};
+    var powerTerminals = [];
+    var powerTermById = {};
+    var powerSchema = getPowerSchemaForLesson(lesson);
+
+    function addComp(orig, box, side) {
+        var entry = Object.assign({}, orig, {
+            cx: box.x,
+            cy: box.y,
+            cw: box.w,
+            ch: box.h,
+            side: side
+        });
+        comps.push(entry);
+        return entry;
+    }
+
+    function addTerm(orig, x, y, side, zone) {
+        var t = Object.assign({}, orig, {
+            x: Math.round(x),
+            y: Math.round(y),
+            side: side,
+            zone: zone
+        });
+        terminals.push(t);
+        termById[t.id] = t;
+    }
+
+    function addPowerTerm(orig, x, y, zone) {
+        var t = Object.assign({}, orig, {
+            x: Math.round(x),
+            y: Math.round(y),
+            side: 'backplate',
+            zone: zone,
+            isPower: true
+        });
+        powerTerminals.push(t);
+        powerTermById[t.id] = t;
+    }
+
+    var byKind = { power: [], overload: [], mid: [], lamps: [], doorCtrl: [] };
+    (lesson.components || []).forEach(function (c) {
+        if (c.kind === 'power') byKind.power.push(c);
+        else if (c.kind === 'overload') byKind.overload.push(c);
+        else if (c.kind === 'contactor' || c.kind === 'timer' || c.kind === 'relay') byKind.mid.push(c);
+        else if (c.kind === 'lamp') byKind.lamps.push(c);
+        else byKind.doorCtrl.push(c);
+    });
+
+    function origTermsOf(compId) {
+        return (lesson.terminals || []).filter(function (t) { return t.comp === compId; });
+    }
+    function powerTermsOf(compId, pos) {
+        return powerSchema.terminals.filter(function (t) {
+            return t.comp === compId && (!pos || t.pos === pos);
+        });
+    }
+
+    // 1. รางบนแผ่นเพลต: PWR (MCCB 3P+220V) — โล่งสะอาดเหมือนตู้จริง (Overload F2 ย้ายไปเสียบใต้ K1)
+    if (byKind.power.length > 0) {
+        var pwr = byKind.power[0];
+        var pBox = { x: 46, y: 66, w: 118, h: 124 };
+        addComp(pwr, pBox, 'backplate');
+        // ขั้วควบคุม L, N อยู่ด้านบนของ MCCB
+        var pTerms = origTermsOf(pwr.id);
+        for (var pi = 0; pi < pTerms.length; pi++) {
+            addTerm(pTerms[pi], pBox.x + 34 + pi * 50, pBox.y + 14, 'backplate', 'top');
+        }
+        // ขั้วกำลัง 3 เฟส P_L1, P_L2, P_L3 อยู่แถบล่างของ MCCB
+        var mccbPower = powerTermsOf('PWR');
+        for (var mp = 0; mp < mccbPower.length; mp++) {
+            addPowerTerm(mccbPower[mp], pBox.x + 24 + mp * 35, pBox.y + pBox.h - 14, 'pwr-top');
+        }
+    }
+
+    // 2. รางกลางแผ่นเพลต: Contactor (K1-K3 พร้อมคอนแทคช่วยด้านข้าง เข้าบน-ออกล่าง), Relay (R1-R2), Timer (T1)
+    var midCount = byKind.mid.length;
+    var k1Layout = null;
+    if (midCount > 0) {
+        var areaLeft = 36;
+        var areaWidth = 594;
+        var gap = midCount >= 4 ? 10 : 16;
+        var maxW = midCount === 1 ? 248 : (midCount === 2 ? 282 : (midCount === 3 ? 186 : 141));
+        var itemW = Math.min(maxW, Math.floor((areaWidth - gap * (midCount - 1)) / midCount));
+        var totalW = itemW * midCount + gap * (midCount - 1);
+        var startX = areaLeft + Math.floor((areaWidth - totalW) / 2);
+
+        for (var mi = 0; mi < midCount; mi++) {
+            var mc = byKind.mid[mi];
+            var isContactor = mc.kind === 'contactor';
+            var mTerms = origTermsOf(mc.id);
+            var auxTerms = [];
+            var coilTerms = [];
+            for (var ti = 0; ti < mTerms.length; ti++) {
+                var mt = mTerms[ti];
+                if (/_(A1|A2)$/.test(mt.id) || mt.y > 400) coilTerms.push(mt);
+                else auxTerms.push(mt);
+            }
+
+            // แบ่งความกว้างตัวหลัก (Power L1-L3 + Coil A1/A2) กับแถบคอนแทคช่วยด้านข้าง (Side Aux Block)
+            var auxPairCount = Math.ceil(auxTerms.length / 2);
+            var auxW = isContactor && auxPairCount > 0
+                ? Math.min(Math.floor(itemW * 0.44), Math.max(36, auxPairCount * 24))
+                : 0;
+            var mainW = itemW - auxW;
+
+            var mBox = { x: startX + mi * (itemW + gap), y: 292, w: itemW, h: 158 };
+            var compEntry = addComp(mc, mBox, 'backplate');
+            compEntry.mainW = mainW;
+            compEntry.auxW = auxW;
+
+            if (isContactor) {
+                var kTopP = powerTermsOf(mc.id, 'top');
+                var kBotP = powerTermsOf(mc.id, 'bot');
+                var pSpan = Math.max(36, mainW - 44);
+                var pStep = Math.floor(pSpan / 2);
+                var pStartX = mBox.x + 14;
+                var pXs = [];
+                for (var kt = 0; kt < kTopP.length; kt++) {
+                    var px = pStartX + kt * pStep;
+                    pXs.push(px);
+                    addPowerTerm(kTopP[kt], px, mBox.y + 14, 'pwr-mid-top');
+                }
+                for (var kb = 0; kb < kBotP.length; kb++) {
+                    addPowerTerm(kBotP[kb], pStartX + kb * pStep, mBox.y + mBox.h - 14, 'pwr-mid-bot');
+                }
+                if (mc.id === 'K1') {
+                    k1Layout = { box: mBox, mainW: mainW, pXs: pXs };
+                }
+
+                // คอยล์ A1 (บนขวาของตัวหลัก) และ A2 (ล่างขวาของตัวหลัก) — เข้าบน-ออกล่าง
+                var coilX = mBox.x + mainW - 14;
+                if (coilTerms.length >= 1) addTerm(coilTerms[0], coilX, mBox.y + 14, 'backplate', 'mid-top');
+                if (coilTerms.length >= 2) addTerm(coilTerms[1], coilX, mBox.y + mBox.h - 14, 'backplate', 'mid-bot');
+
+                // คอนแทคช่วยด้านข้าง (Side Aux Block): จับคู่ เข้าบน (13,21,31,43) -> ออกล่าง (14,22,32,44)
+                if (auxTerms.length > 0 && auxW > 0) {
+                    var auxLeft = mBox.x + mainW;
+                    var pairStep = auxW / auxPairCount;
+                    for (var ap = 0; ap < auxPairCount; ap++) {
+                        var ax = auxLeft + pairStep * (ap + 0.5);
+                        var topAux = auxTerms[ap * 2];
+                        var botAux = auxTerms[ap * 2 + 1];
+                        if (topAux) addTerm(topAux, ax, mBox.y + 14, 'backplate', 'mid-top');
+                        if (botAux) addTerm(botAux, ax, mBox.y + mBox.h - 14, 'backplate', 'mid-bot');
+                    }
+                }
+            } else {
+                // Relay (R1, R2) & Timer (T1): ขั้วคอนแทคบน + ขั้วคอยล์ล่าง
+                var topPad = auxTerms.length >= 4 ? 14 : 20;
+                var topStep = auxTerms.length > 1 ? (mBox.w - topPad * 2) / (auxTerms.length - 1) : 0;
+                for (var tti = 0; tti < auxTerms.length; tti++) {
+                    var tx = auxTerms.length === 1 ? (mBox.x + mBox.w / 2) : (mBox.x + topPad + tti * topStep);
+                    addTerm(auxTerms[tti], tx, mBox.y + 18, 'backplate', 'mid-top');
+                }
+                var botPad = Math.min(40, Math.floor(mBox.w * 0.26));
+                var botStep = coilTerms.length > 1 ? (mBox.w - botPad * 2) / (coilTerms.length - 1) : 0;
+                for (var bti = 0; bti < coilTerms.length; bti++) {
+                    var bx = coilTerms.length === 1 ? (mBox.x + mBox.w / 2) : (mBox.x + botPad + bti * botStep);
+                    addTerm(coilTerms[bti], bx, mBox.y + mBox.h - 16, 'backplate', 'mid-bot');
+                }
+            }
+        }
+    }
+
+    // 2.2 Overload Relay (F2) เสียบพ่วงติดใต้ K1 โดยตรง (เข้าบนจาก K1 -> ออกล่างไป Terminal Block!)
+    if (byKind.overload.length > 0) {
+        var ol = byKind.overload[0];
+        var olX = k1Layout ? k1Layout.box.x : 46;
+        var olW = k1Layout ? Math.max(k1Layout.box.w, 168) : 188;
+        var olBox = { x: olX, y: 472, w: olW, h: 102 };
+        addComp(ol, olBox, 'backplate');
+
+        var olTopP = powerTermsOf('F2', 'top');
+        var olBotP = powerTermsOf('F2', 'bot');
+        for (var op = 0; op < olTopP.length; op++) {
+            var opx = (k1Layout && k1Layout.pXs[op]) ? k1Layout.pXs[op] : (olBox.x + 20 + op * 28);
+            addPowerTerm(olTopP[op], opx, olBox.y + 12, 'pwr-ol-top');
+            if (olBotP[op]) {
+                addPowerTerm(olBotP[op], opx, olBox.y + olBox.h - 12, 'pwr-ol-bot');
+            }
+        }
+
+        // ขั้วช่วยควบคุม F2 (95, 97 เข้าบนขวา / 96, 98 ออกล่างขวา)
+        var olTerms = origTermsOf(ol.id);
+        var olAuxLeft = olBox.x + olBox.w - 52;
+        if (olTerms[0]) addTerm(olTerms[0], olAuxLeft, olBox.y + 12, 'backplate', 'mid-bot');      // 95
+        if (olTerms[1]) addTerm(olTerms[1], olAuxLeft, olBox.y + olBox.h - 12, 'backplate', 'mid-bot'); // 96
+        if (olTerms[2]) addTerm(olTerms[2], olAuxLeft + 34, olBox.y + 12, 'backplate', 'mid-bot'); // 97
+        if (olTerms[3]) addTerm(olTerms[3], olAuxLeft + 34, olBox.y + olBox.h - 12, 'backplate', 'mid-bot'); // 98
+    }
+
+    // 2.5 Terminal Block รางล่าง (ขั้วมอเตอร์ 3 เฟส TB_U..W หรือ TB_U1..W2)
+    var tbTerms = powerSchema.motorTerminals;
+    var tbStartX = tbTerms.length > 3 ? 178 : 230;
+    var tbStep = tbTerms.length > 3 ? 52 : 84;
+    for (var tbi = 0; tbi < tbTerms.length; tbi++) {
+        addPowerTerm(tbTerms[tbi], tbStartX + tbi * tbStep, 712, 'pwr-tb');
+    }
+
+    // 3. ฝั่งขวา (ด้านหลังฝาตู้): หลอดไฟสัญญาณ (H1-H4)
+    var lampCount = byKind.lamps.length;
+    if (lampCount > 0) {
+        var lAreaLeft = 716;
+        var lAreaWidth = 480;
+        var lGap = 16;
+        var lW = Math.min(108, Math.floor((lAreaWidth - lGap * (lampCount - 1)) / lampCount));
+        var lTotal = lW * lampCount + lGap * (lampCount - 1);
+        var lStartX = lAreaLeft + Math.floor((lAreaWidth - lTotal) / 2);
+
+        for (var li = 0; li < lampCount; li++) {
+            var lc = byKind.lamps[li];
+            var lBox = { x: lStartX + li * (lW + lGap), y: 78, w: lW, h: 124 };
+            addComp(lc, lBox, 'door');
+            var lTerms = origTermsOf(lc.id);
+            for (var lti = 0; lti < lTerms.length; lti++) {
+                var lx = lBox.x + lBox.w * (lti === 0 ? 0.3 : 0.7);
+                addTerm(lTerms[lti], lx, lBox.y + lBox.h - 14, 'door', 'door-top');
+            }
+        }
+    }
+
+    // 4. ฝั่งขวา (ด้านหลังฝาตู้): ปุ่มกด (S1, S2, S3) และ Selector Switch (SE)
+    var ctrlCount = byKind.doorCtrl.length;
+    if (ctrlCount > 0) {
+        var cAreaLeft = 716;
+        var cAreaWidth = 480;
+        var cGap = 16;
+        var cW = Math.min(132, Math.floor((cAreaWidth - cGap * (ctrlCount - 1)) / ctrlCount));
+        var cTotal = cW * ctrlCount + cGap * (ctrlCount - 1);
+        var cStartX = cAreaLeft + Math.floor((cAreaWidth - cTotal) / 2);
+
+        for (var ci = 0; ci < ctrlCount; ci++) {
+            var cc = byKind.doorCtrl[ci];
+            var cBox = { x: cStartX + ci * (cW + cGap), y: 342, w: cW, h: 128 };
+            addComp(cc, cBox, 'door');
+            var cTerms = origTermsOf(cc.id);
+            if (cTerms.length === 2 && cc.kind !== 'selector') {
+                // ปุ่มกดจริง: เข้าบน (1 / 3) -> ออกล่าง (2 / 4) เหมือนคอนแทคบล็อกในภาพ
+                addTerm(cTerms[0], cBox.x + cBox.w / 2, cBox.y + 42, 'door', 'door-top');
+                addTerm(cTerms[1], cBox.x + cBox.w / 2, cBox.y + cBox.h - 14, 'door', 'door-mid');
+            } else {
+                var cPad = cTerms.length >= 3 ? 20 : 28;
+                var cStep = cTerms.length > 1 ? (cBox.w - cPad * 2) / (cTerms.length - 1) : 0;
+                for (var cti = 0; cti < cTerms.length; cti++) {
+                    var cx = cTerms.length === 1 ? (cBox.x + cBox.w / 2) : (cBox.x + cPad + cti * cStep);
+                    addTerm(cTerms[cti], cx, cBox.y + cBox.h - 14, 'door', 'door-mid');
+                }
+            }
+        }
+    }
+
+    return {
+        components: comps,
+        terminals: terminals,
+        termById: termById,
+        powerTerminals: powerTerminals,
+        powerTermById: powerTermById
+    };
+}
+
+function buildCabinetPowerWirePath(a, b, idx) {
+    var lane = idx % 6;
+    var upperLaneY = 208 + lane * 10;
+    var lowerLaneY = 602 + lane * 10;
+    var topOverY = 46 + (idx % 3) * 6;
+    var leftBusX = 24 + (idx % 3) * 5;
+
+    // เชื่อมขั้วบนด้วยกัน (เช่น K3_L1-L2-L3 Star Point หรือ K1_L1 -> K2_L1)
+    if (a.zone === 'pwr-mid-top' && b.zone === 'pwr-mid-top') {
+        var midTopY = 296 - (idx % 4) * 9;
+        return roundedPolylinePath([
+            { x: a.x, y: a.y },
+            { x: a.x, y: midTopY },
+            { x: b.x, y: midTopY },
+            { x: b.x, y: b.y }
+        ], 7);
+    }
+
+    // MCCB (ล่าง) -> Contactor (บน)
+    if ((a.zone === 'pwr-top' && b.zone === 'pwr-mid-top') || (b.zone === 'pwr-top' && a.zone === 'pwr-mid-top')) {
+        return roundedPolylinePath([
+            { x: a.x, y: a.y },
+            { x: a.x, y: upperLaneY },
+            { x: b.x, y: upperLaneY },
+            { x: b.x, y: b.y }
+        ], 8);
+    }
+
+    // Contactor (ล่าง) หรือ Overload (ล่าง) -> Terminal Block (ล่าง)
+    if ((a.zone === 'pwr-mid-bot' && b.zone === 'pwr-tb') || (b.zone === 'pwr-mid-bot' && a.zone === 'pwr-tb')) {
+        return roundedPolylinePath([
+            { x: a.x, y: a.y },
+            { x: a.x, y: lowerLaneY },
+            { x: b.x, y: lowerLaneY },
+            { x: b.x, y: b.y }
+        ], 8);
+    }
+
+    // Contactor (ล่าง) -> Overload (บน) ที่เสียบต่อใต้ K1 โดยตรง!
+    if ((a.zone === 'pwr-mid-bot' && b.zone === 'pwr-ol-top') || (b.zone === 'pwr-mid-bot' && a.zone === 'pwr-ol-top')) {
+        var cEnd = a.zone === 'pwr-mid-bot' ? a : b;
+        var fEnd = a.zone === 'pwr-mid-bot' ? b : a;
+        if (Math.abs(cEnd.x - fEnd.x) <= 4) {
+            return 'M ' + cEnd.x + ' ' + cEnd.y + ' L ' + fEnd.x + ' ' + fEnd.y;
+        }
+        var midGapY = 454 + (idx % 3) * 4;
+        return roundedPolylinePath([
+            { x: cEnd.x, y: cEnd.y },
+            { x: cEnd.x, y: midGapY },
+            { x: fEnd.x, y: midGapY },
+            { x: fEnd.x, y: fEnd.y }
+        ], 6);
+    }
+
+    // Overload (ล่าง) -> Terminal Block (ล่าง) วิ่งตรงลงรางล่างเข้า Terminal Block!
+    if ((a.zone === 'pwr-ol-bot' && b.zone === 'pwr-tb') || (b.zone === 'pwr-ol-bot' && a.zone === 'pwr-tb')) {
+        var olEnd = a.zone === 'pwr-ol-bot' ? a : b;
+        var tbEnd = a.zone === 'pwr-ol-bot' ? b : a;
+        var olToTbY = 612 + (idx % 6) * 10;
+        return roundedPolylinePath([
+            { x: olEnd.x, y: olEnd.y },
+            { x: olEnd.x, y: olToTbY },
+            { x: tbEnd.x, y: olToTbY },
+            { x: tbEnd.x, y: tbEnd.y }
+        ], 8);
+    }
+
+    // กรณีทั่วไป
+    var fallbackY = (a.y + b.y) / 2;
+    return roundedPolylinePath([
+        { x: a.x, y: a.y },
+        { x: a.x, y: fallbackY },
+        { x: b.x, y: fallbackY },
+        { x: b.x, y: b.y }
+    ], 8);
+}
+
+function buildCabinetWirePath(a, b, idx) {
+    var topDuctY = 212 + (idx % 7) * 9;
+    var botDuctY = 588 + (idx % 6) * 9;
+    var doorTopDuctY = 224 + (idx % 8) * 11;
+    var doorBotDuctY = 496 + (idx % 7) * 11;
+    var leftEdgeX = 24 + (idx % 3) * 4;
+    var rightPlateX = 638 - (idx % 3) * 4;
+
+    // 1. ทั้งสองปลายอยู่ฝั่งแผ่นเพลต (ซ้าย)
+    if (a.side === 'backplate' && b.side === 'backplate') {
+        if (a.zone === 'mid-bot' && b.zone === 'mid-bot') {
+            return roundedPolylinePath([
+                { x: a.x, y: a.y },
+                { x: a.x, y: botDuctY },
+                { x: b.x, y: botDuctY },
+                { x: b.x, y: b.y }
+            ], 8);
+        }
+        if (a.zone !== 'mid-bot' && b.zone !== 'mid-bot') {
+            return roundedPolylinePath([
+                { x: a.x, y: a.y },
+                { x: a.x, y: topDuctY },
+                { x: b.x, y: topDuctY },
+                { x: b.x, y: b.y }
+            ], 8);
+        }
+        // ข้ามจากขั้วล่างรางกลาง (A1/A2) ไปด้านบนผ่านขอบซ้ายหรือขวาของแผ่นเพลต
+        var botEnd = a.zone === 'mid-bot' ? a : b;
+        var topEnd = a.zone === 'mid-bot' ? b : a;
+        var riserX = Math.abs(botEnd.x - leftEdgeX) <= Math.abs(botEnd.x - rightPlateX) ? leftEdgeX : rightPlateX;
+        return roundedPolylinePath([
+            { x: botEnd.x, y: botEnd.y },
+            { x: botEnd.x, y: botDuctY },
+            { x: riserX, y: botDuctY },
+            { x: riserX, y: topDuctY },
+            { x: topEnd.x, y: topDuctY },
+            { x: topEnd.x, y: topEnd.y }
+        ], 9);
+    }
+
+    // 2. ทั้งสองปลายอยู่ฝั่งฝาตู้ (ขวา)
+    if (a.side === 'door' && b.side === 'door') {
+        var dY = (a.zone === 'door-mid' && b.zone === 'door-mid') ? doorBotDuctY : doorTopDuctY;
+        return roundedPolylinePath([
+            { x: a.x, y: a.y },
+            { x: a.x, y: dY },
+            { x: b.x, y: dY },
+            { x: b.x, y: b.y }
+        ], 8);
+    }
+
+    // 3. ข้ามฝั่งจากแผ่นเพลต (ซ้าย) ผ่านช่องบานพับ -> ฝาตู้ (ขวา)
+    var plateEnd = a.side === 'backplate' ? a : b;
+    var doorEnd = a.side === 'door' ? a : b;
+    var hingeX = 668;
+
+    if (plateEnd.zone === 'mid-bot') {
+        var crossYBot = 588 + (idx % 6) * 9;
+        if (doorEnd.zone === 'door-mid') {
+            return roundedPolylinePath([
+                { x: plateEnd.x, y: plateEnd.y },
+                { x: plateEnd.x, y: crossYBot },
+                { x: hingeX, y: crossYBot },
+                { x: hingeX + 18, y: doorBotDuctY },
+                { x: doorEnd.x, y: doorBotDuctY },
+                { x: doorEnd.x, y: doorEnd.y }
+            ], 9);
+        }
+        return roundedPolylinePath([
+            { x: plateEnd.x, y: plateEnd.y },
+            { x: plateEnd.x, y: crossYBot },
+            { x: hingeX, y: crossYBot },
+            { x: hingeX + 18, y: doorTopDuctY },
+            { x: doorEnd.x, y: doorTopDuctY },
+            { x: doorEnd.x, y: doorEnd.y }
+        ], 9);
+    }
+
+    var crossYTop = 224 + (idx % 8) * 10;
+    if (doorEnd.zone === 'door-mid') {
+        return roundedPolylinePath([
+            { x: plateEnd.x, y: plateEnd.y },
+            { x: plateEnd.x, y: crossYTop },
+            { x: hingeX + 20, y: crossYTop },
+            { x: hingeX + 20, y: doorBotDuctY },
+            { x: doorEnd.x, y: doorBotDuctY },
+            { x: doorEnd.x, y: doorEnd.y }
+        ], 9);
+    }
+    return roundedPolylinePath([
+        { x: plateEnd.x, y: plateEnd.y },
+        { x: plateEnd.x, y: crossYTop },
+        { x: doorEnd.x, y: crossYTop },
+        { x: doorEnd.x, y: doorEnd.y }
+    ], 9);
+}
+
+function renderDinRail(x, y, w) {
+    var parts = [];
+    parts.push('<rect x="' + x + '" y="' + y + '" width="' + w + '" height="22" rx="2" class="cab-din-rail"/>');
+    parts.push('<line x1="' + x + '" y1="' + (y + 4) + '" x2="' + (x + w) + '" y2="' + (y + 4) + '" class="cab-din-edge"/>');
+    parts.push('<line x1="' + x + '" y1="' + (y + 18) + '" x2="' + (x + w) + '" y2="' + (y + 18) + '" class="cab-din-edge"/>');
+    for (var sx = x + 14; sx < x + w - 22; sx += 30) {
+        parts.push('<rect x="' + sx + '" y="' + (y + 8) + '" width="16" height="6" rx="3" class="cab-din-slot"/>');
+    }
+    return parts.join('');
+}
+
+function renderCabinetComponent(c, sim, ui) {
+    var x = c.cx;
+    var y = c.cy;
+    var w = c.cw;
+    var h = c.ch;
+    var cx = x + w / 2;
+    var out = [];
+
+    // 1. MCCB / แหล่งจ่าย 220VAC (PWR)
+    if (c.kind === 'power') {
+        var pOn = Boolean(sim.powerOn);
+        out.push('<rect x="' + x + '" y="' + y + '" width="' + w + '" height="' + h + '" rx="6" class="cab-mccb-body"/>');
+        out.push('<rect x="' + (x + 8) + '" y="' + (y + 24) + '" width="' + (w - 16) + '" height="18" rx="3" class="cab-mccb-cap"/>');
+        out.push('<text x="' + cx + '" y="' + (y + 36) + '" text-anchor="middle" class="cab-comp-title">MCCB 3P+220V</text>');
+        // ก้านโยกเบรกเกอร์
+        out.push('<rect x="' + (cx - 18) + '" y="' + (y + 46) + '" width="36" height="40" rx="4" class="cab-mccb-well"/>');
+        out.push('<rect x="' + (cx - 13) + '" y="' + (pOn ? (y + 49) : (y + 63)) + '" width="26" height="18" rx="3" class="cab-mccb-toggle' + (pOn ? ' is-on' : '') + '"/>');
+        out.push('<text x="' + cx + '" y="' + (pOn ? (y + 61) : (y + 75)) + '" text-anchor="middle" class="cab-toggle-text">' + (pOn ? 'ON' : 'OFF') + '</text>');
+        return out.join('');
+    }
+
+    // 2. Overload Relay (F2 — เสียบต่อใต้ K1 โดยตรง)
+    if (c.kind === 'overload') {
+        var isTrip = Boolean(ui && ui.overloadTripped);
+        out.push('<rect x="' + x + '" y="' + y + '" width="' + w + '" height="' + h + '" rx="6" class="cab-ol-body' + (isTrip ? ' is-trip' : '') + '"/>');
+        // ปุ่มปรับกระแสสีฟ้า + ปุ่ม Reset/Test กระชับอยู่ตรงกลางไม่ทับขั้วบน-ล่าง
+        out.push('<circle cx="' + (x + 26) + '" cy="' + (y + 52) + '" r="11" class="cab-ol-dial"/>');
+        out.push('<line x1="' + (x + 26) + '" y1="' + (y + 44) + '" x2="' + (x + 31) + '" y2="' + (y + 57) + '" class="cab-ol-dial-mark"/>');
+        out.push('<rect x="' + (x + 44) + '" y="' + (y + 41) + '" width="36" height="20" rx="3" class="cab-ol-reset"/>');
+        out.push('<text x="' + (x + 62) + '" y="' + (y + 54) + '" text-anchor="middle" class="cab-mini-label">RST</text>');
+        out.push('<rect x="' + (x + 84) + '" y="' + (y + 41) + '" width="36" height="20" rx="3" class="cab-ol-test' + (isTrip ? ' is-trip' : '') + '"/>');
+        out.push('<text x="' + (x + 102) + '" y="' + (y + 54) + '" text-anchor="middle" class="cab-mini-label">' + (isTrip ? 'TRIP' : 'F2') + '</text>');
+        return out.join('');
+    }
+
+    // 3. Digital On-Delay Timer (T1 — นับถอยหลังเรียลไทม์ 5.0 -> 0.0s)
+    if (c.kind === 'timer') {
+        var tOn = Boolean(sim.coils && sim.coils[c.id]);
+        var preset = (ui && typeof ui.presetSeconds === 'number') ? ui.presetSeconds : 5;
+        var elapsed = (ui && typeof ui.elapsedSeconds === 'number') ? ui.elapsedSeconds : 0;
+        var remaining = tOn ? Math.max(0, preset - elapsed) : preset;
+        var dispVal = remaining.toFixed(1);
+        var timedOut = Boolean(tOn && (ui && ui.t1TimedOut || remaining <= 0.01));
+        out.push('<rect x="' + x + '" y="' + y + '" width="' + w + '" height="' + h + '" rx="6" class="cab-timer-body' + (tOn ? ' is-on' : '') + '"/>');
+        out.push('<rect x="' + (x + 10) + '" y="' + (y + 34) + '" width="' + (w - 20) + '" height="42" rx="5" class="cab-timer-screen"/>');
+        out.push('<text id="cabTimerDisplay" x="' + cx + '" y="' + (y + 62) + '" text-anchor="middle" class="cab-7seg' + (tOn ? ' is-active' : '') + '">' + escapeHtml(dispVal) + 's</text>');
+        for (var b = -1; b <= 1; b++) {
+            out.push('<rect x="' + (cx + b * 22 - 7) + '" y="' + (y + 82) + '" width="14" height="12" rx="3" class="cab-timer-btn"/>');
+        }
+        out.push('<text x="' + cx + '" y="' + (y + 112) + '" text-anchor="middle" class="cab-comp-title">' + escapeHtml(c.label) + '</text>');
+        out.push('<text x="' + cx + '" y="' + (y + 126) + '" text-anchor="middle" class="cab-comp-sub">' + (timedOut ? 'TIME UP (0.0s)' : (tOn ? 'COUNTING...' : 'STANDBY')) + '</text>');
+        return out.join('');
+    }
+
+    // 4. Control Relay ฝาใส (R1, R2)
+    if (c.kind === 'relay') {
+        var rOn = Boolean(sim.powerOn && c.sensorKey && ui && ui[c.sensorKey]);
+        out.push('<rect x="' + x + '" y="' + y + '" width="' + w + '" height="' + h + '" rx="6" class="cab-relay-socket"/>');
+        out.push('<rect x="' + (x + 10) + '" y="' + (y + 34) + '" width="' + (w - 20) + '" height="88" rx="5" class="cab-relay-cover' + (rOn ? ' is-on' : '') + '"/>');
+        out.push('<rect x="' + (cx - 16) + '" y="' + (y + 44) + '" width="32" height="32" rx="4" class="cab-relay-coil"/>');
+        out.push('<circle cx="' + (cx + 20) + '" cy="' + (y + 44) + '" r="4.5" class="cab-relay-led' + (rOn ? ' is-on' : '') + '"/>');
+        out.push('<text x="' + cx + '" y="' + (y + 96) + '" text-anchor="middle" class="cab-comp-title is-light">' + escapeHtml(c.label) + '</text>');
+        out.push('<text x="' + cx + '" y="' + (y + 111) + '" text-anchor="middle" class="cab-comp-sub is-light">' + (rOn ? '24VAC ON' : '24VAC OFF') + '</text>');
+        return out.join('');
+    }
+
+    // 5. Magnetic Contactor (K1, K2, K3) — แยกตัวหลัก (ซ้าย) + แถบคอนแทคช่วยด้านข้าง (ขวา)
+    if (c.kind === 'contactor') {
+        var kOn = Boolean(sim.coils && sim.coils[c.id]);
+        var mainW = c.mainW || w;
+        var auxW = c.auxW || 0;
+        var mainCx = x + mainW / 2;
+        out.push('<rect x="' + x + '" y="' + y + '" width="' + mainW + '" height="' + h + '" rx="6" class="cab-contactor-body' + (kOn ? ' is-on' : '') + '"/>');
+        out.push('<rect x="' + (x + 6) + '" y="' + (y + 32) + '" width="' + (mainW - 12) + '" height="' + (h - 64) + '" rx="4" class="cab-contactor-face"/>');
+        out.push('<rect x="' + (mainCx - 22) + '" y="' + (y + 42) + '" width="44" height="20" rx="4" class="cab-contactor-win' + (kOn ? ' is-on' : '') + '"/>');
+        out.push('<text x="' + mainCx + '" y="' + (y + 55) + '" text-anchor="middle" class="cab-mini-label">' + (kOn ? 'ON' : 'OFF') + '</text>');
+        out.push('<text x="' + mainCx + '" y="' + (y + 84) + '" text-anchor="middle" class="cab-comp-title">' + escapeHtml(c.label) + '</text>');
+        out.push('<text x="' + mainCx + '" y="' + (y + 100) + '" text-anchor="middle" class="cab-comp-sub">3P + Coil</text>');
+        if (auxW > 0) {
+            var auxX = x + mainW;
+            out.push('<rect x="' + auxX + '" y="' + (y + 2) + '" width="' + auxW + '" height="' + (h - 4) + '" rx="4" class="cab-aux-block' + (kOn ? ' is-on' : '') + '"/>');
+            out.push('<text x="' + (auxX + auxW / 2) + '" y="' + (y + h / 2 + 3) + '" text-anchor="middle" class="cab-aux-label">AUX</text>');
+        }
+        return out.join('');
+    }
+
+    // 6. ด้านหลังหลอดไฟสัญญาณบนฝาตู้ (H1-H4)
+    if (c.kind === 'lamp') {
+        var lOn = Boolean(sim.lamps && sim.lamps[c.id]);
+        var lColor = c.lampColor || 'green';
+        var lcy = y + 54;
+        out.push('<rect x="' + x + '" y="' + y + '" width="' + w + '" height="' + h + '" rx="8" class="cab-door-plate"/>');
+        out.push('<text x="' + cx + '" y="' + (y + 18) + '" text-anchor="middle" class="cab-comp-title">' + escapeHtml(c.label) + '</text>');
+        out.push('<circle cx="' + cx + '" cy="' + lcy + '" r="24" class="cab-lamp-nut"/>');
+        if (lOn) {
+            out.push('<circle cx="' + cx + '" cy="' + lcy + '" r="26" class="wb-lamp-glow color-' + escapeHtml(lColor) + '"/>');
+        }
+        out.push('<circle cx="' + cx + '" cy="' + lcy + '" r="17" class="wb-lamp-lens color-' + escapeHtml(lColor) + (lOn ? ' is-on' : '') + '"/>');
+        out.push('<text x="' + cx + '" y="' + (lcy + 3.5) + '" text-anchor="middle" class="wb-lamp-state' + (lOn ? ' is-on' : '') + '">' + (lOn ? 'ON' : 'OFF') + '</text>');
+        return out.join('');
+    }
+
+    // 7. ด้านหลังปุ่มกดและสวิตช์บนฝาตู้ (S1, S2, S3, SE)
+    var blockColorCls = c.kind === 'stop' ? 'is-nc-red' : (c.kind === 'start' ? 'is-no-green' : (c.kind === 'reverse' ? 'is-no-blue' : 'is-sel-amber'));
+    var subText = c.kind === 'selector' ? ('[' + ((ui && ui.selectorMode) || 'OFF') + ']') : c.sub;
+    out.push('<rect x="' + x + '" y="' + y + '" width="' + w + '" height="' + h + '" rx="8" class="cab-door-plate"/>');
+    out.push('<text x="' + cx + '" y="' + (y + 20) + '" text-anchor="middle" class="cab-comp-title">' + escapeHtml(c.label) + '</text>');
+    out.push('<text x="' + cx + '" y="' + (y + 34) + '" text-anchor="middle" class="cab-comp-sub">' + escapeHtml(subText) + '</text>');
+    // โมดูลคอนแทคบล็อกด้านหลังปุ่มกด (แถบสีซ้าย/ขวาเหมือนของจริงในภาพ)
+    out.push('<rect x="' + (cx - 26) + '" y="' + (y + 42) + '" width="52" height="44" rx="4" class="cab-pb-core"/>');
+    out.push('<rect x="' + (cx - 32) + '" y="' + (y + 44) + '" width="10" height="40" rx="2" class="cab-pb-strip ' + blockColorCls + '"/>');
+    out.push('<rect x="' + (cx + 22) + '" y="' + (y + 44) + '" width="10" height="40" rx="2" class="cab-pb-strip ' + blockColorCls + '"/>');
+    return out.join('');
+}
+
+function renderCabinetSvg(lesson, wires, sim, ui) {
+    var layout = buildCabinetLayout(lesson);
+    var parts = [];
+    var isAssembly = Boolean(ui && ui.labMode === 'assembly');
+    var placedMap = null;
+    if (isAssembly) {
+        placedMap = {};
+        var normIds = normalizePlacedComponentIds(lesson, (ui && ui.placedComponentIds) || []);
+        for (var p = 0; p < normIds.length; p++) {
+            placedMap[normIds[p]] = true;
+        }
+    }
+    function isCompPlaced(compId) {
+        if (!isAssembly || compId === 'TB') return true;
+        return Boolean(placedMap && placedMap[compId]);
+    }
+
+    var powerWires = (ui && Array.isArray(ui.powerWires)) ? ui.powerWires : [];
+    var powerSim = (ui && ui.powerSim) || solvePowerCircuit(lesson, powerWires, sim.coils || {}, sim.powerOn);
+    var layer = (ui && ui.cabinetLayer) || 'all'; // 'all' | 'power' | 'control'
+    var selectedTerm = ui && ui.selectedTerminal ? ui.selectedTerminal : null;
+    var selectedPowerTerm = ui && ui.selectedPowerTerminal ? ui.selectedPowerTerminal : null;
+    var selectedWireIdx = (ui && typeof ui.selectedWireIndex === 'number' && wires && wires[ui.selectedWireIndex])
+        ? ui.selectedWireIndex
+        : null;
+    var selectedPowerWireIdx = (ui && typeof ui.selectedPowerWireIndex === 'number' && powerWires[ui.selectedPowerWireIndex])
+        ? ui.selectedPowerWireIndex
+        : null;
+    var tracedWire = selectedWireIdx !== null ? wires[selectedWireIdx] : null;
+    var tracedPowerWire = selectedPowerWireIdx !== null ? powerWires[selectedPowerWireIdx] : null;
+
+    // พื้นหลังรวม (ขยายความสูงเป็น 820 เพื่อให้ช่องเดินสายกว้างและเห็นสายชัดทุกเส้น)
+    parts.push('<rect x="4" y="4" width="1232" height="812" rx="14" class="cab-outer-bg" data-clear-selection="1"/>');
+
+    // ===== ฝั่งซ้าย: แผ่นเพลตด้านในตู้คอนโทรล (Backplate) =====
+    parts.push('<rect x="18" y="16" width="630" height="788" rx="8" class="cab-backplate" data-clear-selection="1"/>');
+    parts.push('<text x="182" y="38" class="cab-panel-label">ด้านในตู้คอนโทรล (Backplate · 3~ 380V + Control 220V)</text>');
+    // ราง DIN Rail 3 ชั้น (รางกลางขยับขึ้นรับชุด K1+F2 ที่เสียบต่อกัน)
+    parts.push(renderDinRail(34, 118, 598));
+    parts.push(renderDinRail(34, 360, 598));
+    parts.push(renderDinRail(34, 712, 598));
+
+    // อุปกรณ์เสริมสมจริงบนรางบน: Voltage Protector (จอ 230V) + Transformer 220/24V (บทปั๊มน้ำ)
+    var vpOn = Boolean(sim.powerOn);
+    parts.push('<g class="cab-decor">' +
+        '<rect x="182" y="74" width="76" height="110" rx="5" class="cab-vp-body"/>' +
+        '<rect x="190" y="92" width="60" height="26" rx="3" class="cab-timer-screen"/>' +
+        '<text x="220" y="110" text-anchor="middle" class="cab-7seg' + (vpOn ? ' is-active' : '') + '">' + (vpOn ? '230' : '---') + '</text>' +
+        '<text x="220" y="138" text-anchor="middle" class="cab-comp-sub">V-Protector</text>' +
+        '<circle cx="204" cy="162" r="6" class="cab-timer-btn"/>' +
+        '<circle cx="220" cy="162" r="6" class="cab-timer-btn"/>' +
+        '<circle cx="236" cy="162" r="6" class="cab-timer-btn"/>' +
+    '</g>');
+
+    if (lesson.controls && lesson.controls.sensors) {
+        parts.push('<g class="cab-decor">' +
+            '<rect x="498" y="72" width="114" height="112" rx="6" class="cab-xfmr-body"/>' +
+            '<rect x="518" y="62" width="74" height="132" rx="3" class="cab-xfmr-core"/>' +
+            '<text x="555" y="120" text-anchor="middle" class="cab-comp-title">220V/24V</text>' +
+            '<text x="555" y="136" text-anchor="middle" class="cab-comp-sub">TRANSFORMER</text>' +
+        '</g>');
+    }
+
+    // แถบ Terminal Block ทองเหลืองบนรางล่าง (รองรับขั้วกำลังจริง TB_U..W หรือ TB_U1..W2)
+    parts.push('<g class="cab-decor">' +
+        '<rect x="148" y="690" width="348" height="64" rx="5" class="cab-tb-body"/>' +
+        '<text x="322" y="776" text-anchor="middle" class="cab-comp-sub">Terminal Block (ขั้วสายกำลัง 3 เฟสออกสู่มอเตอร์ — คลิกขั้วสกรูสีทองเพื่อต่อสายกำลัง)</text>' +
+    '</g>');
+
+    // ===== ช่องบานพับกลาง =====
+    parts.push('<rect x="654" y="16" width="30" height="788" rx="4" class="cab-hinge-gap" data-clear-selection="1"/>');
+    parts.push('<rect x="658" y="76" width="22" height="36" rx="3" class="cab-hinge"/>');
+    parts.push('<rect x="658" y="690" width="22" height="36" rx="3" class="cab-hinge"/>');
+
+    // ===== ฝั่งขวา: ด้านหลังฝาตู้ (Cabinet Door Interior) =====
+    parts.push('<rect x="690" y="16" width="532" height="788" rx="8" class="cab-door-panel" data-clear-selection="1"/>');
+    parts.push('<rect x="700" y="26" width="512" height="768" rx="6" class="cab-door-inner" data-clear-selection="1"/>');
+    parts.push('<text x="716" y="50" class="cab-panel-label">ด้านหลังฝาตู้คอนโทรล (Cabinet Door Interior)</text>');
+
+    // วาดอุปกรณ์ทั้งหมดทั้ง 2 ฝั่ง (หรือช่องว่างราง DIN / รูเจาะฝาตู้ ในโหมดติดตั้งเอง)
+    layout.components.forEach(function (c) {
+        if (!isCompPlaced(c.id)) {
+            var scx = c.cx + c.cw / 2;
+            var scy = c.cy + c.ch / 2;
+            if (c.side === 'door') {
+                parts.push('<g class="wb-slot-empty cab-door-knockout" data-drop-slot="' + escapeHtml(c.id) + '" role="button" tabindex="0" aria-label="รูเจาะฝาตู้สำหรับ ' + escapeHtml(c.label) + '">' +
+                    '<rect x="' + c.cx + '" y="' + c.cy + '" width="' + c.cw + '" height="' + c.ch + '" rx="8" class="wb-slot-rect cab-slot-rect"/>' +
+                    '<circle cx="' + scx + '" cy="' + (scy - 10) + '" r="22" class="cab-knockout-hole"/>' +
+                    '<text x="' + scx + '" y="' + (scy - 6) + '" text-anchor="middle" class="wb-slot-id">' + escapeHtml(c.id) + '</text>' +
+                    '<text x="' + scx + '" y="' + (scy + 30) + '" text-anchor="middle" class="wb-slot-hint">รูเจาะฝาตู้</text>' +
+                '</g>');
+            } else {
+                parts.push('<g class="wb-slot-empty cab-din-slot-empty" data-drop-slot="' + escapeHtml(c.id) + '" role="button" tabindex="0" aria-label="ช่องราง DIN สำหรับ ' + escapeHtml(c.label) + '">' +
+                    '<rect x="' + c.cx + '" y="' + c.cy + '" width="' + c.cw + '" height="' + c.ch + '" rx="8" class="wb-slot-rect cab-slot-rect"/>' +
+                    '<text x="' + scx + '" y="' + (scy - 4) + '" text-anchor="middle" class="wb-slot-id">' + escapeHtml(c.id) + '</text>' +
+                    '<text x="' + scx + '" y="' + (scy + 14) + '" text-anchor="middle" class="wb-slot-hint">ติดตั้งลงราง DIN</text>' +
+                '</g>');
+            }
+            return;
+        }
+        parts.push(renderCabinetComponent(c, sim, ui));
+    });
+
+    // วาดสายไฟกำลัง 3 เฟส (Power Wires เส้นหนา)
+    var dimPowerLayer = layer === 'control';
+    powerWires.forEach(function (pw, idx) {
+        var pa = layout.powerTermById[pw.from];
+        var pb = layout.powerTermById[pw.to];
+        if (!pa || !pb) return;
+        if (!isCompPlaced(pa.comp) || !isCompPlaced(pb.comp)) return;
+        var pd = buildCabinetPowerWirePath(pa, pb, idx);
+        var isTraced = selectedPowerWireIdx === idx;
+        var activePhase = powerSim.powerOn ? (powerSim.nodePhases[pw.from] || powerSim.nodePhases[pw.to] || null) : null;
+        var phaseCls = 'phase-' + String(activePhase || pw.phase || 'L1').toLowerCase();
+        var cls = 'wb-wire cab-pwr-wire ' + phaseCls;
+        if (powerSim.phaseShort && activePhase === 'SHORT') cls += ' is-short';
+        else if (powerSim.powerOn && activePhase) cls += ' is-energized';
+        if (isTraced) cls += ' is-traced';
+        if (dimPowerLayer && !isTraced) cls += ' is-layer-dim';
+
+        parts.push('<g class="wb-wire-group' + (isTraced ? ' is-traced' : '') + '" data-select-power-wire="' + idx + '">' +
+            '<path d="' + pd + '" class="wb-wire-hit"/>' +
+            (isTraced ? '<path d="' + pd + '" class="wb-wire-halo"/>' : '') +
+            '<path d="' + pd + '" class="' + cls + '"/>' +
+            '<title>สายกำลัง 3~ ' + escapeHtml(pw.from) + ' ↔ ' + escapeHtml(pw.to) + '</title>' +
+            '</g>');
+    });
+
+    // วาดสายไฟควบคุม (Control Wires) แบบโค้งมนวิ่งผ่านรางและบานพับ
+    var dimCtrlLayer = layer === 'power';
+    var wireEntries = (wires || []).map(function (w, idx) { return { wire: w, idx: idx }; });
+    if (selectedWireIdx !== null) {
+        wireEntries.sort(function (a, b) {
+            if (a.idx === selectedWireIdx) return 1;
+            if (b.idx === selectedWireIdx) return -1;
+            return a.idx - b.idx;
+        });
+    }
+
+    wireEntries.forEach(function (entry) {
+        var w = entry.wire;
+        var idx = entry.idx;
+        var a = layout.termById[w.from];
+        var b = layout.termById[w.to];
+        if (!a || !b) return;
+        if (!isCompPlaced(a.comp) || !isCompPlaced(b.comp)) return;
+        var d = buildCabinetWirePath(a, b, idx);
+        var isTraced = selectedWireIdx === idx;
+        var isDimmed = (selectedWireIdx !== null && !isTraced) || (dimCtrlLayer && !isTraced);
+        var isLive = Boolean(sim.powerOn && (sim.liveNodes[w.from] || sim.liveNodes[w.to]));
+        var isNeutral = Boolean(
+            (sim.powerOn && !isLive && (sim.neutralNodes[w.from] || sim.neutralNodes[w.to])) ||
+            (sim.powerOn && !isLive && w.color === 'neutral')
+        );
+        var isHiddenOnRun = Boolean(sim.powerOn && !isLive && !isNeutral && !isTraced);
+        var cls = 'wb-wire cab-ctrl-wire';
+        if (sim.shortCircuit && isLive) cls += ' is-short';
+        else if (isLive) cls += ' is-live';
+        else if (isNeutral) cls += ' is-neutral';
+        else if (w.color === 'neutral') cls += ' color-neutral';
+        else cls += ' color-live';
+        if (isTraced) cls += ' is-traced';
+        if (isDimmed) cls += ' is-dimmed';
+        if (isHiddenOnRun) cls += ' is-inactive-run';
+
+        parts.push('<g class="wb-wire-group' + (isTraced ? ' is-traced' : '') + (isHiddenOnRun ? ' is-inactive-run' : '') + '" data-select-wire="' + idx + '">' +
+            '<path d="' + d + '" class="wb-wire-hit"/>' +
+            (isTraced ? '<path d="' + d + '" class="wb-wire-halo"/>' : '') +
+            '<path d="' + d + '" class="' + cls + '"/>' +
+            '<title>สายควบคุม ' + escapeHtml(w.from) + ' ↔ ' + escapeHtml(w.to) + '</title>' +
+            '</g>');
+    });
+
+    // วาดหัวสกรูขั้วกำลัง 3 เฟส (Power Terminals — สีทองเหลือง/เฟส)
+    layout.powerTerminals.forEach(function (pt) {
+        if (!isCompPlaced(pt.comp)) return;
+        var isSel = selectedPowerTerm === pt.id;
+        var isTraceEnd = Boolean(tracedPowerWire && (tracedPowerWire.from === pt.id || tracedPowerWire.to === pt.id));
+        var activePh = powerSim.powerOn ? (powerSim.nodePhases[pt.id] || null) : null;
+        var pCls = 'wb-pin cab-power-pin';
+        if (isSel) pCls += ' is-selected';
+        else if (isTraceEnd) pCls += ' is-traced';
+        else if (activePh === 'SHORT') pCls += ' is-short';
+        else if (activePh) pCls += ' phase-' + activePh.toLowerCase();
+        else if (pt.phase) pCls += ' phase-' + pt.phase.toLowerCase();
+
+        var lblY = pt.zone === 'pwr-tb' ? (pt.y + 24) : (pt.zone === 'pwr-ol-top' ? (pt.y + 16) : (pt.y - 10));
+        var pOnDark = pt.comp === 'F2';
+        parts.push('<g class="wb-term cab-power-term" data-power-term="' + escapeHtml(pt.id) + '" role="button" tabindex="0" aria-label="ขั้วกำลัง 3 เฟส ' + escapeHtml(pt.id) + '">' +
+            '<circle cx="' + pt.x + '" cy="' + pt.y + '" r="13" class="wb-pin-hit"/>' +
+            (isSel ? '<circle cx="' + pt.x + '" cy="' + pt.y + '" r="11.5" class="wb-pin-ring"/>' : '') +
+            (isTraceEnd ? '<circle cx="' + pt.x + '" cy="' + pt.y + '" r="12.5" class="wb-pin-trace-ring"/>' : '') +
+            '<circle cx="' + pt.x + '" cy="' + pt.y + '" r="6.8" class="' + pCls + '"/>' +
+            '<text x="' + pt.x + '" y="' + lblY + '" text-anchor="middle" class="wb-term-label cab-power-label' + (pt.zone === 'pwr-tb' ? ' is-tb' : '') + (pOnDark ? ' is-on-dark' : '') + '">' + escapeHtml(pt.label) + '</text>' +
+            '</g>');
+    });
+
+    // วาดหัวสกรูขั้วต่อสายควบคุม (Control Terminals)
+    layout.terminals.forEach(function (t) {
+        if (!isCompPlaced(t.comp)) return;
+        var isSelected = selectedTerm === t.id;
+        var isTraceEnd = Boolean(tracedWire && (tracedWire.from === t.id || tracedWire.to === t.id));
+        var isLive = Boolean(sim.powerOn && sim.liveNodes[t.id]);
+        var isNeutral = Boolean(sim.powerOn && !isLive && sim.neutralNodes[t.id]);
+        var pinCls = 'wb-pin cab-screw-pin';
+        if (isSelected) pinCls += ' is-selected';
+        else if (isTraceEnd) pinCls += ' is-traced';
+        else if (isLive) pinCls += ' is-live';
+        else if (isNeutral) pinCls += ' is-neutral';
+        else if (t.role === 'live') pinCls += ' role-live';
+        else if (t.role === 'neutral') pinCls += ' role-neutral';
+
+        var labelY = t.y - 10;
+        var shortLabel = t.zone === 'mid-top' ? String(t.label).replace(/\s*\((NO|NC|C)\)/g, '') : String(t.label);
+        var tOnDark = t.comp === 'F2' || t.comp === 'R1' || t.comp === 'R2';
+        parts.push('<g class="wb-term" data-term="' + escapeHtml(t.id) + '" role="button" tabindex="0" aria-label="ขั้วต่อ ' + escapeHtml(t.id) + '">' +
+            '<circle cx="' + t.x + '" cy="' + t.y + '" r="13" class="wb-pin-hit"/>' +
+            (isSelected ? '<circle cx="' + t.x + '" cy="' + t.y + '" r="11" class="wb-pin-ring"/>' : '') +
+            (isTraceEnd ? '<circle cx="' + t.x + '" cy="' + t.y + '" r="12" class="wb-pin-trace-ring"/>' : '') +
+            '<circle cx="' + t.x + '" cy="' + t.y + '" r="6" class="' + pinCls + '"/>' +
+            '<text x="' + t.x + '" y="' + labelY + '" text-anchor="middle" class="wb-term-label cab-term-label' + (tOnDark ? ' is-on-dark' : '') + (isTraceEnd ? ' is-traced' : '') + '">' + escapeHtml(shortLabel) + '</text>' +
+            '</g>');
+    });
+
+    // มอเตอร์ 3 เฟสขนาดกะทัดรัดด้านล่างขวาของฝาตู้ (แสดงผลร่วมกับวงจรกำลัง 3 เฟสจริง!)
+    var mx = 800;
+    var my = 690;
+    var motorCls = 'wb-motor-ring';
+    var rotorCls = 'wb-rotor cab-rotor';
+    var motorStatus = 'STOPPED';
+    var motorSub = 'มอเตอร์หยุดนิ่ง';
+    var pwrLineText = !sim.powerOn
+        ? 'วงจรกำลัง 3~: ปิดเบรกเกอร์ (' + powerWires.length + ' เส้น)'
+        : (powerSim.phaseShort
+            ? '3~ POWER: ลัดวงจรเฟส (PHASE SHORT)!'
+            : (powerSim.powerState === 'FWD_3PHASE' || powerSim.powerState === 'REV_3PHASE' || powerSim.powerState === 'STAR_3PHASE' || powerSim.powerState === 'DELTA_3PHASE'
+                ? '3~ POWER: จ่ายไฟครบ 3 เฟส (' + powerSim.powerState + ')'
+                : (powerSim.powerState === 'PHASE_LOSS'
+                    ? '3~ POWER: ขาดเฟส! (ตรวจสาย L1-L2-L3)'
+                    : '3~ POWER: ยังไม่มีไฟออก Terminal Block')));
+
+    var ctrlWantsRun = sim.motorMode === 'RUN' || sim.motorMode === 'FWD' || sim.motorMode === 'REV' ||
+        sim.motorMode === 'STAR' || sim.motorMode === 'DELTA' || sim.motorMode === 'PUMP_RUN';
+    var powerReady = powerSim.powerState === 'FWD_3PHASE' || powerSim.powerState === 'REV_3PHASE' ||
+        powerSim.powerState === 'STAR_3PHASE' || powerSim.powerState === 'DELTA_3PHASE';
+
+    if (sim.motorMode === 'POWER_OFF') { motorStatus = 'POWER OFF'; motorSub = 'เบรกเกอร์ปิด (โหมดต่อสาย)'; }
+    else if (sim.motorMode === 'SHORT_CIRCUIT' || powerSim.phaseShort) { motorCls += ' is-danger'; motorStatus = 'SHORT CIRCUIT!'; motorSub = powerSim.phaseShort ? 'ลัดวงจรระหว่างเฟส 380V!' : 'ลัดวงจร L ชน N!'; }
+    else if (sim.motorMode === 'PHASE_SHORT') { motorCls += ' is-danger'; motorStatus = 'PHASE SHORT!'; motorSub = 'ลัดวงจรเฟส (ขาด Interlock)'; }
+    else if (sim.motorMode === 'OVERLOAD') { motorCls += ' is-danger'; motorStatus = 'OVERLOAD TRIP'; motorSub = 'F2 ตัดวงจรป้องกันมอเตอร์'; }
+    else if (sim.motorMode === 'DRY_RUN_ALARM') { motorCls += ' is-danger'; motorStatus = 'DRY-RUN ALARM!'; motorSub = 'น้ำแห้งเกินเวลา — T1 ตัดปั๊มแล้ว'; }
+    else if (ctrlWantsRun && !powerReady) { motorCls += ' is-amber'; motorStatus = 'NO 3~ POWER'; motorSub = 'คอยล์ทำงานแล้ว แต่ยังไม่ได้ต่อสายกำลัง 3 เฟสครบ'; }
+    else if (sim.motorMode === 'PUMP_RUN') { motorCls += ' is-green'; rotorCls += ' spin-fast'; motorStatus = 'PUMP RUNNING'; motorSub = 'ปั๊มน้ำกำลังสูบทำงาน (3~ 380V)'; }
+    else if (sim.motorMode === 'STAR') { motorCls += ' is-amber'; rotorCls += ' spin-slow'; motorStatus = 'STAR (Y) START'; motorSub = 'สตาร์ทลดกระแส 1/3'; }
+    else if (sim.motorMode === 'DELTA' || sim.motorMode === 'RUN') { motorCls += ' is-green'; rotorCls += ' spin-fast'; motorStatus = sim.motorMode === 'DELTA' ? 'DELTA (Δ) RUN' : 'RUNNING (DOL)'; motorSub = 'เดินเครื่องเต็มพิกัด (3~ 380V)'; }
+    else if (sim.motorMode === 'FWD') { motorCls += ' is-green'; rotorCls += ' spin-fast'; motorStatus = 'FORWARD (CW)'; motorSub = 'หมุนเดินหน้าตามเข็ม'; }
+    else if (sim.motorMode === 'REV') { motorCls += ' is-cyan'; rotorCls += ' spin-rev'; motorStatus = 'REVERSE (CCW)'; motorSub = 'หมุนถอยหลังทวนเข็ม'; }
+    else if (sim.motorMode === 'NO_WINDING') { motorCls += ' is-amber'; motorStatus = 'K1 ONLY'; motorSub = 'ยังไม่มี K3/K2 ปิดปลายขดลวด'; }
+
+    parts.push('<rect x="716" y="612" width="480" height="156" rx="10" class="wb-motor-panel"/>');
+    parts.push('<circle cx="' + mx + '" cy="' + my + '" r="48" class="' + motorCls + '"/>');
+    parts.push('<g class="' + rotorCls + '" style="transform-origin: ' + mx + 'px ' + my + 'px;">' +
+        '<circle cx="' + mx + '" cy="' + my + '" r="35" class="wb-rotor-dashed"/>' +
+        '<line x1="' + mx + '" y1="' + (my - 35) + '" x2="' + mx + '" y2="' + (my - 20) + '" class="wb-rotor-mark"/>' +
+        '</g>');
+    parts.push('<text x="' + mx + '" y="' + (my + 6) + '" text-anchor="middle" class="wb-motor-m">M 3~</text>');
+    parts.push('<text x="876" y="652" class="wb-comp-title">' + escapeHtml(lesson.motorTitle || 'มอเตอร์ 3 เฟส') + '</text>');
+    parts.push('<text x="876" y="678" class="wb-motor-status">' + escapeHtml(motorStatus) + '</text>');
+    parts.push('<text x="876" y="700" class="wb-comp-sub">' + escapeHtml(motorSub) + '</text>');
+    parts.push('<text x="876" y="724" class="cab-pwr-status">' + escapeHtml(pwrLineText) + '</text>');
+    parts.push('<text x="876" y="748" class="cab-comp-sub">ขั้วสีทอง = สายกำลัง 3~ · ขั้วสีเงิน = สายควบคุม 220V</text>');
+
+    return '<svg class="workbench-svg cabinet-svg" viewBox="0 0 1240 820" aria-label="ตู้คอนโทรลเสมือนจริง 2 ฝั่ง">' + parts.join('') + '</svg>';
+}
+
+// <<< src/ui/cabinet_svg.js <<<
+
+// >>> src/ui/diagram_svg.js >>>
+// ==============================================================
+// MotorControl_Sim - UI: Single Line & Control Diagram SVG Renderer
+// วาดแบบวงจรมาตรฐาน (Single-Line Power 3~ + Control Ladder 220VAC)
+// เพื่อให้นักเรียนใช้วิเคราะห์รายการอุปกรณ์ก่อนเบิกจากห้องเครื่องมือ
+// ==============================================================
+
+function sldLine(x1, y1, x2, y2, cls) {
+    return '<line x1="' + x1 + '" y1="' + y1 + '" x2="' + x2 + '" y2="' + y2 + '" class="' + (cls || 'sld-wire') + '"/>';
+}
+
+function sldDot(x, y) {
+    return '<circle cx="' + x + '" cy="' + y + '" r="3.5" class="sld-node"/>';
+}
+
+function sldSlash3(x, y) {
+    return '<g class="sld-slash3">' +
+        '<line x1="' + (x - 7) + '" y1="' + (y + 4) + '" x2="' + (x + 7) + '" y2="' + (y - 4) + '"/>' +
+        '<line x1="' + (x - 7) + '" y1="' + (y + 10) + '" x2="' + (x + 7) + '" y2="' + (y + 2) + '"/>' +
+        '<line x1="' + (x - 7) + '" y1="' + (y + 16) + '" x2="' + (x + 7) + '" y2="' + (y + 8) + '"/>' +
+    '</g>';
+}
+
+// หน้าสัมผัสแนวตั้ง NO (ช่วง y-18 ถึง y+18)
+function sldVContactNO(x, y, label, pins) {
+    return '<g class="sld-sym">' +
+        sldLine(x, y - 18, x, y - 8) +
+        sldLine(x, y + 8, x, y + 18) +
+        '<line x1="' + x + '" y1="' + (y + 8) + '" x2="' + (x - 10) + '" y2="' + (y - 7) + '" class="sld-contact-arm"/>' +
+        '<text x="' + (x + 12) + '" y="' + (y - 2) + '" class="sld-label">' + escapeHtml(label) + '</text>' +
+        (pins ? '<text x="' + (x + 12) + '" y="' + (y + 11) + '" class="sld-pin">' + escapeHtml(pins) + '</text>' : '') +
+    '</g>';
+}
+
+// หน้าสัมผัสแนวตั้ง NC (ช่วง y-18 ถึง y+18)
+function sldVContactNC(x, y, label, pins) {
+    return '<g class="sld-sym">' +
+        sldLine(x, y - 18, x, y - 8) +
+        sldLine(x, y + 8, x, y + 18) +
+        '<line x1="' + (x - 6) + '" y1="' + (y - 8) + '" x2="' + (x + 4) + '" y2="' + (y - 8) + '" class="sld-wire"/>' +
+        '<line x1="' + x + '" y1="' + (y + 8) + '" x2="' + (x - 7) + '" y2="' + (y - 10) + '" class="sld-contact-arm is-nc"/>' +
+        '<text x="' + (x + 12) + '" y="' + (y - 2) + '" class="sld-label">' + escapeHtml(label) + '</text>' +
+        (pins ? '<text x="' + (x + 12) + '" y="' + (y + 11) + '" class="sld-pin">' + escapeHtml(pins) + '</text>' : '') +
+    '</g>';
+}
+
+// คอยล์สี่เหลี่ยม IEC (ศูนย์กลางที่ x, y ขนาด 56x32)
+function sldCoil(x, y, label, sub) {
+    return '<g class="sld-sym">' +
+        '<rect x="' + (x - 28) + '" y="' + (y - 16) + '" width="56" height="32" rx="4" class="sld-coil-box"/>' +
+        '<text x="' + x + '" y="' + (y + 4) + '" text-anchor="middle" class="sld-coil-text">' + escapeHtml(label) + '</text>' +
+        '<text x="' + (x + 6) + '" y="' + (y - 20) + '" class="sld-pin">A1</text>' +
+        '<text x="' + (x + 6) + '" y="' + (y + 27) + '" class="sld-pin">A2</text>' +
+        (sub ? '<text x="' + (x + 33) + '" y="' + (y + 4) + '" class="sld-pin">' + escapeHtml(sub) + '</text>' : '') +
+    '</g>';
+}
+
+// คอยล์ Timer (IEC มีช่อง X ด้านซ้าย)
+function sldTimerCoil(x, y, label, sub) {
+    return '<g class="sld-sym">' +
+        '<rect x="' + (x - 30) + '" y="' + (y - 16) + '" width="60" height="32" rx="4" class="sld-coil-box is-timer"/>' +
+        '<line x1="' + (x - 14) + '" y1="' + (y - 16) + '" x2="' + (x - 14) + '" y2="' + (y + 16) + '" class="sld-wire"/>' +
+        '<line x1="' + (x - 30) + '" y1="' + (y - 16) + '" x2="' + (x - 14) + '" y2="' + (y + 16) + '" class="sld-wire"/>' +
+        '<line x1="' + (x - 14) + '" y1="' + (y - 16) + '" x2="' + (x - 30) + '" y2="' + (y + 16) + '" class="sld-wire"/>' +
+        '<text x="' + (x + 8) + '" y="' + (y + 4) + '" text-anchor="middle" class="sld-coil-text">' + escapeHtml(label) + '</text>' +
+        '<text x="' + (x + 6) + '" y="' + (y - 20) + '" class="sld-pin">A1</text>' +
+        '<text x="' + (x + 6) + '" y="' + (y + 27) + '" class="sld-pin">A2</text>' +
+        (sub ? '<text x="' + (x + 35) + '" y="' + (y + 4) + '" class="sld-pin">' + escapeHtml(sub) + '</text>' : '') +
+    '</g>';
+}
+
+// หลอดไฟสัญญาณ IEC (วงกลมกากบาท ป้ายชื่ออยู่ด้านขวาไม่ทับเส้นแนวตั้ง)
+function sldLamp(x, y, label, color, sub) {
+    var r = 16;
+    var d = 11;
+    return '<g class="sld-sym">' +
+        '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" class="sld-lamp-circle color-' + escapeHtml(color || 'green') + '"/>' +
+        '<line x1="' + (x - d) + '" y1="' + (y - d) + '" x2="' + (x + d) + '" y2="' + (y + d) + '" class="sld-lamp-x"/>' +
+        '<line x1="' + (x + d) + '" y1="' + (y - d) + '" x2="' + (x - d) + '" y2="' + (y + d) + '" class="sld-lamp-x"/>' +
+        '<text x="' + (x + 21) + '" y="' + (y - 1) + '" class="sld-label">' + escapeHtml(label) + '</text>' +
+        (sub ? '<text x="' + (x + 21) + '" y="' + (y + 12) + '" class="sld-pin">' + escapeHtml(sub) + '</text>' : '') +
+    '</g>';
+}
+
+// สัญลักษณ์ Overload Relay ใน Single Line Power
+function sldPowerOL(x, y, label) {
+    return '<g class="sld-sym">' +
+        '<rect x="' + (x - 16) + '" y="' + (y - 16) + '" width="32" height="32" rx="4" class="sld-power-box"/>' +
+        '<polyline points="' + (x - 8) + ',' + (y - 9) + ' ' + (x - 8) + ',' + (y - 3) + ' ' + (x + 4) + ',' + (y - 3) + ' ' + (x + 4) + ',' + (y + 4) + ' ' + (x - 6) + ',' + (y + 4) + ' ' + (x - 6) + ',' + (y + 10) + '" class="sld-ol-wave"/>' +
+        '<text x="' + (x + 24) + '" y="' + (y + 4) + '" class="sld-label">' + escapeHtml(label) + '</text>' +
+    '</g>';
+}
+
+// สัญลักษณ์มอเตอร์ 3 เฟส
+function sldMotor(x, y, title, sub) {
+    return '<g class="sld-sym">' +
+        '<circle cx="' + x + '" cy="' + y + '" r="28" class="sld-motor-circle"/>' +
+        '<text x="' + x + '" y="' + (y + 5) + '" text-anchor="middle" class="sld-motor-text">M 3~</text>' +
+        '<text x="' + x + '" y="' + (y + 44) + '" text-anchor="middle" class="sld-label">' + escapeHtml(title) + '</text>' +
+        (sub ? '<text x="' + x + '" y="' + (y + 57) + '" text-anchor="middle" class="sld-pin">' + escapeHtml(sub) + '</text>' : '') +
+    '</g>';
+}
+
+// โครงหลักของ Single Line + Control Frame
+function buildDiagramFrame(title, powerContent, controlContent) {
+    return '<svg class="sld-svg" viewBox="0 0 1120 560" role="img" aria-label="Single Line Diagram ' + escapeHtml(title) + '">' +
+        '<rect x="6" y="6" width="1108" height="548" rx="12" class="sld-board"/>' +
+        // โซนซ้าย: Power Single-Line Diagram
+        '<rect x="20" y="20" width="290" height="470" rx="8" class="sld-zone"/>' +
+        '<text x="165" y="44" text-anchor="middle" class="sld-zone-title">POWER SINGLE-LINE (3~ 380V)</text>' +
+        powerContent +
+        // โซนขวา: Control Circuit Diagram
+        '<rect x="326" y="20" width="774" height="470" rx="8" class="sld-zone"/>' +
+        '<text x="713" y="44" text-anchor="middle" class="sld-zone-title">CONTROL CIRCUIT DIAGRAM (220VAC · 1~)</text>' +
+        // รางไฟบน L และล่าง N
+        sldLine(350, 72, 1076, 72, 'sld-rail-live') +
+        '<text x="350" y="65" class="sld-rail-label is-live">L (220VAC)</text>' +
+        sldLine(350, 456, 1076, 456, 'sld-rail-neutral') +
+        '<text x="350" y="474" class="sld-rail-label is-neutral">N (0V Neutral)</text>' +
+        controlContent +
+        // แถบคำอธิบายสัญลักษณ์ด้านล่าง
+        '<rect x="20" y="502" width="1080" height="40" rx="6" class="sld-legend-bar"/>' +
+        '<text x="36" y="526" class="sld-legend-text">' +
+            'สัญลักษณ์มาตรฐาน:   /// = สายไฟ 3 เฟส   ·   NO = หน้าสัมผัสปกติเปิด   ·   NC = หน้าสัมผัสปกติปิด   ·   [K] = คอยล์ Magnetic Contactor   ·   [X|T1] = On-Delay Timer   ·   (⊗) = Pilot Lamp (H1 เขียว / H2 แดง / H3 เหลือง / H4 ALARM)' +
+        '</text>' +
+    '</svg>';
+}
+
+function renderDolDiagram() {
+    var power =
+        '<text x="165" y="76" text-anchor="middle" class="sld-rail-label is-live">3~ 380VAC 50Hz (L1, L2, L3)</text>' +
+        sldLine(165, 86, 165, 130, 'sld-power-line') +
+        sldSlash3(165, 98) +
+        sldVContactNO(165, 148, 'MCCB', 'Q1 3P') +
+        sldLine(165, 166, 165, 214, 'sld-power-line') +
+        sldVContactNO(165, 232, 'K1 (Main)', '1-2 / 3-4 / 5-6') +
+        sldLine(165, 250, 165, 294, 'sld-power-line') +
+        sldPowerOL(165, 310, 'F2 (OL)') +
+        sldLine(165, 326, 165, 382, 'sld-power-line') +
+        sldSlash3(165, 344) +
+        sldMotor(165, 410, 'มอเตอร์ 3 เฟส', 'DOL Direct On-Line');
+
+    var ctrl =
+        // แขนงหลัก K1 (x=420) + Self-holding (x=540)
+        sldLine(420, 72, 420, 96) +
+        sldDot(420, 72) +
+        sldVContactNC(420, 114, 'F2 (OL)', '95-96 NC') +
+        sldLine(420, 132, 420, 168) +
+        sldVContactNC(420, 186, 'S1 (STOP)', '1-2 NC') +
+        sldLine(420, 204, 420, 248) +
+        sldDot(420, 224) +
+        sldVContactNO(420, 266, 'S2 (START)', '3-4 NO') +
+        // ขนาน K1 (13-14 NO)
+        sldLine(420, 224, 540, 224) +
+        sldLine(540, 224, 540, 248) +
+        sldVContactNO(540, 266, 'K1', '13-14 NO') +
+        sldLine(540, 284, 540, 308) +
+        sldLine(420, 308, 540, 308) +
+        sldDot(420, 308) +
+        // คอยล์ K1
+        sldLine(420, 284, 420, 366) +
+        sldCoil(420, 382, 'K1', 'Main') +
+        sldLine(420, 398, 420, 456) +
+        sldDot(420, 456) +
+
+        // แขนง H1 (RUN เขียว) ขนานคอยล์ K1 (x=665)
+        sldLine(540, 308, 665, 308) +
+        sldDot(540, 308) +
+        sldLine(665, 308, 665, 366) +
+        sldLamp(665, 382, 'H1 (RUN)', 'green', 'เขียว') +
+        sldLine(665, 398, 665, 456) +
+        sldDot(665, 456) +
+
+        // แขนง H2 (STOP แดง) ผ่าน K1 NC (x=820)
+        sldLine(420, 148, 820, 148) +
+        sldDot(420, 148) +
+        sldLine(820, 148, 820, 248) +
+        sldVContactNC(820, 266, 'K1', '21-22 NC') +
+        sldLine(820, 284, 820, 366) +
+        sldLamp(820, 382, 'H2 (STOP)', 'red', 'แดง') +
+        sldLine(820, 398, 820, 456) +
+        sldDot(820, 456) +
+
+        // แขนง H3 (TRIP เหลือง) ผ่าน F2 NO (x=975)
+        sldLine(975, 72, 975, 248) +
+        sldDot(975, 72) +
+        sldVContactNO(975, 266, 'F2 (OL)', '97-98 NO') +
+        sldLine(975, 284, 975, 366) +
+        sldLamp(975, 382, 'H3 (TRIP)', 'amber', 'เหลือง') +
+        sldLine(975, 398, 975, 456) +
+        sldDot(975, 456);
+
+    return buildDiagramFrame('DOL Direct On-Line', power, ctrl);
+}
+
+function renderFwdRevDiagram() {
+    var power =
+        '<text x="165" y="76" text-anchor="middle" class="sld-rail-label is-live">3~ 380VAC 50Hz</text>' +
+        sldLine(165, 86, 165, 118, 'sld-power-line') +
+        sldSlash3(165, 92) +
+        sldVContactNO(165, 136, 'MCCB', 'Q1 3P') +
+        sldLine(165, 154, 165, 182, 'sld-power-line') +
+        // แยก 2 แขนง K1 (FWD) และ K2 (REV)
+        sldLine(100, 182, 230, 182, 'sld-power-line') +
+        sldDot(165, 182) +
+        sldLine(100, 182, 100, 206, 'sld-power-line') +
+        sldVContactNO(100, 224, 'K1', 'FWD') +
+        sldLine(100, 242, 100, 274, 'sld-power-line') +
+        sldLine(230, 182, 230, 206, 'sld-power-line') +
+        sldVContactNO(230, 224, 'K2', 'REV') +
+        sldLine(230, 242, 230, 274, 'sld-power-line') +
+        // เส้นประ Interlock
+        '<line x1="115" y1="224" x2="215" y2="224" class="sld-interlock"/>' +
+        '<text x="165" y="218" text-anchor="middle" class="sld-pin">Interlock</text>' +
+        sldLine(100, 274, 230, 274, 'sld-power-line') +
+        sldDot(165, 274) +
+        sldLine(165, 274, 165, 298, 'sld-power-line') +
+        sldPowerOL(165, 314, 'F2 (OL)') +
+        sldLine(165, 330, 165, 382, 'sld-power-line') +
+        sldSlash3(165, 344) +
+        sldMotor(165, 410, 'มอเตอร์ 3 เฟส', 'สลับเฟส FWD / REV');
+
+    var ctrl =
+        // แขนงร่วม F2 -> S1 (x=390)
+        sldLine(390, 72, 390, 92) +
+        sldDot(390, 72) +
+        sldVContactNC(390, 110, 'F2', '95-96') +
+        sldLine(390, 128, 390, 152) +
+        sldVContactNC(390, 170, 'S1', 'STOP 1-2') +
+        sldLine(390, 188, 390, 218) +
+        // แขนง FWD (K1): x=390 + ขนาน x=475
+        sldDot(390, 202) +
+        sldLine(390, 202, 575, 202) +
+        sldVContactNO(390, 236, 'S2', 'FWD 3-4') +
+        sldLine(475, 202, 475, 218) +
+        sldDot(475, 202) +
+        sldVContactNO(475, 236, 'K1', '13-14') +
+        sldLine(475, 254, 475, 272) +
+        sldLine(390, 272, 475, 272) +
+        sldDot(390, 272) +
+        sldLine(390, 254, 390, 294) +
+        sldVContactNC(390, 312, 'K2', '21-22 NC') +
+        sldLine(390, 330, 390, 366) +
+        sldCoil(390, 382, 'K1', 'FWD') +
+        sldLine(390, 398, 390, 456) +
+        sldDot(390, 456) +
+
+        // แขนง REV (K2): x=575 + ขนาน x=660
+        sldLine(575, 202, 575, 218) +
+        sldDot(575, 202) +
+        sldLine(575, 202, 660, 202) +
+        sldVContactNO(575, 236, 'S3', 'REV 3-4') +
+        sldLine(660, 202, 660, 218) +
+        sldVContactNO(660, 236, 'K2', '13-14') +
+        sldLine(660, 254, 660, 272) +
+        sldLine(575, 272, 660, 272) +
+        sldDot(575, 272) +
+        sldLine(575, 254, 575, 294) +
+        sldVContactNC(575, 312, 'K1', '21-22 NC') +
+        sldLine(575, 330, 575, 366) +
+        sldCoil(575, 382, 'K2', 'REV') +
+        sldLine(575, 398, 575, 456) +
+        sldDot(575, 456) +
+
+        // แขนง H1 (RUN) ผ่าน K1 NO || K2 NO (x=765, 835)
+        sldLine(390, 140, 915, 140) +
+        sldDot(390, 140) +
+        sldLine(765, 140, 765, 218) +
+        sldDot(765, 140) +
+        sldVContactNO(765, 236, 'K1', '43-44') +
+        sldLine(835, 140, 835, 218) +
+        sldDot(835, 140) +
+        sldVContactNO(835, 236, 'K2', '43-44') +
+        sldLine(765, 254, 765, 280) +
+        sldLine(835, 254, 835, 280) +
+        sldLine(765, 280, 835, 280) +
+        sldLine(765, 280, 765, 366) +
+        sldLamp(765, 382, 'H1', 'green', 'RUN') +
+        sldLine(765, 398, 765, 456) +
+        sldDot(765, 456) +
+
+        // แขนง H2 (STOP) ผ่าน K1 NC + K2 NC อนุกรม (x=915)
+        sldLine(915, 140, 915, 200) +
+        sldVContactNC(915, 218, 'K1', '31-32') +
+        sldLine(915, 236, 915, 270) +
+        sldVContactNC(915, 288, 'K2', '31-32') +
+        sldLine(915, 306, 915, 366) +
+        sldLamp(915, 382, 'H2', 'red', 'STOP') +
+        sldLine(915, 398, 915, 456) +
+        sldDot(915, 456) +
+
+        // แขนง H3 (TRIP) ผ่าน F2 NO (x=1020)
+        sldLine(1020, 72, 1020, 240) +
+        sldDot(1020, 72) +
+        sldVContactNO(1020, 258, 'F2', '97-98') +
+        sldLine(1020, 276, 1020, 366) +
+        sldLamp(1020, 382, 'H3', 'amber', 'TRIP') +
+        sldLine(1020, 398, 1020, 456) +
+        sldDot(1020, 456);
+
+    return buildDiagramFrame('Forward / Reverse', power, ctrl);
+}
+
+function renderStarDeltaDiagram() {
+    var power =
+        '<text x="165" y="76" text-anchor="middle" class="sld-rail-label is-live">3~ 380VAC 50Hz</text>' +
+        sldLine(165, 86, 165, 114, 'sld-power-line') +
+        sldSlash3(165, 90) +
+        sldVContactNO(165, 132, 'MCCB', 'Q1 3P') +
+        sldLine(165, 150, 165, 174, 'sld-power-line') +
+        sldVContactNO(165, 192, 'K1 (Main)', 'Line') +
+        sldLine(165, 210, 165, 234, 'sld-power-line') +
+        sldPowerOL(165, 250, 'F2 (OL)') +
+        sldLine(165, 266, 165, 294, 'sld-power-line') +
+        sldMotor(165, 322, 'มอเตอร์ 6 ขั้ว', 'U1-V1-W1 / U2-V2-W2') +
+        // ขดลวดด้านล่างแยกเข้า K2 (Delta) และ K3 (Star)
+        sldLine(110, 384, 220, 384, 'sld-power-line') +
+        sldLine(110, 384, 110, 402, 'sld-power-line') +
+        sldVContactNO(110, 420, 'K2', 'Delta Δ') +
+        sldLine(220, 384, 220, 402, 'sld-power-line') +
+        sldVContactNO(220, 420, 'K3', 'Star Y') +
+        '<line x1="205" y1="444" x2="235" y2="444" class="sld-power-line"/>' +
+        '<text x="220" y="460" text-anchor="middle" class="sld-pin">จุดร่วม Y</text>';
+
+    var ctrl =
+        // แขนงหลัก K1 (x=390) + ขนาน K1 13-14 (x=475) + Timer T1 (x=555)
+        sldLine(390, 72, 390, 92) +
+        sldDot(390, 72) +
+        sldVContactNC(390, 110, 'F2', '95-96') +
+        sldLine(390, 128, 390, 152) +
+        sldVContactNC(390, 170, 'S1', 'STOP') +
+        sldLine(390, 188, 390, 218) +
+        sldDot(390, 202) +
+        sldLine(390, 202, 475, 202) +
+        sldVContactNO(390, 236, 'S2', 'START') +
+        sldLine(475, 202, 475, 218) +
+        sldVContactNO(475, 236, 'K1', '13-14') +
+        sldLine(475, 254, 475, 272) +
+        sldLine(390, 272, 855, 272) +
+        sldDot(390, 272) +
+        sldLine(390, 254, 390, 366) +
+        sldCoil(390, 382, 'K1', 'Main') +
+        sldLine(390, 398, 390, 456) +
+        sldDot(390, 456) +
+
+        // Timer T1 ขนานหลัง START (x=520)
+        sldLine(520, 272, 520, 366) +
+        sldDot(520, 272) +
+        sldTimerCoil(520, 382, 'T1', 'Timer') +
+        sldLine(520, 398, 520, 456) +
+        sldDot(520, 456) +
+
+        // แขนง Star K3: T1 NC (15-16) -> K2 NC -> K3 (x=635)
+        sldLine(635, 272, 635, 278) +
+        sldDot(635, 272) +
+        sldVContactNC(635, 296, 'T1', '15-16 NC') +
+        sldLine(635, 314, 635, 326) +
+        sldVContactNC(635, 344, 'K2', '21-22 NC') +
+        sldLine(635, 362, 635, 366) +
+        sldCoil(635, 382, 'K3', 'Star Y') +
+        sldLine(635, 398, 635, 456) +
+        sldDot(635, 456) +
+
+        // แขนง Delta K2: T1 NO (15-18) -> K3 NC -> K2 (x=755)
+        sldLine(755, 272, 755, 278) +
+        sldDot(755, 272) +
+        sldVContactNO(755, 296, 'T1', '15-18 NO') +
+        sldLine(755, 314, 755, 326) +
+        sldVContactNC(755, 344, 'K3', '21-22 NC') +
+        sldLine(755, 362, 755, 366) +
+        sldCoil(755, 382, 'K2', 'Delta Δ') +
+        sldLine(755, 398, 755, 456) +
+        sldDot(755, 456) +
+
+        // H1 (RUN) ขนาน K1 (x=855)
+        sldLine(855, 272, 855, 366) +
+        sldLamp(855, 382, 'H1', 'green', 'RUN') +
+        sldLine(855, 398, 855, 456) +
+        sldDot(855, 456) +
+
+        // H2 (STOP) ผ่าน K1 NC (x=945)
+        sldLine(390, 140, 945, 140) +
+        sldDot(390, 140) +
+        sldLine(945, 140, 945, 240) +
+        sldVContactNC(945, 258, 'K1', '21-22') +
+        sldLine(945, 276, 945, 366) +
+        sldLamp(945, 382, 'H2', 'red', 'STOP') +
+        sldLine(945, 398, 945, 456) +
+        sldDot(945, 456) +
+
+        // H3 (TRIP) ผ่าน F2 NO (x=1030)
+        sldLine(1030, 72, 1030, 240) +
+        sldDot(1030, 72) +
+        sldVContactNO(1030, 258, 'F2', '97-98') +
+        sldLine(1030, 276, 1030, 366) +
+        sldLamp(1030, 382, 'H3', 'amber', 'TRIP') +
+        sldLine(1030, 398, 1030, 456) +
+        sldDot(1030, 456);
+
+    return buildDiagramFrame('Star-Delta (Y-Δ)', power, ctrl);
+}
+
+function renderWaterPumpDiagram() {
+    var power =
+        '<text x="165" y="74" text-anchor="middle" class="sld-rail-label is-live">3~ 380VAC + 24VAC Sensors</text>' +
+        sldLine(105, 84, 105, 114, 'sld-power-line') +
+        sldSlash3(105, 88) +
+        sldVContactNO(105, 132, 'MCCB', 'Q1') +
+        sldLine(105, 150, 105, 182, 'sld-power-line') +
+        sldVContactNO(105, 200, 'K1', 'Pump') +
+        sldLine(105, 218, 105, 250, 'sld-power-line') +
+        sldPowerOL(105, 266, 'F2 (OL)') +
+        sldLine(105, 282, 105, 332, 'sld-power-line') +
+        sldMotor(105, 360, 'ปั๊มน้ำ 3 เฟส', 'Water Pump') +
+        // ฝั่งเซนเซอร์ 24VAC (x=235)
+        '<rect x="192" y="102" width="102" height="44" rx="6" class="sld-power-box"/>' +
+        '<text x="243" y="121" text-anchor="middle" class="sld-label">220/24VAC</text>' +
+        '<text x="243" y="136" text-anchor="middle" class="sld-pin">Transformer</text>' +
+        '<rect x="192" y="176" width="102" height="58" rx="6" class="sld-power-box"/>' +
+        '<text x="243" y="198" text-anchor="middle" class="sld-label">Flow_SW (s0)</text>' +
+        '<text x="243" y="214" text-anchor="middle" class="sld-pin">→ Relay R1</text>' +
+        '<rect x="192" y="256" width="102" height="58" rx="6" class="sld-power-box"/>' +
+        '<text x="243" y="278" text-anchor="middle" class="sld-label">Float_SW (s1)</text>' +
+        '<text x="243" y="294" text-anchor="middle" class="sld-pin">→ Relay R2</text>';
+
+    var ctrl =
+        // Selector SE แยก MAN (x=395) และ AUTO (x=590)
+        '<rect x="445" y="86" width="110" height="28" rx="6" class="sld-power-box"/>' +
+        '<text x="500" y="104" text-anchor="middle" class="sld-label">SE (MAN-OFF-AUTO)</text>' +
+        sldLine(500, 72, 500, 86) +
+        sldDot(500, 72) +
+        // แขนง MAN (x=395)
+        sldLine(445, 100, 395, 100) +
+        sldLine(395, 100, 395, 128) +
+        sldVContactNC(395, 146, 'S1', 'STOP') +
+        sldLine(395, 164, 395, 198) +
+        sldDot(395, 182) +
+        sldLine(395, 182, 470, 182) +
+        sldVContactNO(395, 216, 'S2', 'START') +
+        sldLine(470, 182, 470, 198) +
+        sldVContactNO(470, 216, 'K1', '13-14') +
+        sldLine(470, 234, 470, 254) +
+        sldLine(395, 254, 575, 254) +
+        sldDot(395, 254) +
+        // จุดรวมผ่าน OL (95-96) -> K1 + H1
+        sldLine(395, 234, 395, 286) +
+        sldVContactNC(395, 304, 'OL (F2)', '95-96') +
+        sldLine(395, 322, 395, 366) +
+        sldCoil(395, 382, 'K1', 'Pump') +
+        sldLine(395, 398, 395, 456) +
+        sldDot(395, 456) +
+        // H1 RUN ขนาน K1 (x=485)
+        sldLine(395, 342, 485, 342) +
+        sldDot(395, 342) +
+        sldLine(485, 342, 485, 366) +
+        sldLamp(485, 382, 'H1', 'green', 'RUN') +
+        sldLine(485, 398, 485, 456) +
+        sldDot(485, 456) +
+
+        // แขนง AUTO (x=575 และ x=655): (T1 8-5 NC || R1 9-5 NO) -> R2 9-5 NO -> จุดรวม OL
+        sldLine(555, 100, 745, 100) +
+        sldLine(575, 100, 575, 128) +
+        sldDot(575, 100) +
+        sldVContactNC(575, 146, 'T1', '8-5 NC') +
+        sldLine(655, 100, 655, 128) +
+        sldDot(655, 100) +
+        sldVContactNO(655, 146, 'R1', 'Flow NO') +
+        sldLine(575, 164, 575, 182) +
+        sldLine(655, 164, 655, 182) +
+        sldLine(575, 182, 655, 182) +
+        sldLine(575, 182, 575, 198) +
+        sldVContactNO(575, 216, 'R2', 'Tank NO') +
+        sldLine(575, 234, 575, 254) +
+
+        // แขนง Dry-Run Timer T1 & H4 ALARM (x=745 & x=835)
+        sldLine(745, 100, 745, 128) +
+        sldVContactNC(745, 146, 'R1', 'Flow NC') +
+        sldLine(745, 164, 745, 198) +
+        sldVContactNO(745, 216, 'R2', '12-8 NO') +
+        sldLine(745, 234, 745, 366) +
+        sldTimerCoil(745, 382, 'T1', 'Dry-Run') +
+        sldLine(745, 398, 745, 456) +
+        sldDot(745, 456) +
+        // H4 ALARM (x=845)
+        sldLine(745, 268, 845, 268) +
+        sldDot(745, 268) +
+        sldLine(845, 268, 845, 286) +
+        sldVContactNO(845, 304, 'T1', '1-3 NO') +
+        sldLine(845, 322, 845, 366) +
+        sldLamp(845, 382, 'H4', 'red', 'ALARM') +
+        sldLine(845, 398, 845, 456) +
+        sldDot(845, 456) +
+
+        // H2 OFF (x=945) & H3 OL (x=1030)
+        sldLine(945, 72, 945, 240) +
+        sldDot(945, 72) +
+        sldVContactNC(945, 258, 'K1', '21-22') +
+        sldLine(945, 276, 945, 366) +
+        sldLamp(945, 382, 'H2', 'red', 'OFF') +
+        sldLine(945, 398, 945, 456) +
+        sldDot(945, 456) +
+
+        sldLine(1030, 72, 1030, 240) +
+        sldDot(1030, 72) +
+        sldVContactNO(1030, 258, 'OL', '97-98') +
+        sldLine(1030, 276, 1030, 366) +
+        sldLamp(1030, 382, 'H3', 'amber', 'OL') +
+        sldLine(1030, 398, 1030, 456) +
+        sldDot(1030, 456);
+
+    return buildDiagramFrame('Water Pump MAN/AUTO + Dry-Run', power, ctrl);
+}
+
+function renderSingleLineDiagramSvg(lesson) {
+    if (!lesson) return '';
+    if (lesson.id === 'fwd_rev') return renderFwdRevDiagram();
+    if (lesson.id === 'star_delta') return renderStarDeltaDiagram();
+    if (lesson.id === 'water_pump') return renderWaterPumpDiagram();
+    return renderDolDiagram();
+}
+
+// <<< src/ui/diagram_svg.js <<<
+
 // >>> src/ui/app.js >>>
 // ==============================================================
 // MotorControl_Sim - UI: Interactive Desktop Wiring Lab App
@@ -1221,6 +3325,40 @@ function createEmptyWiresMap() {
         map[LESSONS[i].id] = [];
     }
     return map;
+}
+
+function createDefaultPlacedMap() {
+    var map = {};
+    for (var i = 0; i < LESSONS.length; i++) {
+        map[LESSONS[i].id] = getFixedComponentIds(LESSONS[i]);
+    }
+    return map;
+}
+
+function createEmptyCartMap() {
+    var map = {};
+    for (var i = 0; i < LESSONS.length; i++) {
+        map[LESSONS[i].id] = {};
+    }
+    return map;
+}
+
+function sanitizePowerWiresForLesson(lesson, rawWires) {
+    if (!Array.isArray(rawWires)) return [];
+    var schema = getPowerSchemaForLesson(lesson);
+    var validTerms = {};
+    schema.terminals.forEach(function (t) { validTerms[t.id] = true; });
+    var clean = [];
+    rawWires.forEach(function (w) {
+        if (w && typeof w.from === 'string' && typeof w.to === 'string' &&
+            validTerms[w.from] && validTerms[w.to] && w.from !== w.to) {
+            var ph = (w.phase === 'L1' || w.phase === 'L2' || w.phase === 'L3' || w.phase === 'STAR')
+                ? w.phase
+                : inferPowerWirePhase(w.from, w.to);
+            clean.push({ from: w.from, to: w.to, phase: ph });
+        }
+    });
+    return clean;
 }
 
 function sanitizeWiresForLesson(lesson, rawWires) {
@@ -1245,9 +3383,15 @@ function serializePersistedState() {
     return JSON.stringify({
         theme: appState.theme,
         view: appState.view,
+        labMode: appState.labMode,
+        boardStyle: appState.boardStyle,
         lessonId: appState.lessonId,
         categoryFilter: appState.categoryFilter,
         wiresByLesson: appState.wiresByLesson,
+        powerWiresByLesson: appState.powerWiresByLesson,
+        placedByLesson: appState.placedByLesson,
+        cartByLesson: appState.cartByLesson,
+        requisitionApprovedByLesson: appState.requisitionApprovedByLesson,
         passedLessons: appState.passedLessons,
         wireColor: appState.wireColor,
         selectorMode: appState.selectorMode,
@@ -1266,6 +3410,12 @@ function applyPersistedStateJson(rawJson) {
         }
         if (data.view === 'home' || data.view === 'lab') {
             appState.view = data.view;
+        }
+        if (data.labMode === 'preset' || data.labMode === 'assembly') {
+            appState.labMode = data.labMode;
+        }
+        if (data.boardStyle === 'schematic' || data.boardStyle === 'cabinet') {
+            appState.boardStyle = data.boardStyle;
         }
         if (typeof data.lessonId === 'string' && getLessonById(data.lessonId).id === data.lessonId) {
             appState.lessonId = data.lessonId;
@@ -1301,6 +3451,38 @@ function applyPersistedStateJson(rawJson) {
             }
             appState.wiresByLesson = nextWires;
         }
+        if (data.powerWiresByLesson && typeof data.powerWiresByLesson === 'object') {
+            var nextPW = createEmptyWiresMap();
+            for (var jp = 0; jp < LESSONS.length; jp++) {
+                var lesPW = LESSONS[jp];
+                nextPW[lesPW.id] = sanitizePowerWiresForLesson(lesPW, data.powerWiresByLesson[lesPW.id]);
+            }
+            appState.powerWiresByLesson = nextPW;
+        }
+        if (data.placedByLesson && typeof data.placedByLesson === 'object') {
+            var nextPlaced = createDefaultPlacedMap();
+            for (var k = 0; k < LESSONS.length; k++) {
+                var lesP = LESSONS[k];
+                nextPlaced[lesP.id] = normalizePlacedComponentIds(lesP, data.placedByLesson[lesP.id]);
+            }
+            appState.placedByLesson = nextPlaced;
+        }
+        if (data.cartByLesson && typeof data.cartByLesson === 'object') {
+            var nextCarts = createEmptyCartMap();
+            for (var m = 0; m < LESSONS.length; m++) {
+                var lesC = LESSONS[m];
+                nextCarts[lesC.id] = sanitizeCart(data.cartByLesson[lesC.id]);
+            }
+            appState.cartByLesson = nextCarts;
+        }
+        if (data.requisitionApprovedByLesson && typeof data.requisitionApprovedByLesson === 'object') {
+            var nextApproved = {};
+            for (var a = 0; a < LESSONS.length; a++) {
+                var lesId = LESSONS[a].id;
+                if (data.requisitionApprovedByLesson[lesId]) nextApproved[lesId] = true;
+            }
+            appState.requisitionApprovedByLesson = nextApproved;
+        }
         return true;
     } catch (e) {
         return false;
@@ -1328,13 +3510,25 @@ function loadPersistedState() {
 var appState = {
     theme: 'dark', // 'dark' | 'light'
     view: 'home', // 'home' | 'lab'
+    labMode: 'preset', // 'preset' | 'assembly'
+    boardStyle: 'schematic', // 'schematic' | 'cabinet'
     lessonId: LESSONS[0].id,
     categoryFilter: 'ALL',
     wiresByLesson: createEmptyWiresMap(),
+    powerWiresByLesson: createEmptyWiresMap(),
+    placedByLesson: createDefaultPlacedMap(),
+    cartByLesson: createEmptyCartMap(),
+    requisitionApprovedByLesson: {},
+    requisitionFeedback: null,
     passedLessons: {},
     wireColor: 'live', // 'live' | 'neutral'
+    cabinetLayer: 'all', // 'all' | 'power' | 'control'
     selectedTerminal: null,
     selectedWireIndex: null,
+    selectedPowerTerminal: null,
+    selectedPowerWireIndex: null,
+    draggingCompId: null,
+    showDiagram: false,
     powerOn: false, // แนะนำให้ปิดไฟก่อนต่อสาย แล้วค่อยเปิดเบรกเกอร์ทดสอบ
     startPressed: false,
     revPressed: false,
@@ -1365,6 +3559,200 @@ function setCurrentWires(nextWires) {
     appState.wiresByLesson[appState.lessonId] = nextWires;
 }
 
+function currentPowerWires() {
+    return appState.powerWiresByLesson[appState.lessonId] || [];
+}
+
+function setCurrentPowerWires(nextPowerWires) {
+    appState.powerWiresByLesson[appState.lessonId] = nextPowerWires;
+}
+
+function currentPlacedIds(lesson) {
+    var les = lesson || currentLesson();
+    if (appState.labMode !== 'assembly') {
+        return (les.components || []).map(function (c) { return c.id; });
+    }
+    if (!isRequisitionApproved(les)) {
+        return getFixedComponentIds(les);
+    }
+    var raw = appState.placedByLesson[les.id] || getFixedComponentIds(les);
+    return normalizePlacedComponentIds(les, raw);
+}
+
+function setCurrentPlacedIds(nextIds) {
+    var les = currentLesson();
+    appState.placedByLesson[les.id] = normalizePlacedComponentIds(les, nextIds);
+}
+
+function removeWiresForComponent(lesson, compId) {
+    var termMap = {};
+    (lesson.terminals || []).forEach(function (t) {
+        if (t.comp === compId) termMap[t.id] = true;
+    });
+    var nextWires = currentWires().filter(function (w) {
+        return !termMap[w.from] && !termMap[w.to];
+    });
+    setCurrentWires(nextWires);
+    if (appState.selectedTerminal && termMap[appState.selectedTerminal]) {
+        appState.selectedTerminal = null;
+    }
+    appState.selectedWireIndex = null;
+
+    var pSchema = getPowerSchemaForLesson(lesson);
+    var pTermMap = {};
+    pSchema.terminals.forEach(function (pt) {
+        if (pt.comp === compId) pTermMap[pt.id] = true;
+    });
+    var nextPowerWires = currentPowerWires().filter(function (pw) {
+        return !pTermMap[pw.from] && !pTermMap[pw.to];
+    });
+    setCurrentPowerWires(nextPowerWires);
+    if (appState.selectedPowerTerminal && pTermMap[appState.selectedPowerTerminal]) {
+        appState.selectedPowerTerminal = null;
+    }
+    appState.selectedPowerWireIndex = null;
+}
+
+function placeComponent(compId) {
+    if (appState.powerOn || appState.labMode !== 'assembly') return false;
+    var lesson = currentLesson();
+    var placed = currentPlacedIds(lesson);
+    if (placed.indexOf(compId) !== -1) return false;
+    setCurrentPlacedIds(placed.concat([compId]));
+    appState.gradeResult = null;
+    return true;
+}
+
+function togglePlaceComponent(compId) {
+    if (appState.powerOn || appState.labMode !== 'assembly') return false;
+    var lesson = currentLesson();
+    var fixedIds = getFixedComponentIds(lesson);
+    if (fixedIds.indexOf(compId) !== -1) return false;
+    var placed = currentPlacedIds(lesson);
+    if (placed.indexOf(compId) !== -1) {
+        var remaining = placed.filter(function (id) { return id !== compId; });
+        setCurrentPlacedIds(remaining);
+        removeWiresForComponent(lesson, compId);
+        appState.coils = {};
+        appState.gradeResult = null;
+        return true;
+    }
+    setCurrentPlacedIds(placed.concat([compId]));
+    appState.gradeResult = null;
+    return true;
+}
+
+function placeAllComponents() {
+    var lesson = currentLesson();
+    var allIds = (lesson.components || []).map(function (c) { return c.id; });
+    setCurrentPlacedIds(allIds);
+    appState.gradeResult = null;
+}
+
+function clearPlacedComponents() {
+    if (appState.powerOn) return;
+    var lesson = currentLesson();
+    setCurrentPlacedIds(getFixedComponentIds(lesson));
+    setCurrentWires([]);
+    setCurrentPowerWires([]);
+    appState.selectedTerminal = null;
+    appState.selectedWireIndex = null;
+    appState.selectedPowerTerminal = null;
+    appState.selectedPowerWireIndex = null;
+    appState.coils = {};
+    appState.gradeResult = null;
+}
+
+function setLabMode(nextMode) {
+    if (nextMode !== 'preset' && nextMode !== 'assembly') return;
+    if (appState.labMode === nextMode) return;
+    appState.labMode = nextMode;
+    appState.powerOn = false;
+    appState.selectedTerminal = null;
+    appState.selectedWireIndex = null;
+    appState.coils = {};
+    appState.elapsedSeconds = 0;
+    appState.t1TimedOut = false;
+    appState.gradeResult = null;
+    appState.requisitionFeedback = null;
+    stopTimerLoop();
+}
+
+function currentCart(lesson) {
+    var les = lesson || currentLesson();
+    if (!appState.cartByLesson[les.id]) {
+        appState.cartByLesson[les.id] = {};
+    }
+    return appState.cartByLesson[les.id];
+}
+
+function isRequisitionApproved(lesson) {
+    var les = lesson || currentLesson();
+    if (appState.labMode !== 'assembly') return true;
+    return Boolean(appState.requisitionApprovedByLesson[les.id]);
+}
+
+function adjustCartItem(sku, delta) {
+    var item = getToolRoomItemBySku(sku);
+    if (!item) return false;
+    var lesson = currentLesson();
+    var cart = Object.assign({}, currentCart(lesson));
+    var cur = cart[sku] || 0;
+    var next = Math.max(0, Math.min(item.maxQty, cur + delta));
+    if (next === cur) return false;
+    if (next === 0) {
+        delete cart[sku];
+    } else {
+        cart[sku] = next;
+    }
+    appState.cartByLesson[lesson.id] = cart;
+    appState.requisitionFeedback = null;
+    return true;
+}
+
+function clearCart() {
+    var lesson = currentLesson();
+    appState.cartByLesson[lesson.id] = {};
+    appState.requisitionFeedback = null;
+}
+
+function submitRequisition() {
+    var lesson = currentLesson();
+    var res = validateToolRoomCart(lesson, currentCart(lesson));
+    appState.requisitionFeedback = res;
+    if (res.ok) {
+        appState.requisitionApprovedByLesson[lesson.id] = true;
+        if (!appState.placedByLesson[lesson.id] || appState.placedByLesson[lesson.id].length === 0) {
+            setCurrentPlacedIds(getFixedComponentIds(lesson));
+        }
+        appState.gradeResult = null;
+    }
+    return res;
+}
+
+function reopenToolRoom() {
+    var lesson = currentLesson();
+    appState.requisitionApprovedByLesson[lesson.id] = false;
+    appState.requisitionFeedback = null;
+    appState.powerOn = false;
+    appState.selectedTerminal = null;
+    appState.selectedWireIndex = null;
+    appState.coils = {};
+    appState.elapsedSeconds = 0;
+    appState.t1TimedOut = false;
+    appState.gradeResult = null;
+    stopTimerLoop();
+}
+
+function applyTeacherRequisitionSolution() {
+    var lesson = currentLesson();
+    appState.cartByLesson[lesson.id] = getLessonRequiredCart(lesson);
+    appState.requisitionApprovedByLesson[lesson.id] = true;
+    appState.requisitionFeedback = validateToolRoomCart(lesson, appState.cartByLesson[lesson.id]);
+    placeAllComponents();
+    appState.gradeResult = null;
+}
+
 function wireExists(wires, a, b) {
     return wires.some(function (w) {
         return (w.from === a && w.to === b) || (w.from === b && w.to === a);
@@ -1393,6 +3781,7 @@ function inferWireColor(fromId, toId, wires) {
 
 function evaluateNow() {
     var lesson = currentLesson();
+    var placedArg = appState.labMode === 'assembly' ? currentPlacedIds(lesson) : null;
     var sim = solveCircuit(lesson, currentWires(), {
         powerOn: appState.powerOn,
         startPressed: appState.startPressed,
@@ -1403,7 +3792,7 @@ function evaluateNow() {
         tankLow: appState.tankLow,
         flowActive: appState.flowActive,
         t1TimedOut: appState.t1TimedOut
-    }, appState.coils);
+    }, appState.coils, placedArg);
 
     appState.coils = sim.coils;
 
@@ -1460,8 +3849,11 @@ function updateTimerDomOnly() {
     if (typeof document === 'undefined') return;
     var readout = document.getElementById('timerReadout');
     var bar = document.getElementById('timerFill');
+    var cabDisp = document.getElementById('cabTimerDisplay');
+    var remaining = Math.max(0, appState.presetSeconds - appState.elapsedSeconds);
     if (readout) readout.textContent = appState.elapsedSeconds.toFixed(1) + ' / ' + appState.presetSeconds.toFixed(1) + ' s';
     if (bar) bar.setAttribute('value', String(Math.round((appState.elapsedSeconds / appState.presetSeconds) * 100)));
+    if (cabDisp) cabDisp.textContent = remaining.toFixed(1) + 's';
 }
 
 function formatTerminalName(lesson, termId) {
@@ -1537,6 +3929,255 @@ function renderBanner(sim) {
     }
     return '<div class="status-banner" data-state="' + stateAttr + '" role="status" aria-live="polite">' +
         '<span class="status-dot"></span><span>' + escapeHtml(text) + '</span></div>';
+}
+
+function renderDiagramToggleBtn() {
+    var active = Boolean(appState.showDiagram);
+    return '<button type="button" class="diagram-toggle-btn' + (active ? ' is-active' : '') + '" data-toggle-diagram="1" aria-pressed="' + active + '">' +
+        (active ? '← กลับไปหน้าปฏิบัติการ' : 'ดูแบบวงจร (Single Line)') +
+    '</button>';
+}
+
+function renderSingleLineViewHtml(lesson) {
+    var backLabel = (appState.labMode === 'assembly' && !isRequisitionApproved(lesson))
+        ? '← กลับไปห้องเครื่องมือ (เลือกใส่ตะกร้า)'
+        : '← กลับไปแผงฝึกต่อสาย';
+    return '<div class="sld-view-shell" role="region" aria-label="แบบวงจร Single Line Diagram">' +
+        '<div class="sld-view-bar">' +
+            '<div>' +
+                '<strong>แบบวงจร Single-Line (Power 3~) และวงจรควบคุม (Control 220VAC)</strong>' +
+                '<p>ใช้วิเคราะห์ชนิดและจำนวนอุปกรณ์ทั้งหมดในวงจร (เช่น คอยล์ K, ไทเมอร์ T1, รีเลย์ R, ปุ่มกด, โอเวอร์โหลด และหลอดไฟสัญญาณ) ก่อนไปเบิกจากห้องเครื่องมือ</p>' +
+            '</div>' +
+            '<button type="button" class="primary-btn" data-toggle-diagram="1">' + escapeHtml(backLabel) + '</button>' +
+        '</div>' +
+        '<div class="svg-wrap">' + renderSingleLineDiagramSvg(lesson) + '</div>' +
+    '</div>';
+}
+
+function renderModeSwitcher() {
+    var isAssembly = appState.labMode === 'assembly';
+    return '<div class="mode-switcher" role="group" aria-label="เลือกโหมดฝึกปฏิบัติ">' +
+        '<button type="button" class="mode-btn" data-lab-mode="preset" aria-pressed="' + (!isAssembly) + '">อุปกรณ์พร้อม</button>' +
+        '<button type="button" class="mode-btn" data-lab-mode="assembly" aria-pressed="' + isAssembly + '">ห้องเครื่องมือ + จัดแผง</button>' +
+    '</div>';
+}
+
+function renderBoardStyleSwitcher() {
+    var isCabinet = appState.boardStyle === 'cabinet';
+    return '<div class="mode-switcher style-switcher" role="group" aria-label="เลือกมุมมองแผง">' +
+        '<button type="button" class="mode-btn" data-board-style="schematic" aria-pressed="' + (!isCabinet) + '">แผงมาตรฐาน</button>' +
+        '<button type="button" class="mode-btn" data-board-style="cabinet" aria-pressed="' + isCabinet + '">ตู้จริง 2 ฝั่ง</button>' +
+    '</div>';
+}
+
+function renderCabinetLayerBar(lesson, powerWires) {
+    if (appState.boardStyle !== 'cabinet') return '';
+    var layer = appState.cabinetLayer || 'all';
+    var selHint = appState.selectedPowerTerminal
+        ? ' · กำลังต่อสายกำลังจาก ' + escapeHtml(appState.selectedPowerTerminal)
+        : '';
+    return '<div class="cabinet-layer-bar" role="region" aria-label="ตัวกรองสายไฟตู้คอนโทรล">' +
+        '<div class="cabinet-layer-left">' +
+            '<span class="cab-layer-badge mono">สายกำลัง 3~: ' + powerWires.length + ' เส้น</span>' +
+            '<span class="cab-layer-hint">ขั้วสีทอง = วงจรกำลัง 380V (L1/L2/L3 → K → F2 → Terminal Block)' + selHint + '</span>' +
+        '</div>' +
+        '<div class="cabinet-layer-right">' +
+            '<div class="mode-switcher" role="group" aria-label="กรองชั้นสายไฟ">' +
+                '<button type="button" class="mode-btn" data-cabinet-layer="all" aria-pressed="' + (layer === 'all') + '">ทั้งหมด</button>' +
+                '<button type="button" class="mode-btn" data-cabinet-layer="power" aria-pressed="' + (layer === 'power') + '">เน้นกำลัง 3~</button>' +
+                '<button type="button" class="mode-btn" data-cabinet-layer="control" aria-pressed="' + (layer === 'control') + '">เน้นควบคุม</button>' +
+            '</div>' +
+            '<button type="button" class="mini-btn" data-action="autowire-power">เฉลยสายกำลัง 3~</button>' +
+        '</div>' +
+    '</div>';
+}
+
+function renderPowerWireInspector(powerWires, powerSim) {
+    var idx = appState.selectedPowerWireIndex;
+    if (typeof idx !== 'number' || !powerWires[idx]) return '';
+    var pw = powerWires[idx];
+    var activePh = powerSim.powerOn ? (powerSim.nodePhases[pw.from] || powerSim.nodePhases[pw.to] || null) : null;
+    var stateText = !powerSim.powerOn
+        ? 'เบรกเกอร์ปิด'
+        : (activePh === 'SHORT' ? 'ลัดวงจรระหว่างเฟส!' : (activePh ? 'มีไฟเฟส ' + activePh + ' (380V)' : 'ยังไม่มีไฟ'));
+    return '<div class="wire-inspector is-power" role="region" aria-label="ข้อมูลสายกำลัง 3 เฟสที่เลือก">' +
+        '<div class="wire-inspector-info">' +
+            '<span class="wire-badge is-power">สายกำลัง #' + (idx + 1) + ' (' + escapeHtml(pw.phase || 'L1') + ')</span>' +
+            '<strong class="wire-route">' + escapeHtml(pw.from) + ' <span class="wire-arrow">↔</span> ' + escapeHtml(pw.to) + '</strong>' +
+            '<span class="wire-meta">' + escapeHtml(stateText) + '</span>' +
+        '</div>' +
+        '<div class="wire-inspector-actions">' +
+            '<button type="button" class="mini-btn danger" data-action="delete-selected-power-wire">ลบสายนี้ (Del)</button>' +
+            '<button type="button" class="mini-btn" data-action="deselect-power-wire">ปิด (Esc)</button>' +
+        '</div>' +
+    '</div>';
+}
+
+function renderApprovedRequisitionBar(lesson) {
+    var placeable = getPlaceableComponents(lesson);
+    var placedIds = currentPlacedIds(lesson);
+    var placedMap = {};
+    for (var i = 0; i < placedIds.length; i++) {
+        placedMap[placedIds[i]] = true;
+    }
+    var installedCount = placeable.filter(function (c) { return Boolean(placedMap[c.id]); }).length;
+    var locked = Boolean(appState.powerOn);
+
+    if (installedCount === placeable.length) {
+        return '<div class="requisition-approved-bar" role="status">' +
+            '<div class="requisition-approved-info">' +
+                '<span class="req-ok-badge">✓ ติดตั้งครบ ' + installedCount + '/' + placeable.length + ' ชิ้น</span>' +
+                '<span>ติดตั้งอุปกรณ์ลงราง DIN Rail และฝาตู้ครบแล้ว — พร้อมเดินสายไฟและทดสอบวงจร</span>' +
+            '</div>' +
+            '<div class="toolbox-actions">' +
+                '<button type="button" class="mini-btn danger" data-action="clear-board"' + (locked ? ' disabled' : '') + '>ถอดอุปกรณ์จัดใหม่</button>' +
+                '<button type="button" class="mini-btn" data-action="reopen-toolroom">กลับไปห้องเครื่องมือ</button>' +
+            '</div>' +
+        '</div>';
+    }
+
+    var chipsHtml = placeable.map(function (c) {
+        var isPlaced = Boolean(placedMap[c.id]);
+        var isDoor = c.kind === 'lamp' || c.kind === 'stop' || c.kind === 'start' || c.kind === 'reverse' || c.kind === 'selector';
+        var zoneTag = isDoor ? 'ฝาตู้' : 'ราง DIN';
+        var draggableAttr = (!locked && !isPlaced) ? ' draggable="true"' : '';
+        var statusText = isPlaced ? 'ติดตั้งแล้ว · คลิกถอด' : ('คลิกหรือลากลง' + zoneTag);
+        return '<button type="button" class="toolbox-chip' + (isPlaced ? ' is-placed' : '') + '" data-place-comp="' + escapeHtml(c.id) + '"' + draggableAttr + (locked ? ' disabled' : '') + ' aria-pressed="' + isPlaced + '">' +
+            '<span class="toolbox-chip-top">' +
+                '<strong class="toolbox-chip-label">' + escapeHtml(c.label) + '</strong>' +
+                '<span class="zone-pill ' + (isDoor ? 'is-door' : 'is-din') + '">' + escapeHtml(zoneTag) + '</span>' +
+            '</span>' +
+            '<span class="toolbox-chip-sub">' + escapeHtml(c.sub) + '</span>' +
+            '<span class="toolbox-chip-state">' + escapeHtml(statusText) + '</span>' +
+        '</button>';
+    }).join('');
+
+    return '<div class="toolbox-panel issued-tray" role="region" aria-label="ถาดอุปกรณ์ที่เบิกมาแล้วสำหรับติดตั้งลงตู้">' +
+        '<div class="toolbox-head">' +
+            '<div class="toolbox-title-wrap">' +
+                '<span class="req-ok-badge">✓ ผ่านใบเบิกแล้ว</span>' +
+                '<strong>ขั้นที่ 2: ติดตั้งอุปกรณ์ที่เบิกมาลงราง DIN Rail และรูเจาะฝาตู้</strong>' +
+                '<span class="toolbox-counter mono">ติดตั้งแล้ว ' + installedCount + ' / ' + placeable.length + ' ชิ้น</span>' +
+                (locked ? '<span class="toolbox-lock-note">ปิดเบรกเกอร์ก่อนติดตั้งหรือถอดอุปกรณ์</span>' : '') +
+            '</div>' +
+            '<div class="toolbox-actions">' +
+                '<button type="button" class="mini-btn" data-action="place-all"' + (locked ? ' disabled' : '') + '>ติดตั้งครบทั้งหมด</button>' +
+                '<button type="button" class="mini-btn danger" data-action="clear-board"' + (locked || installedCount === 0 ? ' disabled' : '') + '>ถอดทั้งหมด</button>' +
+                '<button type="button" class="mini-btn" data-action="reopen-toolroom">กลับไปห้องเครื่องมือ</button>' +
+            '</div>' +
+        '</div>' +
+        '<div class="toolbox-grid">' + chipsHtml + '</div>' +
+    '</div>';
+}
+
+function renderToolRoomHtml(lesson) {
+    var cart = sanitizeCart(currentCart(lesson));
+    var categories = getToolRoomCategories();
+    var totalInCart = 0;
+    var cartRows = [];
+
+    for (var i = 0; i < TOOLROOM_CATALOG.length; i++) {
+        var it = TOOLROOM_CATALOG[i];
+        var qty = cart[it.sku] || 0;
+        if (qty > 0) {
+            totalInCart += qty;
+            cartRows.push(
+                '<li class="cart-item">' +
+                    '<div class="cart-item-info">' +
+                        '<strong>' + escapeHtml(it.name) + '</strong>' +
+                        '<span class="cart-item-spec">' + escapeHtml(it.spec) + '</span>' +
+                    '</div>' +
+                    '<div class="cart-qty-ctrl">' +
+                        '<button type="button" class="qty-btn" data-cart-dec="' + escapeHtml(it.sku) + '" aria-label="ลดจำนวน ' + escapeHtml(it.name) + '">−</button>' +
+                        '<span class="qty-num mono">' + qty + '</span>' +
+                        '<button type="button" class="qty-btn" data-cart-inc="' + escapeHtml(it.sku) + '"' + (qty >= it.maxQty ? ' disabled' : '') + ' aria-label="เพิ่มจำนวน ' + escapeHtml(it.name) + '">+</button>' +
+                    '</div>' +
+                '</li>'
+            );
+        }
+    }
+
+    var catalogSectionsHtml = categories.map(function (cat) {
+        var itemsInCat = TOOLROOM_CATALOG.filter(function (c) { return c.category === cat; });
+        var cardsHtml = itemsInCat.map(function (item) {
+            var q = cart[item.sku] || 0;
+            var inCart = q > 0;
+            var lampDot = item.lampColor
+                ? '<span class="store-lamp-dot color-' + escapeHtml(item.lampColor) + '"></span>'
+                : '';
+            var actionHtml = inCart
+                ? '<div class="store-qty-ctrl">' +
+                    '<button type="button" class="qty-btn" data-cart-dec="' + escapeHtml(item.sku) + '" aria-label="ลดจำนวน ' + escapeHtml(item.name) + '">−</button>' +
+                    '<span class="qty-num mono">' + q + '</span>' +
+                    '<button type="button" class="qty-btn" data-cart-inc="' + escapeHtml(item.sku) + '"' + (q >= item.maxQty ? ' disabled' : '') + ' aria-label="เพิ่มจำนวน ' + escapeHtml(item.name) + '">+</button>' +
+                  '</div>'
+                : '<button type="button" class="store-add-btn" data-cart-inc="' + escapeHtml(item.sku) + '">+ ใส่ตะกร้า</button>';
+
+            return '<div class="store-item-card' + (inCart ? ' is-in-cart' : '') + '">' +
+                '<div class="store-item-top">' +
+                    '<span class="store-badge mono">' + lampDot + escapeHtml(item.badge) + '</span>' +
+                    (item.maxQty > 1 ? '<span class="store-max-hint">เบิกได้สูงสุด ' + item.maxQty + ' ตัว</span>' : '') +
+                '</div>' +
+                '<strong class="store-item-name">' + escapeHtml(item.name) + '</strong>' +
+                '<span class="store-item-spec">' + escapeHtml(item.spec) + '</span>' +
+                '<div class="store-item-foot">' + actionHtml + '</div>' +
+            '</div>';
+        }).join('');
+
+        return '<section class="store-cat-section">' +
+            '<h4 class="store-cat-title">' + escapeHtml(cat) + '</h4>' +
+            '<div class="store-grid">' + cardsHtml + '</div>' +
+        '</section>';
+    }).join('');
+
+    var feedbackHtml = '';
+    if (appState.requisitionFeedback && !appState.requisitionFeedback.ok) {
+        var fb = appState.requisitionFeedback;
+        var extraListHtml = '';
+        if (fb.extraItems && fb.extraItems.length > 0) {
+            extraListHtml = '<ul class="req-extra-list">' + fb.extraItems.map(function (ex) {
+                var reason = ex.isUnused
+                    ? 'ไม่จำเป็นต้องใช้ในวงจรนี้ (×' + ex.extraQty + ')'
+                    : 'เบิกเกินจำนวนที่ต้องใช้ (เกิน ' + ex.extraQty + ' ตัว)';
+                return '<li><strong>' + escapeHtml(ex.name) + '</strong> — ' + escapeHtml(reason) + '</li>';
+            }).join('') + '</ul>';
+        }
+        feedbackHtml = '<div class="requisition-feedback is-fail" role="alert">' +
+            '<strong>ใบเบิกยังไม่ตรงตามแบบวงจร</strong>' +
+            '<p>' + escapeHtml(fb.message) + '</p>' +
+            extraListHtml +
+        '</div>';
+    }
+
+    return '<div class="toolroom-shell" role="region" aria-label="ห้องเครื่องมือและตะกร้าเบิกอุปกรณ์">' +
+        '<div class="toolroom-intro">' +
+            '<div>' +
+                '<h3>ขั้นที่ 1: ห้องเครื่องมือ — วิเคราะห์วงจรแล้วเลือกเบิกอุปกรณ์ใส่ตะกร้า</h3>' +
+                '<p>เปิดดูแบบวงจร Single Line Diagram แล้วหยิบอุปกรณ์ที่จำเป็นสำหรับต่อวงจรควบคุม 220VAC (แหล่งจ่ายไฟ 220VAC ติดตั้งไว้บนแผงแล้ว)</p>' +
+            '</div>' +
+            '<button type="button" class="diagram-toggle-btn" data-toggle-diagram="1">ดูแบบวงจร (Single Line) →</button>' +
+        '</div>' +
+        '<div class="toolroom-layout">' +
+            '<div class="toolroom-catalog">' + catalogSectionsHtml + '</div>' +
+            '<aside class="toolroom-cart" aria-label="ตะกร้าเบิกอุปกรณ์">' +
+                '<div class="cart-head">' +
+                    '<h4>ตะกร้าเบิกอุปกรณ์ (ใบเบิก BOM)</h4>' +
+                    '<span class="cart-count-pill mono">' + totalInCart + ' ชิ้น</span>' +
+                '</div>' +
+                (cartRows.length > 0
+                    ? '<ul class="cart-list">' + cartRows.join('') + '</ul>'
+                    : '<div class="cart-empty">ยังไม่มีอุปกรณ์ในตะกร้า<br><span>กด "+ ใส่ตะกร้า" จากรายการด้านซ้าย</span></div>') +
+                feedbackHtml +
+                '<div class="cart-actions">' +
+                    '<button type="button" class="primary-btn" data-action="submit-requisition">ยืนยันใบเบิกและนำอุปกรณ์ลงแผง →</button>' +
+                    '<div class="cart-sub-actions">' +
+                        '<button type="button" class="mini-btn danger" data-action="clear-cart"' + (totalInCart === 0 ? ' disabled' : '') + '>ล้างตะกร้า</button>' +
+                        '<button type="button" class="mini-btn" data-action="teacher-requisition">เฉลยใบเบิก (สำหรับครู)</button>' +
+                    '</div>' +
+                '</div>' +
+            '</aside>' +
+        '</div>' +
+    '</div>';
 }
 
 function renderThemeToggleBtn() {
@@ -1726,7 +4367,28 @@ function renderLabHtml() {
         '</div>';
 
     var wireInspectorHtml = renderWireInspector(lesson, wires, sim);
-    var svgHtml = renderWorkbenchSvg(lesson, wires, sim, appState);
+    var isToolRoomPhase = appState.labMode === 'assembly' && !isRequisitionApproved(lesson);
+    var boardBodyHtml = '';
+    if (appState.showDiagram) {
+        boardBodyHtml = renderSingleLineViewHtml(lesson);
+    } else if (isToolRoomPhase) {
+        boardBodyHtml = renderToolRoomHtml(lesson);
+    } else {
+        var approvedBarHtml = appState.labMode === 'assembly' ? renderApprovedRequisitionBar(lesson) : '';
+        var powerWires = currentPowerWires();
+        var powerSim = solvePowerCircuit(lesson, powerWires, sim.coils || {}, sim.powerOn);
+        var cabinetBarHtml = renderCabinetLayerBar(lesson, powerWires);
+        var powerInspectorHtml = appState.boardStyle === 'cabinet' ? renderPowerWireInspector(powerWires, powerSim) : '';
+        var svgUi = Object.assign({}, appState, {
+            placedComponentIds: currentPlacedIds(lesson),
+            powerWires: powerWires,
+            powerSim: powerSim
+        });
+        var svgHtml = appState.boardStyle === 'cabinet'
+            ? renderCabinetSvg(lesson, wires, sim, svgUi)
+            : renderWorkbenchSvg(lesson, wires, sim, svgUi);
+        boardBodyHtml = approvedBarHtml + cabinetBarHtml + powerInspectorHtml + wireInspectorHtml + '<div class="svg-wrap">' + svgHtml + '</div>';
+    }
 
     return '<header class="top-bar">' +
             '<div class="top-bar-inner">' +
@@ -1785,17 +4447,27 @@ function renderLabHtml() {
             '<section class="board-panel">' +
                 '<div class="card">' +
                     '<div class="board-head">' +
-                        '<h2>แผงฝึกต่อสาย (คลิกขั้วต้นทาง → ขั้วปลายทาง' + (appState.selectedTerminal ? ' · กำลังลอกจากขั้ว ' + escapeHtml(appState.selectedTerminal) : '') + ')</h2>' +
+                        '<div class="board-head-left">' +
+                            '<h2>' + (appState.showDiagram
+                                ? 'แบบวงจร Single Line & Control Diagram'
+                                : (isToolRoomPhase
+                                    ? 'ห้องเครื่องมือเบิกอุปกรณ์ (เลือกสินค้าใส่ตะกร้าตามแบบวงจร)'
+                                    : ('แผงฝึกต่อสาย (คลิกขั้วต้นทาง → ขั้วปลายทาง' + (appState.selectedTerminal ? ' · กำลังลอกจากขั้ว ' + escapeHtml(appState.selectedTerminal) : '') + ')'))) +
+                            '</h2>' +
+                            renderModeSwitcher() +
+                            (appState.showDiagram || isToolRoomPhase ? '' : renderBoardStyleSwitcher()) +
+                            renderDiagramToggleBtn() +
+                        '</div>' +
+                        (appState.showDiagram || isToolRoomPhase ? '' :
                         '<div class="legend">' +
                             '<span class="leg-item"><span class="swatch sw-live"></span>ไฟวิ่ง (Live 220V)</span>' +
                             '<span class="leg-item"><span class="swatch sw-neutral"></span>สายนิวทรัล (N แสดงตลอด)</span>' +
                             '<span class="leg-item"><span class="swatch sw-dead"></span>' +
                                 (appState.powerOn ? 'ซ่อนสายที่ไม่มีไฟวิ่ง (ปิดเบรกเกอร์เพื่อดูทุกเส้น)' : 'โหมดต่อสาย (แสดงสายครบทุกเส้น)') +
                             '</span>' +
-                        '</div>' +
+                        '</div>') +
                     '</div>' +
-                    wireInspectorHtml +
-                    '<div class="svg-wrap">' + svgHtml + '</div>' +
+                    boardBodyHtml +
                 '</div>' +
             '</section>' +
         '</main>';
@@ -1818,6 +4490,8 @@ function renderApp() {
 
 function handleTerminalClick(termId) {
     appState.selectedWireIndex = null;
+    appState.selectedPowerTerminal = null;
+    appState.selectedPowerWireIndex = null;
     if (!appState.selectedTerminal) {
         appState.selectedTerminal = termId;
         appState.wireColor = isNeutralTerminalId(termId) ? 'neutral' : 'live';
@@ -1841,12 +4515,50 @@ function handleTerminalClick(termId) {
     renderApp();
 }
 
+function handlePowerTerminalClick(termId) {
+    appState.selectedTerminal = null;
+    appState.selectedWireIndex = null;
+    appState.selectedPowerWireIndex = null;
+    if (!appState.selectedPowerTerminal) {
+        appState.selectedPowerTerminal = termId;
+        renderApp();
+        return;
+    }
+    if (appState.selectedPowerTerminal === termId) {
+        appState.selectedPowerTerminal = null;
+        renderApp();
+        return;
+    }
+    var pWires = currentPowerWires().slice();
+    if (!wireExists(pWires, appState.selectedPowerTerminal, termId)) {
+        pWires.push({
+            from: appState.selectedPowerTerminal,
+            to: termId,
+            phase: inferPowerWirePhase(appState.selectedPowerTerminal, termId)
+        });
+        setCurrentPowerWires(pWires);
+        appState.gradeResult = null;
+    }
+    appState.selectedPowerTerminal = null;
+    renderApp();
+}
+
 function deleteSelectedWire() {
     var idx = appState.selectedWireIndex;
     if (typeof idx !== 'number') return;
     var next = currentWires().filter(function (_, i) { return i !== idx; });
     setCurrentWires(next);
     appState.selectedWireIndex = null;
+    appState.gradeResult = null;
+    renderApp();
+}
+
+function deleteSelectedPowerWire() {
+    var idx = appState.selectedPowerWireIndex;
+    if (typeof idx !== 'number') return;
+    var next = currentPowerWires().filter(function (_, i) { return i !== idx; });
+    setCurrentPowerWires(next);
+    appState.selectedPowerWireIndex = null;
     appState.gradeResult = null;
     renderApp();
 }
@@ -1866,6 +4578,7 @@ function switchLesson(nextLessonId) {
     appState.t1TimedOut = false;
     appState.hintStep = 0;
     appState.gradeResult = null;
+    appState.requisitionFeedback = null;
     stopTimerLoop();
 }
 
@@ -1876,6 +4589,76 @@ function onDocClick(event) {
     if (target.closest('[data-toggle-theme]')) {
         appState.theme = appState.theme === 'light' ? 'dark' : 'light';
         renderApp();
+        return;
+    }
+
+    if (target.closest('[data-toggle-diagram]')) {
+        appState.showDiagram = !appState.showDiagram;
+        renderApp();
+        return;
+    }
+
+    var modeBtn = target.closest('[data-lab-mode]');
+    if (modeBtn) {
+        setLabMode(modeBtn.getAttribute('data-lab-mode'));
+        renderApp();
+        return;
+    }
+
+    var styleBtn = target.closest('[data-board-style]');
+    if (styleBtn) {
+        var nextStyle = styleBtn.getAttribute('data-board-style');
+        if (nextStyle === 'schematic' || nextStyle === 'cabinet') {
+            appState.boardStyle = nextStyle;
+            appState.showDiagram = false;
+            appState.selectedTerminal = null;
+            appState.selectedWireIndex = null;
+            appState.selectedPowerTerminal = null;
+            appState.selectedPowerWireIndex = null;
+            renderApp();
+        }
+        return;
+    }
+
+    var layerBtn = target.closest('[data-cabinet-layer]');
+    if (layerBtn) {
+        var nextLayer = layerBtn.getAttribute('data-cabinet-layer');
+        if (nextLayer === 'all' || nextLayer === 'power' || nextLayer === 'control') {
+            appState.cabinetLayer = nextLayer;
+            renderApp();
+        }
+        return;
+    }
+
+    var cartIncBtn = target.closest('[data-cart-inc]');
+    if (cartIncBtn) {
+        if (adjustCartItem(cartIncBtn.getAttribute('data-cart-inc'), 1)) {
+            renderApp();
+        }
+        return;
+    }
+
+    var cartDecBtn = target.closest('[data-cart-dec]');
+    if (cartDecBtn) {
+        if (adjustCartItem(cartDecBtn.getAttribute('data-cart-dec'), -1)) {
+            renderApp();
+        }
+        return;
+    }
+
+    var placeBtn = target.closest('[data-place-comp]');
+    if (placeBtn) {
+        if (togglePlaceComponent(placeBtn.getAttribute('data-place-comp'))) {
+            renderApp();
+        }
+        return;
+    }
+
+    var slotEl = target.closest('[data-drop-slot]');
+    if (slotEl) {
+        if (placeComponent(slotEl.getAttribute('data-drop-slot'))) {
+            renderApp();
+        }
         return;
     }
 
@@ -1952,19 +4735,57 @@ function onDocClick(event) {
         var lesson = currentLesson();
         if (act === 'clear') {
             setCurrentWires([]);
+            setCurrentPowerWires([]);
             appState.selectedTerminal = null;
             appState.selectedWireIndex = null;
+            appState.selectedPowerTerminal = null;
+            appState.selectedPowerWireIndex = null;
             appState.coils = {};
             appState.gradeResult = null;
         } else if (act === 'autowire') {
+            if (appState.labMode === 'assembly') {
+                applyTeacherRequisitionSolution();
+            }
             setCurrentWires(lesson.solutionWires.map(function (w) { return Object.assign({}, w); }));
+            if (appState.boardStyle === 'cabinet') {
+                var pSchema = getPowerSchemaForLesson(lesson);
+                setCurrentPowerWires(pSchema.solutionPowerWires.map(function (w) { return Object.assign({}, w); }));
+            }
             appState.selectedTerminal = null;
             appState.selectedWireIndex = null;
+            appState.selectedPowerTerminal = null;
+            appState.selectedPowerWireIndex = null;
             appState.gradeResult = null;
+        } else if (act === 'autowire-power') {
+            var pSch = getPowerSchemaForLesson(lesson);
+            setCurrentPowerWires(pSch.solutionPowerWires.map(function (w) { return Object.assign({}, w); }));
+            appState.selectedPowerTerminal = null;
+            appState.selectedPowerWireIndex = null;
+            appState.gradeResult = null;
+        } else if (act === 'submit-requisition') {
+            submitRequisition();
+        } else if (act === 'clear-cart') {
+            clearCart();
+        } else if (act === 'teacher-requisition') {
+            applyTeacherRequisitionSolution();
+        } else if (act === 'reopen-toolroom') {
+            reopenToolRoom();
+        } else if (act === 'place-all') {
+            if (!appState.powerOn) {
+                placeAllComponents();
+            }
+        } else if (act === 'clear-board') {
+            clearPlacedComponents();
         } else if (act === 'hint') {
             appState.hintStep = (appState.hintStep % lesson.hints.length) + 1;
         } else if (act === 'grade') {
-            appState.gradeResult = gradeWiring(lesson, currentWires());
+            appState.gradeResult = gradeWiring(lesson, currentWires(), {
+                mode: appState.labMode,
+                requisitionApproved: isRequisitionApproved(lesson),
+                placedComponentIds: currentPlacedIds(lesson),
+                boardStyle: appState.boardStyle,
+                powerWires: currentPowerWires()
+            });
             if (appState.gradeResult.allPassed) {
                 appState.passedLessons[lesson.id] = true;
             }
@@ -1973,6 +4794,11 @@ function onDocClick(event) {
             return;
         } else if (act === 'deselect-wire') {
             appState.selectedWireIndex = null;
+        } else if (act === 'delete-selected-power-wire') {
+            deleteSelectedPowerWire();
+            return;
+        } else if (act === 'deselect-power-wire') {
+            appState.selectedPowerWireIndex = null;
         }
         renderApp();
         return;
@@ -2000,9 +4826,26 @@ function onDocClick(event) {
         return;
     }
 
+    var powerTermEl = target.closest('[data-power-term]');
+    if (powerTermEl) {
+        handlePowerTerminalClick(powerTermEl.getAttribute('data-power-term'));
+        return;
+    }
+
     var termEl = target.closest('[data-term]');
     if (termEl) {
         handleTerminalClick(termEl.getAttribute('data-term'));
+        return;
+    }
+
+    var powerWireEl = target.closest('[data-select-power-wire]');
+    if (powerWireEl) {
+        var pIdx = Number(powerWireEl.getAttribute('data-select-power-wire'));
+        appState.selectedTerminal = null;
+        appState.selectedWireIndex = null;
+        appState.selectedPowerTerminal = null;
+        appState.selectedPowerWireIndex = (appState.selectedPowerWireIndex === pIdx) ? null : pIdx;
+        renderApp();
         return;
     }
 
@@ -2010,15 +4853,20 @@ function onDocClick(event) {
     if (wireEl) {
         var idx = Number(wireEl.getAttribute('data-select-wire'));
         appState.selectedTerminal = null;
+        appState.selectedPowerTerminal = null;
+        appState.selectedPowerWireIndex = null;
         appState.selectedWireIndex = (appState.selectedWireIndex === idx) ? null : idx;
         renderApp();
         return;
     }
 
     if (target.closest('[data-clear-selection]')) {
-        if (appState.selectedWireIndex !== null || appState.selectedTerminal !== null) {
+        if (appState.selectedWireIndex !== null || appState.selectedTerminal !== null ||
+            appState.selectedPowerWireIndex !== null || appState.selectedPowerTerminal !== null) {
             appState.selectedWireIndex = null;
             appState.selectedTerminal = null;
+            appState.selectedPowerWireIndex = null;
+            appState.selectedPowerTerminal = null;
             renderApp();
         }
     }
@@ -2027,11 +4875,22 @@ function onDocClick(event) {
 function onDocKeyDown(event) {
     if (event.target && (event.target.tagName === 'INPUT' || event.target.tagName === 'TEXTAREA')) return;
     if (event.key === 'Escape') {
-        if (appState.selectedWireIndex !== null || appState.selectedTerminal !== null) {
+        if (appState.showDiagram) {
+            appState.showDiagram = false;
+            renderApp();
+            return;
+        }
+        if (appState.selectedWireIndex !== null || appState.selectedTerminal !== null ||
+            appState.selectedPowerWireIndex !== null || appState.selectedPowerTerminal !== null) {
             appState.selectedWireIndex = null;
             appState.selectedTerminal = null;
+            appState.selectedPowerWireIndex = null;
+            appState.selectedPowerTerminal = null;
             renderApp();
         }
+    } else if ((event.key === 'Delete' || event.key === 'Backspace') && appState.selectedPowerWireIndex !== null) {
+        event.preventDefault();
+        deleteSelectedPowerWire();
     } else if ((event.key === 'Delete' || event.key === 'Backspace') && appState.selectedWireIndex !== null) {
         event.preventDefault();
         deleteSelectedWire();
@@ -2046,11 +4905,79 @@ function onDocInput(event) {
     }
 }
 
+function clearDragOverHighlights() {
+    if (typeof document === 'undefined') return;
+    var highlighted = document.querySelectorAll('.wb-slot-empty.is-drag-over');
+    for (var i = 0; i < highlighted.length; i++) {
+        highlighted[i].classList.remove('is-drag-over');
+    }
+}
+
+function onDocDragStart(event) {
+    var target = event.target;
+    if (!target || !target.closest) return;
+    var chip = target.closest('[data-place-comp]');
+    if (!chip || appState.powerOn || appState.labMode !== 'assembly') return;
+    var compId = chip.getAttribute('data-place-comp');
+    if (!compId) return;
+    appState.draggingCompId = compId;
+    if (event.dataTransfer) {
+        event.dataTransfer.effectAllowed = 'copyMove';
+        event.dataTransfer.setData('text/plain', compId);
+    }
+}
+
+function onDocDragOver(event) {
+    if (appState.labMode !== 'assembly' || appState.powerOn || !appState.draggingCompId) return;
+    var target = event.target;
+    if (!target || !target.closest) return;
+    var slot = target.closest('[data-drop-slot]');
+    var board = target.closest('.workbench-svg');
+    if (!slot && !board) return;
+    event.preventDefault();
+    if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy';
+    clearDragOverHighlights();
+    if (slot) {
+        slot.classList.add('is-drag-over');
+    } else if (typeof document !== 'undefined') {
+        var matchingSlot = document.querySelector('[data-drop-slot="' + appState.draggingCompId + '"]');
+        if (matchingSlot) matchingSlot.classList.add('is-drag-over');
+    }
+}
+
+function onDocDrop(event) {
+    if (appState.labMode !== 'assembly' || appState.powerOn) return;
+    var target = event.target;
+    if (!target || !target.closest) return;
+    var slot = target.closest('[data-drop-slot]');
+    var board = target.closest('.workbench-svg');
+    if (!slot && !board) return;
+    event.preventDefault();
+    var compId = appState.draggingCompId;
+    if (!compId && event.dataTransfer) {
+        compId = event.dataTransfer.getData('text/plain');
+    }
+    clearDragOverHighlights();
+    appState.draggingCompId = null;
+    if (compId && placeComponent(compId)) {
+        renderApp();
+    }
+}
+
+function onDocDragEnd() {
+    clearDragOverHighlights();
+    appState.draggingCompId = null;
+}
+
 if (typeof document !== 'undefined') {
     loadPersistedState();
     document.addEventListener('click', onDocClick);
     document.addEventListener('keydown', onDocKeyDown);
     document.addEventListener('input', onDocInput);
+    document.addEventListener('dragstart', onDocDragStart);
+    document.addEventListener('dragover', onDocDragOver);
+    document.addEventListener('drop', onDocDrop);
+    document.addEventListener('dragend', onDocDragEnd);
     if (document.readyState === 'loading') {
         document.addEventListener('DOMContentLoaded', renderApp);
     } else {
