@@ -510,10 +510,237 @@ function renderWaterPumpDiagram() {
     return buildDiagramFrame('Water Pump MAN/AUTO + Dry-Run', power, ctrl);
 }
 
+function renderJoggingDiagram() {
+    var power =
+        '<text x="165" y="76" text-anchor="middle" class="sld-rail-label is-live">3~ 380VAC 50Hz (L1, L2, L3)</text>' +
+        sldLine(165, 86, 165, 130, 'sld-power-line') +
+        sldSlash3(165, 98) +
+        sldVContactNO(165, 148, 'MCCB', 'Q1 3P') +
+        sldLine(165, 166, 165, 214, 'sld-power-line') +
+        sldVContactNO(165, 232, 'K1 (Main)', '1-2 / 3-4 / 5-6') +
+        sldLine(165, 250, 165, 294, 'sld-power-line') +
+        sldPowerOL(165, 310, 'F2 (OL)') +
+        sldLine(165, 326, 165, 382, 'sld-power-line') +
+        sldSlash3(165, 344) +
+        sldMotor(165, 410, 'มอเตอร์ 3 เฟส', 'RUN / JOG Control');
+
+    var ctrl =
+        // แขนงหลัก F2 -> S1 -> S2 (RUN) (x=410)
+        sldLine(410, 72, 410, 92) +
+        sldDot(410, 72) +
+        sldVContactNC(410, 110, 'F2 (OL)', '95-96 NC') +
+        sldLine(410, 128, 410, 152) +
+        sldVContactNC(410, 170, 'S1 (STOP)', '1-2 NC') +
+        sldLine(410, 188, 410, 218) +
+        sldDot(410, 200) +
+        sldLine(410, 200, 625, 200) +
+        sldVContactNO(410, 236, 'S2 (RUN)', '3-4 NO') +
+        // แขนง Self-Holding ผ่าน S3(1-2 NC) (x=515)
+        sldLine(515, 200, 515, 218) +
+        sldDot(515, 200) +
+        sldVContactNO(515, 236, 'K1', '13-14 NO') +
+        sldLine(515, 254, 515, 274) +
+        sldVContactNC(515, 292, 'S3 (JOG)', '1-2 NC') +
+        sldLine(515, 310, 515, 330) +
+        // แขนง JOG ตรงผ่าน S3(3-4 NO) (x=625)
+        sldLine(625, 200, 625, 218) +
+        sldVContactNO(625, 236, 'S3 (JOG)', '3-4 NO') +
+        sldLine(625, 254, 625, 330) +
+        '<line x1="530" y1="292" x2="612" y2="236" class="sld-interlock"/>' +
+        // รวมเข้าคอยล์ K1 และ H1
+        sldLine(410, 330, 725, 330) +
+        sldDot(410, 330) +
+        sldDot(515, 330) +
+        sldDot(625, 330) +
+        sldLine(410, 254, 410, 366) +
+        sldCoil(410, 382, 'K1', 'Main') +
+        sldLine(410, 398, 410, 456) +
+        sldDot(410, 456) +
+        // H1 (RUN)
+        sldLine(725, 330, 725, 366) +
+        sldLamp(725, 382, 'H1', 'green', 'RUN') +
+        sldLine(725, 398, 725, 456) +
+        sldDot(725, 456) +
+        // H2 (STOP)
+        sldLine(410, 140, 860, 140) +
+        sldDot(410, 140) +
+        sldLine(860, 140, 860, 240) +
+        sldVContactNC(860, 258, 'K1', '21-22 NC') +
+        sldLine(860, 276, 860, 366) +
+        sldLamp(860, 382, 'H2', 'red', 'STOP') +
+        sldLine(860, 398, 860, 456) +
+        sldDot(860, 456) +
+        // H3 (TRIP)
+        sldLine(995, 72, 995, 240) +
+        sldDot(995, 72) +
+        sldVContactNO(995, 258, 'F2', '97-98 NO') +
+        sldLine(995, 276, 995, 366) +
+        sldLamp(995, 382, 'H3', 'amber', 'TRIP') +
+        sldLine(995, 398, 995, 456) +
+        sldDot(995, 456);
+
+    return buildDiagramFrame('Jogging / Inching Control', power, ctrl);
+}
+
+function renderSequentialDiagram() {
+    var power =
+        '<text x="165" y="76" text-anchor="middle" class="sld-rail-label is-live">3~ 380VAC (M1 → M2)</text>' +
+        sldLine(165, 86, 165, 114, 'sld-power-line') +
+        sldSlash3(165, 90) +
+        sldVContactNO(165, 132, 'MCCB', 'Q1 3P') +
+        sldLine(165, 150, 165, 182, 'sld-power-line') +
+        sldLine(100, 182, 230, 182, 'sld-power-line') +
+        sldDot(165, 182) +
+        // M1 (ซ้าย)
+        sldLine(100, 182, 100, 210, 'sld-power-line') +
+        sldVContactNO(100, 228, 'K1', 'M1') +
+        sldLine(100, 246, 100, 286, 'sld-power-line') +
+        sldPowerOL(100, 302, 'F2') +
+        sldLine(100, 318, 100, 372, 'sld-power-line') +
+        sldMotor(100, 400, 'Motor 1', 'U1-V1-W1') +
+        // M2 (ขวา)
+        sldLine(230, 182, 230, 210, 'sld-power-line') +
+        sldVContactNO(230, 228, 'K2', 'M2') +
+        sldLine(230, 246, 230, 372, 'sld-power-line') +
+        sldMotor(230, 400, 'Motor 2', 'U2-V2-W2');
+
+    var ctrl =
+        // แขนงหลัก M1 (K1) + Self-holding + Timer T1 -> M2 (K2)
+        sldLine(395, 72, 395, 92) +
+        sldDot(395, 72) +
+        sldVContactNC(395, 110, 'F2', '95-96') +
+        sldLine(395, 128, 395, 152) +
+        sldVContactNC(395, 170, 'S1', 'STOP') +
+        sldLine(395, 188, 395, 218) +
+        sldDot(395, 202) +
+        sldLine(395, 202, 485, 202) +
+        sldVContactNO(395, 236, 'S2', 'START') +
+        sldLine(485, 202, 485, 218) +
+        sldVContactNO(485, 236, 'K1', '13-14') +
+        sldLine(485, 254, 485, 274) +
+        sldLine(395, 274, 795, 274) +
+        sldDot(395, 274) +
+        sldLine(395, 254, 395, 366) +
+        sldCoil(395, 382, 'K1', 'M1') +
+        sldLine(395, 398, 395, 456) +
+        sldDot(395, 456) +
+        // Timer T1 (x=540)
+        sldLine(540, 274, 540, 366) +
+        sldDot(540, 274) +
+        sldTimerCoil(540, 382, 'T1', 'Delay') +
+        sldLine(540, 398, 540, 456) +
+        sldDot(540, 456) +
+        // M2 (K2) ผ่าน T1 15-18 NO (x=675)
+        sldLine(675, 274, 675, 294) +
+        sldDot(675, 274) +
+        sldVContactNO(675, 312, 'T1', '15-18 NO') +
+        sldLine(675, 330, 675, 366) +
+        sldCoil(675, 382, 'K2', 'M2') +
+        sldLine(675, 398, 675, 456) +
+        sldDot(675, 456) +
+        // H1 RUN (x=795)
+        sldLine(795, 274, 795, 366) +
+        sldLamp(795, 382, 'H1', 'green', 'RUN') +
+        sldLine(795, 398, 795, 456) +
+        sldDot(795, 456) +
+        // H2 STOP (x=905)
+        sldLine(395, 140, 905, 140) +
+        sldDot(395, 140) +
+        sldLine(905, 140, 905, 240) +
+        sldVContactNC(905, 258, 'K1', '21-22') +
+        sldLine(905, 276, 905, 366) +
+        sldLamp(905, 382, 'H2', 'red', 'STOP') +
+        sldLine(905, 398, 905, 456) +
+        sldDot(905, 456) +
+        // H3 TRIP (x=1015)
+        sldLine(1015, 72, 1015, 240) +
+        sldDot(1015, 72) +
+        sldVContactNO(1015, 258, 'F2', '97-98') +
+        sldLine(1015, 276, 1015, 366) +
+        sldLamp(1015, 382, 'H3', 'amber', 'TRIP') +
+        sldLine(1015, 398, 1015, 456) +
+        sldDot(1015, 456);
+
+    return buildDiagramFrame('Auto Sequential M1 → M2', power, ctrl);
+}
+
+function renderTwoStationDiagram() {
+    var power =
+        '<text x="165" y="76" text-anchor="middle" class="sld-rail-label is-live">3~ 380VAC 50Hz (L1, L2, L3)</text>' +
+        sldLine(165, 86, 165, 130, 'sld-power-line') +
+        sldSlash3(165, 98) +
+        sldVContactNO(165, 148, 'MCCB', 'Q1 3P') +
+        sldLine(165, 166, 165, 214, 'sld-power-line') +
+        sldVContactNO(165, 232, 'K1 (Main)', '1-2 / 3-4 / 5-6') +
+        sldLine(165, 250, 165, 294, 'sld-power-line') +
+        sldPowerOL(165, 310, 'F2 (OL)') +
+        sldLine(165, 326, 165, 382, 'sld-power-line') +
+        sldSlash3(165, 344) +
+        sldMotor(165, 410, 'มอเตอร์ 3 เฟส', '2-Station Start/Stop');
+
+    var ctrl =
+        // แขนงหลัก F2 -> S1 (STOP 1) -> S3 (STOP 2) อนุกรม (x=400)
+        sldLine(400, 72, 400, 88) +
+        sldDot(400, 72) +
+        sldVContactNC(400, 106, 'F2 (OL)', '95-96 NC') +
+        sldLine(400, 124, 400, 140) +
+        sldVContactNC(400, 158, 'S1 (STOP 1)', '1-2 NC') +
+        sldLine(400, 176, 400, 194) +
+        sldVContactNC(400, 212, 'S3 (STOP 2)', '1-2 NC') +
+        sldLine(400, 230, 400, 260) +
+        // ขนาน 3 แขนง: S2 (START 1) || S4 (START 2) || K1 (13-14 NO)
+        sldDot(400, 246) +
+        sldLine(400, 246, 610, 246) +
+        sldVContactNO(400, 278, 'S2 (ST 1)', '3-4 NO') +
+        sldLine(505, 246, 505, 260) +
+        sldDot(505, 246) +
+        sldVContactNO(505, 278, 'S4 (ST 2)', '3-4 NO') +
+        sldLine(610, 246, 610, 260) +
+        sldVContactNO(610, 278, 'K1', '13-14 NO') +
+        sldLine(505, 296, 505, 320) +
+        sldLine(610, 296, 610, 320) +
+        sldLine(400, 320, 720, 320) +
+        sldDot(400, 320) +
+        sldDot(505, 320) +
+        sldDot(610, 320) +
+        // คอยล์ K1
+        sldLine(400, 296, 400, 366) +
+        sldCoil(400, 382, 'K1', 'Main') +
+        sldLine(400, 398, 400, 456) +
+        sldDot(400, 456) +
+        // H1 (RUN)
+        sldLine(720, 320, 720, 366) +
+        sldLamp(720, 382, 'H1', 'green', 'RUN') +
+        sldLine(720, 398, 720, 456) +
+        sldDot(720, 456) +
+        // H2 (STOP)
+        sldLine(400, 132, 855, 132) +
+        sldDot(400, 132) +
+        sldLine(855, 132, 855, 240) +
+        sldVContactNC(855, 258, 'K1', '21-22 NC') +
+        sldLine(855, 276, 855, 366) +
+        sldLamp(855, 382, 'H2', 'red', 'STOP') +
+        sldLine(855, 398, 855, 456) +
+        sldDot(855, 456) +
+        // H3 (TRIP)
+        sldLine(990, 72, 990, 240) +
+        sldDot(990, 72) +
+        sldVContactNO(990, 258, 'F2', '97-98 NO') +
+        sldLine(990, 276, 990, 366) +
+        sldLamp(990, 382, 'H3', 'amber', 'TRIP') +
+        sldLine(990, 398, 990, 456) +
+        sldDot(990, 456);
+
+    return buildDiagramFrame('2-Station Start/Stop Control', power, ctrl);
+}
+
 function renderSingleLineDiagramSvg(lesson) {
     if (!lesson) return '';
     if (lesson.id === 'fwd_rev') return renderFwdRevDiagram();
     if (lesson.id === 'star_delta') return renderStarDeltaDiagram();
     if (lesson.id === 'water_pump') return renderWaterPumpDiagram();
+    if (lesson.id === 'jogging') return renderJoggingDiagram();
+    if (lesson.id === 'sequential') return renderSequentialDiagram();
+    if (lesson.id === 'two_station') return renderTwoStationDiagram();
     return renderDolDiagram();
 }

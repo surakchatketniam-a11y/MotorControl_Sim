@@ -1532,6 +1532,209 @@ body {
     fill: rgba(56, 189, 248, 0.22);
     stroke: var(--cyan);
 }
+
+/* โหมดฝึกซ่อมบำรุง / หาจุดเสีย (Troubleshooting Mode) */
+.ts-panel {
+    margin-bottom: 12px;
+    padding: 14px 16px;
+    border-radius: 10px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+.ts-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+}
+.ts-title-wrap {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+.ts-badge {
+    padding: 3px 10px;
+    border-radius: 999px;
+    background: rgba(245, 158, 11, 0.18);
+    border: 1px solid rgba(245, 158, 11, 0.55);
+    color: var(--amber);
+    font-size: 12px;
+    font-weight: 700;
+}
+.ts-live-tag {
+    padding: 2px 10px;
+    border-radius: 999px;
+    background: rgba(239, 68, 68, 0.16);
+    border: 1px solid rgba(239, 68, 68, 0.5);
+    color: var(--red);
+    font-size: 12px;
+    font-weight: 700;
+}
+.ts-symptom {
+    padding: 10px 12px;
+    border-radius: 8px;
+    background: var(--surface);
+    border-left: 4px solid var(--amber);
+    font-size: 13.5px;
+    color: var(--ink);
+}
+.ts-probe-readout {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
+    padding: 9px 12px;
+    border-radius: 8px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    font-size: 13px;
+}
+.ts-probe-readout.state-live {
+    border-color: var(--live);
+    background: rgba(250, 204, 21, 0.12);
+}
+.ts-probe-readout.state-neutral {
+    border-color: var(--cyan);
+    background: rgba(56, 189, 248, 0.12);
+}
+.ts-probe-readout.state-open {
+    border-color: var(--red);
+    background: rgba(239, 68, 68, 0.1);
+}
+.ts-probe-pin {
+    font-size: 12px;
+    color: var(--muted);
+}
+.ts-probe-val {
+    font-size: 15px;
+    font-weight: 700;
+    color: var(--ink);
+}
+.ts-probe-readout.state-live .ts-probe-val { color: var(--live); }
+.ts-probe-readout.state-neutral .ts-probe-val { color: var(--cyan); }
+.ts-probe-readout.state-open .ts-probe-val { color: var(--red); }
+.ts-probe-desc {
+    color: var(--muted);
+    font-size: 12.5px;
+}
+
+.ts-diag-box {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+.ts-diag-head {
+    font-size: 12.5px;
+    font-weight: 700;
+    color: var(--ink);
+}
+.ts-options-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+    gap: 8px;
+}
+.ts-option-btn {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 9px 12px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--ink);
+    font: inherit;
+    font-size: 13px;
+    text-align: left;
+    cursor: pointer;
+}
+.ts-option-btn:hover:not(:disabled) {
+    border-color: var(--cyan);
+}
+.ts-option-btn.is-selected {
+    border-color: var(--cyan);
+    background: rgba(56, 189, 248, 0.14);
+}
+.ts-option-btn:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+}
+.ts-radio-dot {
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    border: 2px solid var(--muted);
+    flex-shrink: 0;
+}
+.ts-option-btn.is-selected .ts-radio-dot {
+    border-color: var(--cyan);
+    background: var(--cyan);
+}
+.ts-diag-actions {
+    display: flex;
+    justify-content: flex-start;
+}
+.ts-feedback {
+    padding: 10px 12px;
+    border-radius: 8px;
+    font-size: 13px;
+}
+.ts-feedback.is-pass {
+    background: rgba(16, 185, 129, 0.14);
+    border: 1px solid var(--accent);
+    color: var(--ink);
+}
+.ts-feedback.is-pass strong { color: var(--accent); }
+.ts-feedback.is-fail {
+    background: rgba(239, 68, 68, 0.14);
+    border: 1px solid var(--red);
+    color: var(--ink);
+}
+.ts-feedback.is-fail strong { color: var(--red); }
+.ts-feedback p {
+    margin: 4px 0 0;
+    font-size: 12.5px;
+    color: var(--muted);
+}
+
+/* การ์ดหน้า Home: อธิบายหลักการทำงาน + การนำไปปฏิบัติงานจริง */
+.home-info-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin: 4px 0 12px;
+    flex: 1;
+}
+.home-info-block {
+    padding: 9px 12px;
+    border-radius: 8px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-left: 3px solid var(--cyan);
+}
+.home-info-block.is-use {
+    border-left-color: var(--accent);
+}
+.home-info-label {
+    display: inline-block;
+    font-size: 11.5px;
+    font-weight: 700;
+    color: var(--cyan);
+    margin-bottom: 3px;
+}
+.home-info-block.is-use .home-info-label {
+    color: var(--accent);
+}
+.home-info-text {
+    margin: 0;
+    font-size: 13px;
+    line-height: 1.5;
+    color: var(--ink);
+}
 .legend { display: flex; flex-wrap: wrap; gap: 14px; font-size: 13px; color: var(--muted); }
 .leg-item { display: inline-flex; align-items: center; gap: 6px; }
 .swatch { width: 16px; height: 4px; border-radius: 2px; display: inline-block; }

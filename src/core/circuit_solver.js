@@ -8,8 +8,12 @@ function isContactClosed(contact, inputs, coils) {
         case 'overload_nc': return !inputs.overloadTripped;
         case 'overload_no': return Boolean(inputs.overloadTripped);
         case 'stop_nc': return !inputs.stopPressed;
+        case 'stop2_nc': return !inputs.stop2Pressed;
         case 'start_no': return Boolean(inputs.startPressed);
+        case 'start2_no': return Boolean(inputs.start2Pressed);
         case 'rev_no': return Boolean(inputs.revPressed);
+        case 'jog_no': return Boolean(inputs.jogPressed);
+        case 'jog_nc': return !inputs.jogPressed && !inputs.jogReleasing;
         case 'selector_man': return inputs.selectorMode === 'MAN';
         case 'selector_auto': return inputs.selectorMode === 'AUTO';
         case 'flow_no': return Boolean(inputs.flowActive);
@@ -24,7 +28,7 @@ function isContactClosed(contact, inputs, coils) {
     }
 }
 
-function buildAdjacency(lesson, wires, inputs, coils) {
+function buildAdjacency(lesson, wires, inputs, coils, fault) {
     var adj = {};
     function addEdge(a, b) {
         if (!adj[a]) adj[a] = [];
@@ -36,6 +40,9 @@ function buildAdjacency(lesson, wires, inputs, coils) {
         if (w && w.from && w.to) addEdge(w.from, w.to);
     });
     (lesson.contacts || []).forEach(function (c) {
+        if (fault && fault.type === 'contact_open' && fault.contactId === c.id) {
+            return;
+        }
         if (isContactClosed(c, inputs, coils)) addEdge(c.from, c.to);
     });
     return adj;
@@ -69,8 +76,8 @@ function filterActiveWires(lesson, wires) {
     });
 }
 
-// คำนวณสถานะวงจรจริงจากสายที่นักเรียนต่อ + ปุ่มกด + สถานะคอยล์เดิม
-function solveCircuit(lesson, wires, inputs, prevCoils, placedComponentIds) {
+// คำนวณสถานะวงจรจริงจากสายที่นักเรียนต่อ + ปุ่มกด + สถานะคอยล์เดิม (+ รองรับ fault injection สำหรับโหมดฝึกซ่อมบำรุง)
+function solveCircuit(lesson, wires, inputs, prevCoils, placedComponentIds, fault) {
     var activeLesson = Array.isArray(placedComponentIds)
         ? getEffectiveLesson(lesson, placedComponentIds)
         : lesson;
@@ -110,7 +117,7 @@ function solveCircuit(lesson, wires, inputs, prevCoils, placedComponentIds) {
 
     // วนหาจุดเสถียร (รองรับ Self-holding และ NC Interlock)
     for (var pass = 0; pass < 6; pass++) {
-        var adj = buildAdjacency(activeLesson, activeWires, inp, coils);
+        var adj = buildAdjacency(activeLesson, activeWires, inp, coils, fault);
         liveNodes = bfsReachable(adj, 'L');
         neutralNodes = bfsReachable(adj, 'N');
 
@@ -124,7 +131,8 @@ function solveCircuit(lesson, wires, inputs, prevCoils, placedComponentIds) {
         (lesson.coils || []).forEach(function (c) { nextCoils[c.id] = false; });
         var changed = false;
         (activeLesson.coils || []).forEach(function (c) {
-            var on = Boolean((liveNodes[c.a1] && neutralNodes[c.a2]) || (liveNodes[c.a2] && neutralNodes[c.a1]));
+            var coilBroken = Boolean(fault && fault.type === 'coil_open' && fault.coilId === c.id);
+            var on = !coilBroken && Boolean((liveNodes[c.a1] && neutralNodes[c.a2]) || (liveNodes[c.a2] && neutralNodes[c.a1]));
             nextCoils[c.id] = on;
             if (nextCoils[c.id] !== coils[c.id]) changed = true;
         });
@@ -175,6 +183,15 @@ var MOTOR_MODE_RESOLVERS = {
     water_pump: function (coils, inp, lamps) {
         if (lamps && lamps.H4) return { phaseShort: false, motorMode: 'DRY_RUN_ALARM' };
         if (coils.K1) return { phaseShort: false, motorMode: 'PUMP_RUN' };
+        return { phaseShort: false, motorMode: 'STOPPED' };
+    },
+    jogging: function (coils, inp) {
+        if (coils.K1) return { phaseShort: false, motorMode: inp.jogPressed ? 'JOG' : 'RUN' };
+        return { phaseShort: false, motorMode: 'STOPPED' };
+    },
+    sequential: function (coils) {
+        if (coils.K1 && coils.K2) return { phaseShort: false, motorMode: 'SEQ_BOTH' };
+        if (coils.K1) return { phaseShort: false, motorMode: 'SEQ_M1' };
         return { phaseShort: false, motorMode: 'STOPPED' };
     }
 };
@@ -287,6 +304,49 @@ var LESSON_GRADERS = {
         checks.push({ label: '5. โหมด AUTO (น้ำแห้ง Dry-Run): ครบเวลา T1 ต้องตัดปั๊ม K1 และติดหลอด H4 (ALARM)', pass: dryOk, detail: dryOk ? 'ผ่าน' : 'ตรวจ T1(8-5 NC) ตัดปั๊ม และ T1(A1) → T1(1-3 NO) → H4(X1) เพื่อติดหลอด ALARM' });
         checks.push({ label: '6. โอเวอร์โหลด OL (F2) ทริปตัดปั๊ม K1 และติดหลอด H3 (OL)', pass: olOk, detail: olOk ? 'ผ่าน' : 'ตรวจ OL(95-96 NC) อนุกรมก่อน K1(A1) และ OL(97-98 NO) เข้า H3(X1)' });
         checks.push({ label: '7. หลอด H2 (OFF) ติดเมื่อปั๊มหยุดและดับเมื่อปั๊มทำงาน', pass: offLampOk, detail: offLampOk ? 'ผ่าน' : 'ต่อ L → K1(21-22 NC) → H2(X1) และ H2(X2) → N' });
+    },
+    jogging: function (lesson, wires, s0, checks) {
+        var rStart = solveCircuit(lesson, wires, { powerOn: true, startPressed: true }, s0.coils);
+        var rHold = solveCircuit(lesson, wires, { powerOn: true }, rStart.coils);
+        var rStop = solveCircuit(lesson, wires, { powerOn: true, stopPressed: true }, rHold.coils);
+        var jPress = solveCircuit(lesson, wires, { powerOn: true, jogPressed: true }, rStop.coils);
+        var jMid = solveCircuit(lesson, wires, { powerOn: true, jogPressed: false, jogReleasing: true }, jPress.coils);
+        var jRel = solveCircuit(lesson, wires, { powerOn: true, jogPressed: false }, jMid.coils);
+        var rOl = solveCircuit(lesson, wires, { powerOn: true, overloadTripped: true }, rHold.coils);
+
+        checks.push({ label: '2. กด RUN (S2) แล้ว K1 ทำงานและล็อกค้าง (Self-Holding ผ่าน S3 NC)', pass: rHold.coils.K1 === true && !rHold.shortCircuit, detail: rHold.coils.K1 ? 'ผ่าน' : 'ตรวจสาย S2(3) → K1(13-14) → S3(1-2 NC) → S2(4) → K1(A1)' });
+        checks.push({ label: '3. กด JOG (S3) แล้วมอเตอร์หมุนเฉพาะตอนกดค้าง และปล่อยมือต้องหยุดทันที', pass: jPress.coils.K1 === true && jRel.coils.K1 === false, detail: (jPress.coils.K1 && !jRel.coils.K1) ? 'ผ่าน' : (!jPress.coils.K1 ? 'กด JOG แล้ว K1 ไม่ทำงาน ตรวจ S3(3-4 NO) → K1(A1)' : 'ปล่อย JOG แล้ว K1 ยังล็อกค้าง! ลืมอนุกรม S3(1-2 NC) ในแขนง Self-Holding K1(13-14)') });
+        checks.push({ label: '4. กด STOP (S1) แล้วมอเตอร์หยุดทำงาน', pass: rHold.coils.K1 && !rStop.coils.K1, detail: !rStop.coils.K1 ? 'ผ่าน' : 'ปุ่ม STOP (S1) ตัดวงจรไม่ได้' });
+        checks.push({ label: '5. โอเวอร์โหลด F2 ทริปแล้วตัดวงจรทั้งหมด', pass: rHold.coils.K1 && !rOl.coils.K1, detail: !rOl.coils.K1 ? 'ผ่าน' : 'F2 (95-96) ไม่ได้อนุกรมหน้าวงจรควบคุม' });
+        pushPilotLampChecks(checks, lesson.id, s0, [rHold], rOl);
+    },
+    sequential: function (lesson, wires, s0, checks) {
+        var sqStart = solveCircuit(lesson, wires, { powerOn: true, startPressed: true, t1TimedOut: false }, s0.coils);
+        var sqM1 = solveCircuit(lesson, wires, { powerOn: true, t1TimedOut: false }, sqStart.coils);
+        var sqBoth = solveCircuit(lesson, wires, { powerOn: true, t1TimedOut: true }, sqM1.coils);
+        var sqStop = solveCircuit(lesson, wires, { powerOn: true, stopPressed: true, t1TimedOut: true }, sqBoth.coils);
+        var sqOl = solveCircuit(lesson, wires, { powerOn: true, overloadTripped: true, t1TimedOut: true }, sqBoth.coils);
+
+        checks.push({ label: '2. กด START แล้ว M1 (K1) + Timer T1 ทำงานและล็อกค้าง (M2 ยังไม่เดิน)', pass: sqM1.coils.K1 === true && sqM1.coils.T1 === true && sqM1.coils.K2 === false, detail: (sqM1.coils.K1 && sqM1.coils.T1 && !sqM1.coils.K2) ? 'ผ่าน' : 'ตรวจวงจร K1(13-14) และ T1(A1-A2) โดย K2 ต้องรอ T1(15-18 NO)' });
+        checks.push({ label: '3. ครบเวลา Timer T1 แล้ว M2 (K2) เดินตามอัตโนมัติ (K1 + K2 เดินพร้อมกัน)', pass: sqBoth.coils.K1 === true && sqBoth.coils.K2 === true, detail: (sqBoth.coils.K1 && sqBoth.coils.K2) ? 'ผ่าน' : 'ตรวจแขนง M2: K1(14) → T1(15-18 NO) → K2(A1) และ K2(A2) → N' });
+        checks.push({ label: '4. กด STOP (S1) แล้วตัด K1, K2, T1 ทั้งหมด', pass: sqBoth.coils.K1 && !sqStop.coils.K1 && !sqStop.coils.K2 && !sqStop.coils.T1, detail: !sqStop.coils.K1 && !sqStop.coils.K2 ? 'ผ่าน' : 'ปุ่ม STOP ตัดวงจรไม่ครบทุกคอยล์' });
+        checks.push({ label: '5. โอเวอร์โหลด F2 ทริปแล้วตัดวงจรทั้งหมด', pass: sqBoth.coils.K1 && !sqOl.coils.K1 && !sqOl.coils.K2, detail: !sqOl.coils.K1 && !sqOl.coils.K2 ? 'ผ่าน' : 'F2 (95-96) ไม่ได้ตัดวงจรควบคุมทั้งหมด' });
+        pushPilotLampChecks(checks, lesson.id, s0, [sqM1, sqBoth], sqOl);
+    },
+    two_station: function (lesson, wires, s0, checks) {
+        var s1Start = solveCircuit(lesson, wires, { powerOn: true, startPressed: true }, s0.coils);
+        var s1Hold = solveCircuit(lesson, wires, { powerOn: true }, s1Start.coils);
+        var s1Stop = solveCircuit(lesson, wires, { powerOn: true, stopPressed: true }, s1Hold.coils);
+        var s2Start = solveCircuit(lesson, wires, { powerOn: true, start2Pressed: true }, s1Stop.coils);
+        var s2Hold = solveCircuit(lesson, wires, { powerOn: true }, s2Start.coils);
+        var s2Stop = solveCircuit(lesson, wires, { powerOn: true, stop2Pressed: true }, s2Hold.coils);
+        var sOl = solveCircuit(lesson, wires, { powerOn: true, overloadTripped: true }, s2Hold.coils);
+
+        checks.push({ label: '2. กด START 1 (S2) แล้ว K1 ทำงานล็อกค้าง และกด STOP 1 (S1) หยุดได้', pass: s1Hold.coils.K1 === true && !s1Stop.coils.K1, detail: (s1Hold.coils.K1 && !s1Stop.coils.K1) ? 'ผ่าน' : 'ตรวจวงจรจุดที่ 1: S1(1-2 NC) → S2(3-4 NO) ขนาน K1(13-14)' });
+        checks.push({ label: '3. กด START 2 (S4) แล้ว K1 ทำงานล็อกค้าง (ขนานปุ่ม START)', pass: s2Hold.coils.K1 === true && !s2Hold.shortCircuit, detail: s2Hold.coils.K1 ? 'ผ่าน' : 'ลืมต่อปุ่ม START 2 (S4: 3-4 NO) ขนานกับ START 1 (S2)' });
+        checks.push({ label: '4. กด STOP 2 (S3) แล้วตัดวงจรหยุดมอเตอร์ได้ (อนุกรมปุ่ม STOP)', pass: s2Hold.coils.K1 === true && !s2Stop.coils.K1, detail: !s2Stop.coils.K1 ? 'ผ่าน' : 'ลืมต่อปุ่ม STOP 2 (S3: 1-2 NC) อนุกรมกับ STOP 1 (S1)' });
+        checks.push({ label: '5. โอเวอร์โหลด F2 ทริปแล้วตัดวงจรทั้งหมด', pass: s2Hold.coils.K1 && !sOl.coils.K1, detail: !sOl.coils.K1 ? 'ผ่าน' : 'F2 (95-96) ไม่ได้อนุกรมหน้าวงจรควบคุม' });
+        pushPilotLampChecks(checks, lesson.id, s0, [s1Hold, s2Hold], sOl);
     }
 };
 
@@ -433,6 +493,33 @@ function getPowerSchemaForLesson(lesson) {
             { from: 'K3_T1', to: 'TB_U2', phase: 'L2' },
             { from: 'K3_T2', to: 'TB_V2', phase: 'L3' },
             { from: 'K3_T3', to: 'TB_W2', phase: 'L1' }
+        ];
+    } else if (lid === 'sequential') {
+        motorTerminals = [
+            { id: 'TB_U1', comp: 'TB', label: 'U1' },
+            { id: 'TB_V1', comp: 'TB', label: 'V1' },
+            { id: 'TB_W1', comp: 'TB', label: 'W1' },
+            { id: 'TB_U2', comp: 'TB', label: 'U2' },
+            { id: 'TB_V2', comp: 'TB', label: 'V2' },
+            { id: 'TB_W2', comp: 'TB', label: 'W2' }
+        ];
+        solutionPowerWires = [
+            { from: 'P_L1', to: 'K1_L1', phase: 'L1' },
+            { from: 'P_L2', to: 'K1_L2', phase: 'L2' },
+            { from: 'P_L3', to: 'K1_L3', phase: 'L3' },
+            { from: 'K1_T1', to: 'F2_L1', phase: 'L1' },
+            { from: 'K1_T2', to: 'F2_L2', phase: 'L2' },
+            { from: 'K1_T3', to: 'F2_L3', phase: 'L3' },
+            { from: 'F2_T1', to: 'TB_U1', phase: 'L1' },
+            { from: 'F2_T2', to: 'TB_V1', phase: 'L2' },
+            { from: 'F2_T3', to: 'TB_W1', phase: 'L3' },
+            // แขนง M2 (K2)
+            { from: 'K1_L1', to: 'K2_L1', phase: 'L1' },
+            { from: 'K1_L2', to: 'K2_L2', phase: 'L2' },
+            { from: 'K1_L3', to: 'K2_L3', phase: 'L3' },
+            { from: 'K2_T1', to: 'TB_U2', phase: 'L1' },
+            { from: 'K2_T2', to: 'TB_V2', phase: 'L2' },
+            { from: 'K2_T3', to: 'TB_W2', phase: 'L3' }
         ];
     } else if (lid === 'fwd_rev') {
         motorTerminals = [
@@ -585,6 +672,14 @@ function solvePowerCircuit(lesson, powerWires, coils, powerOn) {
         } else if (u1 || v1 || w1) {
             powerState = 'PHASE_LOSS';
         }
+    } else if (lesson.id === 'sequential') {
+        var m1Ok = getPhaseSequenceDirection(motorPhases.TB_U1, motorPhases.TB_V1, motorPhases.TB_W1);
+        var m2Ok = getPhaseSequenceDirection(motorPhases.TB_U2, motorPhases.TB_V2, motorPhases.TB_W2);
+        var hasM1 = m1Ok === 'FWD' || m1Ok === 'REV';
+        var hasM2 = m2Ok === 'FWD' || m2Ok === 'REV';
+        if (hasM1 && hasM2) powerState = 'SEQ_BOTH_3PHASE';
+        else if (hasM1) powerState = 'SEQ_M1_3PHASE';
+        else if (motorPhases.TB_U1 || motorPhases.TB_V1 || motorPhases.TB_W1 || motorPhases.TB_U2 || motorPhases.TB_V2 || motorPhases.TB_W2) powerState = 'PHASE_LOSS';
     } else {
         var dir = getPhaseSequenceDirection(motorPhases.TB_U, motorPhases.TB_V, motorPhases.TB_W);
         if (dir === 'FWD') powerState = 'FWD_3PHASE';
@@ -636,6 +731,18 @@ function appendPowerWiringChecks(checks, lesson, powerWires) {
                 ? 'ผ่าน (Star Y และ Delta Δ ถูกต้องปลอดภัย)'
                 : (!starOk ? 'ตรวจสาย Star: จัมพ์ K3(L1-L2-L3) เป็นจุดร่วมและต่อ K3(T1-T2-T3) เข้า TB(U2-V2-W2)' : 'ตรวจสาย Delta: K2 ต้องจ่ายเฟสให้ U2-V2-W2 ต่างเฟสกับ U1-V1-W1 (ไม่ชอร์ตเฟสเดียวกัน)')
         });
+    } else if (lesson.id === 'sequential') {
+        var pM1 = solvePowerCircuit(lesson, powerWires, { K1: true, K2: false }, true);
+        var pBoth = solvePowerCircuit(lesson, powerWires, { K1: true, K2: true }, true);
+        var m1Ok = !pM1.phaseShort && pM1.powerState === 'SEQ_M1_3PHASE';
+        var bothOk = !pBoth.phaseShort && pBoth.powerState === 'SEQ_BOTH_3PHASE';
+        checks.push({
+            label: 'P2. วงจรกำลัง 3 เฟส: K1 จ่ายไฟเข้า M1 (U1-V1-W1) และ K2 จ่ายไฟเข้า M2 (U2-V2-W2) ครบ 3 เฟส',
+            pass: m1Ok && bothOk,
+            detail: (m1Ok && bothOk)
+                ? 'ผ่าน (M1 และ M2 ได้รับไฟ 3 เฟสครบถ้วน)'
+                : (!m1Ok ? 'ตรวจสาย M1: MCCB → K1 → F2 → TB(U1,V1,W1)' : 'ตรวจสาย M2: K1(L1-L3) → K2(L1-L3) และ K2(T1-T3) → TB(U2,V2,W2)')
+        });
     } else {
         var pRun = solvePowerCircuit(lesson, powerWires, { K1: true }, true);
         var runOk = !pRun.phaseShort && (pRun.powerState === 'FWD_3PHASE' || pRun.powerState === 'REV_3PHASE');
@@ -647,4 +754,274 @@ function appendPowerWiringChecks(checks, lesson, powerWires) {
                 : (pRun.phaseShort ? 'พบการลัดวงจรระหว่างเฟส!' : 'ต่อสาย L1, L2, L3 จาก MCCB → K1(L1-L3/T1-T3) → F2 → TB(U, V, W)')
         });
     }
+}
+
+// ==============================================================
+// โหมดฝึกซ่อมบำรุง / หาจุดเสีย (Troubleshooting & Fault Injection)
+// ==============================================================
+var FAULT_SCENARIOS_BY_LESSON = {
+    dol: [
+        {
+            id: 'dol_latch_open',
+            type: 'contact_open',
+            contactId: 'c_K1_NO',
+            title: 'หน้าสัมผัสช่วย K1 (13-14 NO) สกปรก/ไม่ต่อวงจร',
+            symptom: 'กดปุ่ม START (S2) แล้วมอเตอร์หมุนและไฟเขียว H1 ติด แต่พอปล่อยมือจากปุ่ม START มอเตอร์ดับทันที',
+            probeHint: 'ลองเปิดเบรกเกอร์แล้วกด START สังเกตการทำงานของวงจรล็อกสถานะ (Self-Holding) ที่ขนานกับ S2',
+            explanation: 'เมื่อหน้าสัมผัสช่วย K1 (13-14 NO) ไม่ต่อ ไฟจะไหลผ่านได้เฉพาะตอนกด S2 ค้างไว้ พอปล่อยมือวงจรก็ขาดและ K1 หลุดทันที'
+        },
+        {
+            id: 'dol_f2_nc_open',
+            type: 'contact_open',
+            contactId: 'c_F2',
+            title: 'หน้าสัมผัสโอเวอร์โหลด F2 (95-96 NC) ขาดใน',
+            symptom: 'เปิดเบรกเกอร์แล้วไฟแดง STOP (H2) ไม่ติด และกดปุ่ม START (S2) เงียบสนิททั้งระบบ',
+            probeHint: 'เปิดเบรกเกอร์แล้วคลิกวัดไฟที่ขั้ว F2_95 เทียบกับ F2_96 (ควรมีไฟ 220V ทั้งสองฝั่ง)',
+            explanation: 'F2 (95-96 NC) ต่ออนุกรมอยู่หน้าสุดของวงจรควบคุม เมื่อขาดในทำให้ไฟ 220V ไปไม่ถึงทั้งปุ่มกดและหลอดไฟ STOP (H2)'
+        },
+        {
+            id: 'dol_k1_coil_open',
+            type: 'coil_open',
+            coilId: 'K1',
+            title: 'คอยล์แมกเนติก K1 (A1-A2) ขาดใน',
+            symptom: 'ไฟแดง H2 ติดปกติ แต่พอกด START (S2) หลอดไฟเขียว H1 ติดชั่วคราวแล้วดับ ส่วนคอยล์ K1 ไม่ดูดและมอเตอร์ไม่หมุน',
+            probeHint: 'สังเกตว่าหลอด H1 ที่ต่อขนานกับ K1(A1) ติดได้ตอนกด START แปลว่าไฟมาถึงขั้ว A1 แล้ว แต่ทำไม K1 ไม่ดูด?',
+            explanation: 'ไฟ 220V จ่ายมาถึงขั้ว K1(A1) และมีนิวทรัลที่ A2 ครบ (สังเกตจาก H1 ติด) แต่ขดลวดคอยล์ K1 ขาดในจึงไม่เกิดสนามแม่เหล็กดูดหน้าสัมผัส'
+        },
+        {
+            id: 'dol_s1_nc_open',
+            type: 'contact_open',
+            contactId: 'c_S1',
+            title: 'ปุ่มหยุด S1 (1-2 NC) ค้างเปิดวงจร',
+            symptom: 'เปิดเบรกเกอร์แล้วไฟแดง STOP (H2) ติดปกติ แต่พอกดปุ่ม START (S2) มอเตอร์ไม่ทำงานและไฟเขียว H1 ไม่ติด',
+            probeHint: 'เปิดเบรกเกอร์แล้วคลิกวัดไฟที่ขั้ว S1_1 เทียบกับ S1_2 และ S2_3',
+            explanation: 'ไฟผ่าน F2 (95-96) มาถึง H2 และ S1_1 แล้ว แต่หน้าสัมผัส S1 (1-2 NC) เปิดค้างทำให้ไฟไปไม่ถึงปุ่ม START (S2)'
+        }
+    ],
+    fwd_rev: [
+        {
+            id: 'fr_k1_nc_open',
+            type: 'contact_open',
+            contactId: 'c_K1_NC',
+            title: 'หน้าสัมผัส Interlock K1 (21-22 NC) ไม่ต่อวงจร',
+            symptom: 'กดเดินหน้า FWD (S2) มอเตอร์หมุนและล็อกค้างได้ปกติ แต่พอกด STOP แล้วสั่งถอยหลัง REV (S3) มอเตอร์ไม่ทำงาน',
+            probeHint: 'ในแขนงคอยล์ K2 (REV) มีหน้าสัมผัส NC ของคอยล์ใดอนุกรมป้องกันการชนกันอยู่?',
+            explanation: 'หน้าสัมผัส Interlock K1 (21-22 NC) ที่อนุกรมก่อนเข้าคอยล์ K2 (A1) เปิดขาดใน ทำให้ไม่สามารถสั่งเดินเครื่อง REV ได้แม้ K1 หยุดแล้ว'
+        },
+        {
+            id: 'fr_k2_latch_open',
+            type: 'contact_open',
+            contactId: 'c_K2_NO',
+            title: 'หน้าสัมผัสช่วย K2 (13-14 NO) ไม่ต่อวงจร',
+            symptom: 'เดินหน้า FWD ล็อกค้างปกติ แต่พอกดถอยหลัง REV (S3) มอเตอร์หมุนเฉพาะตอนกดค้าง ปล่อยมือแล้วดับทันที',
+            probeHint: 'ทดสอบกด REV (S3) แล้วสังเกตว่าทำไม K2 ไม่ล็อกค้างเหมือน K1',
+            explanation: 'หน้าสัมผัสช่วย Self-Holding K2 (13-14 NO) ที่ต่อขนานกับปุ่ม S3 ไม่ต่อวงจร ทำให้ K2 หลุดทันทีเมื่อปล่อยปุ่ม REV'
+        },
+        {
+            id: 'fr_k2_coil_open',
+            type: 'coil_open',
+            coilId: 'K2',
+            title: 'คอยล์แมกเนติก K2 (REV) ขาดใน',
+            symptom: 'เดินหน้า FWD ได้ปกติ แต่กด REV (S3) แล้วเงียบสนิททั้งที่วัดไฟถึงขั้ว K2_A1 ปกติ',
+            probeHint: 'ลองกด REV (S3) และเช็กว่าไฟมาถึงฝั่ง K2 หรือคอยล์ K2 ไม่ทำงาน',
+            explanation: 'ขดลวดคอยล์ K2 (A1-A2) ขาดภายใน ทำให้ไม่สามารถดูดหน้าสัมผัสเพื่อหมุนถอยหลังได้'
+        }
+    ],
+    star_delta: [
+        {
+            id: 'sd_t1_coil_open',
+            type: 'coil_open',
+            coilId: 'T1',
+            title: 'คอยล์ไทเมอร์ T1 (A1-A2) เสีย/ขาดใน',
+            symptom: 'กด START แล้วมอเตอร์สตาร์ทแบบ STAR (Y) ได้ปกติ แต่นาฬิกา Timer ไม่ยอมนับเวลาและไม่เปลี่ยนเป็น DELTA (Δ)',
+            probeHint: 'กด START แล้วสังเกตสถานะคอยล์ T1 และหน้าจอตัวเลข Timer ว่าเริ่มนับถอยหลังหรือไม่',
+            explanation: 'คอยล์ Timer T1 ขาดใน จึงไม่เริ่มนับเวลาหน่วง ส่งผลให้หน้าสัมผัส T1(15-16 NC) ค้างอยู่ที่โหมด STAR ตลอดเวลา'
+        },
+        {
+            id: 'sd_t1_no_open',
+            type: 'contact_open',
+            contactId: 'c_T1_NO',
+            title: 'หน้าสัมผัสหน่วงเวลา T1 (15-18 NO) เสียไม่ต่อ',
+            symptom: 'สตาร์ทแบบ STAR และ Timer นับถอยหลังปกติ แต่พอครบเวลา 0.0s แล้ว K3 ตัดแต่ K2 (Delta) ไม่ทำงาน (ค้าง K1 ONLY)',
+            probeHint: 'รอจน Timer นับครบ 0.0s แล้วดูว่าทำไมไฟไม่ผ่านจาก T1(15) ออก T1(18) ไปเข้า K2',
+            explanation: 'เมื่อครบเวลา T1(15-16 NC) เปิดตัด K3 ตามปกติ แต่หน้าสัมผัส T1(15-18 NO) เสียไม่ยอมปิด ทำให้ไฟไปไม่ถึงคอยล์ K2 (Delta)'
+        },
+        {
+            id: 'sd_k3_coil_open',
+            type: 'coil_open',
+            coilId: 'K3',
+            title: 'คอยล์แมกเนติก K3 (Star - Y) ขาดใน',
+            symptom: 'กด START แล้ว K1 และ Timer T1 ทำงาน แต่ไม่เข้าโหมด STAR (ขึ้น K1 ONLY) จนครบเวลาแล้วจึงกระโดดเข้า DELTA ทันที',
+            probeHint: 'กด START ช่วง 5 วินาทีแรก สังเกตว่าคอยล์ไหนที่ควรทำงานคู่กับ K1 และ T1 แต่กลับดับอยู่',
+            explanation: 'คอยล์ K3 (Star) ขาดใน ทำให้ไม่สามารถปิดจุดร่วม Star ในช่วงออกตัวได้ มอเตอร์จึงรอจนครบเวลาแล้วค่อยเข้า Delta'
+        }
+    ],
+    water_pump: [
+        {
+            id: 'wp_r2_no_open',
+            type: 'contact_open',
+            contactId: 'c_R2_NO1',
+            title: 'หน้าสัมผัสรีเลย์ลูกลอย R2 (9-5 NO) ไม่ต่อวงจร',
+            symptom: 'บิด SE ไปโหมด MAN ปั๊มเดินปกติ แต่บิดเป็น AUTO และจำลองน้ำพร่อง (Float_SW ON) ปั๊มกลับไม่ยอมเริ่มสูบน้ำ',
+            probeHint: 'บิดเป็น AUTO + เปิด Float_SW (น้ำพร่อง) แล้วเช็กไฟที่ขั้ว R2_9 เทียบกับ R2_5',
+            explanation: 'หน้าสัมผัส R2 (9-5 NO) ที่ทำหน้าที่สั่งปั๊ม K1 เดินเมื่อน้ำพร่องไม่ยอมปิดวงจร ทำให้โหมด AUTO สั่งสูบน้ำไม่ได้'
+        },
+        {
+            id: 'wp_r1_nc_open',
+            type: 'contact_open',
+            contactId: 'c_R1_NC',
+            title: 'หน้าสัมผัสรีเลย์ Flow_SW R1 (9-1 NC) ขาดใน',
+            symptom: 'โหมด AUTO น้ำพร่องปั๊มเดินได้ แต่เมื่อจำลองน้ำแห้ง (Flow_SW OFF) ตัวตั้งเวลา T1 ไม่ยอมนับเวลาป้องกันน้ำแห้ง',
+            probeHint: 'บิด AUTO + เปิด Float_SW (น้ำพร่อง) + ปิด Flow_SW (น้ำแห้ง) แล้ววัดไฟที่ R1_9 เทียบกับ R1_1',
+            explanation: 'แขนงจ่ายไฟให้ Timer T1 ต้องผ่าน R1 (9-1 NC) ขณะไม่มีน้ำไหล เมื่อหน้าสัมผัสนี้ขาดใน T1 จึงไม่ทำงานและไม่ตัดปั๊มเมื่อน้ำแห้ง'
+        },
+        {
+            id: 'wp_t1_no_open',
+            type: 'contact_open',
+            contactId: 'c_T1_NO',
+            title: 'หน้าสัมผัสไทเมอร์ T1 (1-3 NO) เสียไม่ต่อ',
+            symptom: 'โหมด AUTO น้ำแห้งครบเวลาแล้ว T1 ตัดปั๊ม K1 ได้ถูกต้อง แต่หลอดไฟแจ้งเตือน H4 (ALARM) ไม่ยอมติด',
+            probeHint: 'รอจน Timer T1 นับครบ 0.0s แล้ววัดไฟที่ขั้ว T1_1 เทียบกับ T1_3 และ H4_X1',
+            explanation: 'หน้าสัมผัส T1 (1-3 NO) สำหรับจ่ายไฟเข้าหลอด H4 (ALARM) เสียไม่ปิดเมื่อครบเวลา ทำให้ตัดปั๊มได้แต่ไม่มีไฟสัญญาณแจ้งเตือน'
+        }
+    ],
+    jogging: [
+        {
+            id: 'jog_s3_nc_open',
+            type: 'contact_open',
+            contactId: 'c_S3_NC',
+            title: 'หน้าสัมผัสปุ่ม JOG S3 (1-2 NC) ไม่ต่อวงจร',
+            symptom: 'กด JOG (S3) มอเตอร์หมุนแล้วปล่อยหยุดปกติ แต่พอกด RUN (S2) เพื่อเดินต่อเนื่อง ปล่อยมือแล้วมอเตอร์กลับดับเหมือน JOG',
+            probeHint: 'ตรวจแขนง Self-Holding ของ K1(13-14) ที่วิ่งผ่านหน้าสัมผัส NC ของปุ่ม S3 (1-2)',
+            explanation: 'เมื่อ S3(1-2 NC) เปิดขาดใน แขนงล็อกสถานะ K1(13-14) จะขาดตลอดเวลา ทำให้ปุ่ม RUN ไม่สามารถล็อกค้างได้'
+        },
+        {
+            id: 'jog_s3_no_open',
+            type: 'contact_open',
+            contactId: 'c_S3_NO',
+            title: 'หน้าสัมผัสปุ่ม JOG S3 (3-4 NO) เสียไม่ต่อ',
+            symptom: 'กด RUN (S2) เดินต่อเนื่องปกติ แต่พอกดปุ่ม JOG (S3) มอเตอร์ไม่หมุน (เงียบสนิท)',
+            probeHint: 'ลองกด S3 (JOG) แล้วตรวจสอบว่าไฟผ่านขั้ว S3_3 ออก S3_4 ไปเข้า K1(A1) หรือไม่',
+            explanation: 'หน้าสัมผัส S3(3-4 NO) ที่จ่ายไฟตรงเข้าคอยล์ K1 ตอนกด JOG เสียไม่ปิดวงจร จึงไม่สามารถเดินเครื่องแบบ JOG ได้'
+        },
+        {
+            id: 'jog_k1_coil_open',
+            type: 'coil_open',
+            coilId: 'K1',
+            title: 'คอยล์แมกเนติก K1 (A1-A2) ขาดใน',
+            symptom: 'กดได้ทั้ง RUN และ JOG ไฟเขียว H1 ติดชั่วคราว แต่คอยล์ K1 ไม่ดูดและมอเตอร์ไม่หมุนเลย',
+            probeHint: 'ไฟมาถึง K1(A1) แล้ว (สังเกตจากหลอด H1 ติดตอนกดปุ่ม) แต่คอยล์ K1 ไม่ทำงาน',
+            explanation: 'ขดลวดคอยล์ K1 ขาดภายใน ทำให้ไม่สามารถสร้างแรงดูดแม่เหล็กได้ทั้งโหมด RUN และ JOG'
+        }
+    ],
+    sequential: [
+        {
+            id: 'seq_t1_coil_open',
+            type: 'coil_open',
+            coilId: 'T1',
+            title: 'คอยล์ไทเมอร์ T1 (A1-A2) เสีย/ขาดใน',
+            symptom: 'กด START แล้วมอเตอร์ตัวที่ 1 (K1) เดินและล็อกค้างปกติ แต่ Timer ไม่ยอมนับถอยหลังและมอเตอร์ตัวที่ 2 (K2) ไม่ยอมเดินตาม',
+            probeHint: 'กด START แล้วสังเกตสถานะคอยล์ T1 และหน้าจอตัวเลขนับถอยหลัง',
+            explanation: 'คอยล์ Timer T1 ขาดใน จึงไม่เริ่มจับเวลาและไม่สั่งปิดหน้าสัมผัส T1(15-18 NO) เพื่อสตาร์ท K2'
+        },
+        {
+            id: 'seq_t1_no_open',
+            type: 'contact_open',
+            contactId: 'c_T1_NO',
+            title: 'หน้าสัมผัสหน่วงเวลา T1 (15-18 NO) เสียไม่ต่อ',
+            symptom: 'M1 (K1) เดินปกติและ Timer T1 นับถอยหลังจนครบ 0.0s แต่ M2 (K2) ยังไม่ยอมทำงาน',
+            probeHint: 'รอจน Timer นับครบ 0.0s แล้ววัดไฟที่ขั้ว T1_15 เทียบกับ T1_18 และ K2_A1',
+            explanation: 'หน้าสัมผัส T1(15-18 NO) เสียไม่ปิดเมื่อครบเวลา ทำให้ไฟ 220V ไม่สามารถจ่ายไปยังคอยล์ K2 (M2) ได้'
+        },
+        {
+            id: 'seq_k2_coil_open',
+            type: 'coil_open',
+            coilId: 'K2',
+            title: 'คอยล์แมกเนติก K2 (M2) ขาดใน',
+            symptom: 'M1 เดินและ Timer ครบเวลา 0.0s แล้ว วัดไฟที่ขั้ว K2_A1 ได้ 220 VAC ปกติ แต่ K2 ไม่ยอมดูด',
+            probeHint: 'รอครบเวลา 0.0s แล้วจิ้มวัดไฟที่ K2_A1 (ถ้าได้ 220 VAC แต่ K2 ไม่ทำงาน แสดงว่าตัวคอยล์เองเสีย)',
+            explanation: 'ขดลวดคอยล์ K2 ขาดภายใน แม้ไฟ 220V จาก T1(18) จะจ่ายมาถึง K2(A1) แล้วก็ตาม'
+        }
+    ],
+    two_station: [
+        {
+            id: 'ts_s3_nc_open',
+            type: 'contact_open',
+            contactId: 'c_S3',
+            title: 'ปุ่มหยุดจุดที่ 2 S3 (STOP 2: 1-2 NC) ขาดใน',
+            symptom: 'ไฟแดง STOP ติดปกติ แต่กด START ทั้งจุดที่ 1 (S2) และจุดที่ 2 (S4) มอเตอร์ไม่ทำงานเลย',
+            probeHint: 'เปิดเบรกเกอร์แล้ววัดไฟที่ S1_2, S3_1 เทียบกับ S3_2',
+            explanation: 'ปุ่ม STOP ทั้ง 2 จุดต่ออนุกรมกัน เมื่อ S3(1-2 NC) ขาดใน ไฟ 220V จึงไปไม่ถึงทั้ง S2 และ S4'
+        },
+        {
+            id: 'ts_s4_no_open',
+            type: 'contact_open',
+            contactId: 'c_S4',
+            title: 'ปุ่มสตาร์ทจุดที่ 2 S4 (START 2: 3-4 NO) เสียไม่ต่อ',
+            symptom: 'กด START 1 (S2) เดินเครื่องและหยุดจากทั้ง 2 จุดได้ปกติ แต่กด START 2 (S4) มอเตอร์ไม่ยอมสตาร์ท',
+            probeHint: 'เปรียบเทียบการกด S2 (จุด 1) กับ S4 (จุด 2) ที่ต่อขนานกันอยู่',
+            explanation: 'หน้าสัมผัส S4 (3-4 NO) เสียไม่ปิดเมื่อกด ทำให้สั่งสตาร์ทจากจุดที่ 2 ไม่ได้ในขณะที่จุดที่ 1 ยังใช้งานได้ปกติ'
+        },
+        {
+            id: 'ts_k1_latch_open',
+            type: 'contact_open',
+            contactId: 'c_K1_NO',
+            title: 'หน้าสัมผัสช่วย K1 (13-14 NO) ไม่ต่อวงจร',
+            symptom: 'กดสตาร์ทได้ทั้งจุดที่ 1 (S2) และจุดที่ 2 (S4) แต่พอปล่อยมือจากปุ่มมอเตอร์ดับทันทีทั้ง 2 จุด',
+            probeHint: 'สังเกตว่าทำไมกดค้างแล้วหมุนได้ทั้ง 2 จุด แต่ไม่ยอมล็อกสถานะ (Self-Holding)',
+            explanation: 'หน้าสัมผัสช่วย K1 (13-14 NO) ที่ทำหน้าที่ล็อกสถานะร่วมของทั้ง 2 จุดไม่ต่อวงจร จึงไม่สามารถเดินเครื่องต่อเนื่องได้'
+        }
+    ]
+};
+
+function getFaultScenariosForLesson(lesson) {
+    var lid = lesson ? lesson.id : 'dol';
+    return FAULT_SCENARIOS_BY_LESSON[lid] || FAULT_SCENARIOS_BY_LESSON.dol;
+}
+
+function getFaultById(lesson, faultId) {
+    var list = getFaultScenariosForLesson(lesson);
+    for (var i = 0; i < list.length; i++) {
+        if (list[i].id === faultId) return list[i];
+    }
+    return list[0] || null;
+}
+
+function probeTerminalVoltage(sim, termId) {
+    if (!sim || !termId) {
+        return { termId: termId || '', voltage: '0 VAC', state: 'OFF', detail: 'ยังไม่ได้เลือกจุดวัด' };
+    }
+    if (!sim.powerOn) {
+        return { termId: termId, voltage: '0 VAC', state: 'OFF', detail: 'เบรกเกอร์ปิดอยู่ — เปิดเบรกเกอร์ 220V ก่อนวัดแรงดัน' };
+    }
+    if (sim.shortCircuit) {
+        return { termId: termId, voltage: 'SHORT!', state: 'DANGER', detail: 'ตรวจพบการลัดวงจร L ชน N' };
+    }
+    if (sim.liveNodes && sim.liveNodes[termId]) {
+        return { termId: termId, voltage: '220 VAC', state: 'LIVE', detail: 'มีไฟเลี้ยง (Live 220VAC)' };
+    }
+    if (sim.neutralNodes && sim.neutralNodes[termId]) {
+        return { termId: termId, voltage: '0 VAC', state: 'NEUTRAL', detail: 'ต่อถึงสายนิวทรัล (N · 0V)' };
+    }
+    return { termId: termId, voltage: '0 VAC', state: 'OPEN', detail: 'ไฟมาไม่ถึง / วงจรเปิด (Open Circuit)' };
+}
+
+function checkTroubleshootingDiagnosis(activeFault, chosenFaultId) {
+    if (!activeFault) {
+        return { correct: false, message: 'ไม่พบโจทย์อาการเสียในบทเรียนนี้' };
+    }
+    if (!chosenFaultId) {
+        return { correct: false, message: 'กรุณาเลือกสาเหตุของจุดเสียก่อนส่งคำวินิจฉัย' };
+    }
+    if (activeFault.id === chosenFaultId) {
+        return {
+            correct: true,
+            message: 'วินิจฉัยถูกต้อง! ซ่อมจุดเสียเรียบร้อยแล้ว — ลองกดปุ่มควบคุมเพื่อทดสอบว่าวงจรกลับมาทำงานปกติ',
+            explanation: activeFault.explanation
+        };
+    }
+    return {
+        correct: false,
+        message: 'ยังไม่ตรงกับจุดเสียจริง — ' + activeFault.probeHint
+    };
 }

@@ -584,3 +584,53 @@ test('Power Wiring 3-Phase (Phase 2): สายกำลังเฉลยทุ
 
     sim.appState.boardStyle = 'schematic';
 });
+
+test('Troubleshooting Mode: ฉีดจุดเสียจำลอง (Contact/Coil Open), วัดแรงดันด้วย Voltage Probe และซ่อมเมื่อวินิจฉัยถูก', () => {
+    const dol = plain(sim.getLessonById('dol'));
+
+    // 1. DOL: K1(13-14 NO) ขาด -> กด START ติด แต่ปล่อยมือแล้วดับ
+    const latchFault = plain(sim.getFaultById(dol, 'dol_latch_open'));
+    const sStart = plain(sim.solveCircuit(dol, dol.solutionWires, { powerOn: true, startPressed: true }, {}, null, latchFault));
+    const sHold = plain(sim.solveCircuit(dol, dol.solutionWires, { powerOn: true, startPressed: false }, sStart.coils, null, latchFault));
+    assert.equal(sStart.coils.K1, true);
+    assert.equal(sHold.coils.K1, false);
+
+    // 2. DOL: F2(95-96 NC) ขาด -> วัดไฟที่ F2_95 ได้ 220 VAC (LIVE) แต่ F2_96 ได้ 0 VAC (OPEN)
+    const f2Fault = plain(sim.getFaultById(dol, 'dol_f2_nc_open'));
+    const sF2 = plain(sim.solveCircuit(dol, dol.solutionWires, { powerOn: true }, {}, null, f2Fault));
+    assert.equal(plain(sim.probeTerminalVoltage(sF2, 'F2_95')).state, 'LIVE');
+    assert.equal(plain(sim.probeTerminalVoltage(sF2, 'F2_96')).state, 'OPEN');
+
+    // 3. Star-Delta: คอยล์ T1 ขาด -> เข้า STAR (K1+K3) แต่ T1 ไม่ทำงาน
+    const sd = plain(sim.getLessonById('star_delta'));
+    const t1Fault = plain(sim.getFaultById(sd, 'sd_t1_coil_open'));
+    const sSd = plain(sim.solveCircuit(sd, sd.solutionWires, { powerOn: true, startPressed: true }, {}, null, t1Fault));
+    assert.equal(sSd.coils.K1, true);
+    assert.equal(sSd.coils.K3, true);
+    assert.equal(sSd.coils.T1, false);
+
+    // 4. UI & Diagnosis Flow
+    sim.switchLesson('dol');
+    sim.setLabMode('troubleshoot');
+    sim.appState.faultIndexByLesson.dol = 0; // dol_latch_open
+    sim.appState.powerOn = true;
+    sim.handleTerminalClick('F2_95'); // โหมดซ่อมบำรุง: คลิกขั้ว = วัดไฟ
+    assert.equal(sim.appState.probedTerminal, 'F2_95');
+
+    const tsHtml = sim.renderAppHtml();
+    assert.match(tsHtml, /class="ts-panel"/);
+    assert.match(tsHtml, /220 VAC/);
+
+    // ตอบผิด -> ไม่ซ่อม
+    sim.appState.selectedDiagnosisId = 'dol_f2_nc_open';
+    assert.equal(plain(sim.submitTroubleshootingDiagnosis()).correct, false);
+    assert.equal(sim.appState.faultRepaired, false);
+
+    // ตอบถูก -> ซ่อมเรียบร้อย (faultRepaired = true)
+    sim.appState.selectedDiagnosisId = 'dol_latch_open';
+    assert.equal(plain(sim.submitTroubleshootingDiagnosis()).correct, true);
+    assert.equal(sim.appState.faultRepaired, true);
+    assert.equal(sim.currentActiveFault(dol), null);
+
+    sim.setLabMode('preset');
+});

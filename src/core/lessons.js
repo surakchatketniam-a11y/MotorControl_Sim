@@ -36,6 +36,8 @@ var LESSONS = [
         shortTitle: 'DOL สตาร์ททางตรง',
         title: 'วงจรสตาร์ทมอเตอร์ทางตรง (Direct On-Line + Self-Holding + Pilot Lamp)',
         description: 'ฝึกต่อสายวงจรควบคุม 220VAC ผ่านโอเวอร์โหลด F2 (95-96/97-98), ปุ่มหยุด S1, ปุ่มสตาร์ท S2, คอนแทคช่วย K1 และหลอดไฟสัญญาณ H1/H2/H3',
+        howItWorks: 'กดปุ่ม START เพื่อจ่ายไฟให้แมกเนติกทำงานและล็อกสถานะเดินเครื่องต่อเนื่องเอง (Self-Holding) จนกว่าจะกดปุ่ม STOP หรือเกิดกระแสเกินจนโอเวอร์โหลดตัดวงจร พร้อมไฟสัญญาณบอกสถานะ RUN / STOP / TRIP',
+        realWorldUse: 'ปั๊มน้ำขนาดเล็ก-กลาง (≤ 5 HP), พัดลมระบายอากาศโรงงาน, เครื่องเป่าลม (Blower) และเครื่องจักรทั่วไปที่ไม่ต้องลดกระแสสตาร์ท',
         hasReverse: false,
         hasTimer: false,
         controls: { start: true, stop: true, reverse: false, overload: true, timer: false, selector: false, sensors: false },
@@ -112,6 +114,8 @@ var LESSONS = [
         shortTitle: 'กลับทางหมุน FWD/REV',
         title: 'วงจรกลับทางหมุนมอเตอร์ (Forward / Reverse + Interlock + Pilot Lamp)',
         description: 'ฝึกต่อวงจรหมุนตามเข็ม (K1) และทวนเข็ม (K2) พร้อม NC Interlock (21-22) และต่อหลอดไฟสัญญาณ H1 (RUN), H2 (STOP), H3 (TRIP)',
+        howItWorks: 'ควบคุมมอเตอร์ให้หมุนได้ 2 ทิศทาง (เดินหน้า-ถอยหลัง) โดยสลับคู่เฟสไฟ 3 เฟส และมีระบบ Interlock ป้องกันไม่ให้คอยล์ทั้งสองทำงานพร้อมกันจนเกิดลัดวงจร ต้องกด STOP ก่อนเปลี่ยนทิศทาง',
+        realWorldUse: 'รอกไฟฟ้า/เครนยกของ (ขึ้น-ลง), ประตูม้วน/ประตูรั้วโรงงานอัตโนมัติ, ลิฟต์ขนส่งสินค้า และเครื่องจักรที่ต้องเคลื่อนที่ไป-กลับ',
         hasReverse: true,
         hasTimer: false,
         controls: { start: true, stop: true, reverse: true, overload: true, timer: false, selector: false, sensors: false },
@@ -230,6 +234,8 @@ var LESSONS = [
         shortTitle: 'Star-Delta (Y-Δ)',
         title: 'วงจรควบคุมมอเตอร์แบบ Star-Delta (Y-Δ) พร้อม Timer T1 และ Pilot Lamp',
         description: 'ฝึกต่อวงจร K1 (Main), Timer T1 (15-16 NC / 15-18 NO), K3 (Star), K2 (Delta) พร้อม Interlock และหลอดไฟสัญญาณ H1/H2/H3',
+        howItWorks: 'ออกตัวมอเตอร์ด้วยการต่อขดลวดแบบ Star (Y) เพื่อลดกระแสสตาร์ทลงเหลือ 1/3 ป้องกันไฟตกในโรงงาน จากนั้น Timer จะนับเวลาแล้วสลับเข้าสู่โหมด Delta (Δ) เพื่อเดินเครื่องเต็มกำลังโดยอัตโนมัติ',
+        realWorldUse: 'มอเตอร์ขนาดใหญ่ (≥ 7.5–10 HP) เช่น ปั๊มน้ำอุตสาหกรรมขนาดใหญ่, เครื่องอัดอากาศ (Air Compressor), พัดลมหอยโข่ง และเครื่องโม่/เครื่องบด',
         hasReverse: false,
         hasTimer: true,
         timerLabel: 'Timer T1 (หน่วงเปลี่ยน Y → Δ)',
@@ -346,6 +352,8 @@ var LESSONS = [
         shortTitle: 'ปั๊มน้ำ MAN/AUTO + Dry-Run',
         title: 'วงจรควบคุมปั๊มน้ำ MAN/AUTO พร้อมป้องกันน้ำแห้ง (Flow_SW + Float_SW + Timer T1 + ALARM)',
         description: 'ฝึกต่อวงจรปั๊มน้ำ 2 โหมด (MAN/AUTO) ทำงานร่วมกับรีเลย์ R1 (Flow_SW 24VAC), R2 (Float_SW 24VAC), Timer T1 (8-5 NC / 1-3 NO) ตัดปั๊มและแจ้งเตือน ALARM เมื่อน้ำแห้ง',
+        howItWorks: 'เลือกโหมดควบคุมด้วยมือ (MAN) หรืออัตโนมัติ (AUTO) ตามระดับน้ำจากลูกลอย หากปั๊มเดินแล้วไม่มีน้ำไหลผ่าน Flow Switch เกินเวลาที่ตั้งไว้ Timer จะสั่งตัดปั๊มและแจ้งเตือน ALARM เพื่อป้องกันปั๊มไหม้',
+        realWorldUse: 'ระบบสูบน้ำขึ้นถังพักอาคารสูง/หอพัก, ระบบรดน้ำเกษตรอัตโนมัติ, ปั๊มบาดาล และระบบจ่ายน้ำในโรงงานที่เสี่ยงน้ำแห้งบ่อ',
         hasReverse: false,
         hasTimer: true,
         timerLabel: 'Timer T1 (หน่วงจับน้ำแห้ง Dry-Run)',
@@ -482,6 +490,287 @@ var LESSONS = [
             'ขั้นที่ 4 (หลอด ALARM เมื่อครบเวลา): จัมพ์ T1(A1) → T1(1 NO) และต่อ T1(3 NO) → H4(X1) เพื่อให้ไฟ ALARM ติดค้างเมื่อครบเวลาและตัดปั๊มแล้ว',
             'ขั้นที่ 5 (หลอด OFF, OL และสายนิวทรัล): ต่อ L → K1(21-22 NC) → H2(X1), ต่อ L → OL(97-98 NO) → H3(X1) และรวมสาย A2 ของ K1/T1 กับ X2 ของ H1–H4 กลับเข้า N'
         ]
+    },
+    {
+        id: 'jogging',
+        number: '05',
+        category: 'ควบคุมมอเตอร์พื้นฐาน',
+        difficulty: 'พื้นฐาน',
+        shortTitle: 'Jogging กดติดปล่อยดับ',
+        title: 'วงจรควบคุมมอเตอร์แบบ Jogging / Inching + เดินต่อเนื่อง (RUN / JOG)',
+        description: 'ฝึกต่อวงจรแยกโหมดเดินต่อเนื่องผ่าน S2 (RUN + Self-Holding) และโหมดกดติด-ปล่อยดับผ่านปุ่ม S3 (JOG Double-Pole NO 3-4 / NC 1-2) สำหรับตั้งแนวเครื่องจักร',
+        howItWorks: 'รองรับ 2 รูปแบบในตู้เดียว: กดปุ่ม RUN เพื่อเดินเครื่องต่อเนื่อง และกดปุ่ม JOG เพื่อขยับมอเตอร์ทีละนิดเฉพาะตอนกดค้าง เมื่อปล่อยมือมอเตอร์จะหยุดทันทีโดยไม่ล็อกค้าง',
+        realWorldUse: 'การตั้งแนวชิ้นงานบนเครื่องกลึง/เครื่องกัด, การจัดตำแหน่งสายพานลำเลียง, เครื่องพิมพ์/เครื่องบรรจุภัณฑ์ และงานซ่อมบำรุงที่ต้องทดสอบขยับเครื่องสั้นๆ',
+        hasReverse: false,
+        hasTimer: false,
+        controls: { start: true, stop: true, reverse: false, jog: true, overload: true, timer: false, selector: false, sensors: false },
+        components: [
+            { id: 'PWR', kind: 'power', label: '220VAC', sub: 'Supply', x: 20, y: 30, w: 102, h: 120 },
+            { id: 'F2', kind: 'overload', label: 'F2 (OL)', sub: '95-96 / 97-98', x: 132, y: 30, w: 160, h: 120 },
+            { id: 'S1', kind: 'stop', label: 'S1 (STOP)', sub: 'NC 1-2', x: 302, y: 30, w: 104, h: 120 },
+            { id: 'S2', kind: 'start', label: 'S2 (RUN)', sub: 'NO 3-4', x: 416, y: 30, w: 104, h: 120 },
+            { id: 'S3', kind: 'jog', label: 'S3 (JOG)', sub: 'NC 1-2 / NO 3-4', x: 530, y: 30, w: 152, h: 120 }
+        ].concat(PILOT_LAMP_COMPONENTS, [
+            { id: 'K1', kind: 'contactor', label: 'K1 (Main)', sub: 'Magnetic Contactor', x: 260, y: 305, w: 320, h: 186 }
+        ]),
+        terminals: [
+            { id: 'L', comp: 'PWR', label: 'L', x: 48, y: 132, role: 'live' },
+            { id: 'N', comp: 'PWR', label: 'N', x: 94, y: 132, role: 'neutral' },
+            { id: 'F2_95', comp: 'F2', label: '95', x: 156, y: 132 },
+            { id: 'F2_96', comp: 'F2', label: '96', x: 192, y: 132 },
+            { id: 'F2_97', comp: 'F2', label: '97', x: 230, y: 132 },
+            { id: 'F2_98', comp: 'F2', label: '98', x: 268, y: 132 },
+            { id: 'S1_1', comp: 'S1', label: '1', x: 332, y: 132 },
+            { id: 'S1_2', comp: 'S1', label: '2', x: 376, y: 132 },
+            { id: 'S2_3', comp: 'S2', label: '3', x: 446, y: 132 },
+            { id: 'S2_4', comp: 'S2', label: '4', x: 490, y: 132 },
+            { id: 'S3_1', comp: 'S3', label: '1(NC)', x: 552, y: 132 },
+            { id: 'S3_2', comp: 'S3', label: '2(NC)', x: 588, y: 132 },
+            { id: 'S3_3', comp: 'S3', label: '3(NO)', x: 626, y: 132 },
+            { id: 'S3_4', comp: 'S3', label: '4(NO)', x: 662, y: 132 }
+        ].concat(PILOT_LAMP_TERMINALS, [
+            { id: 'K1_13', comp: 'K1', label: '13(NO)', x: 308, y: 340 },
+            { id: 'K1_14', comp: 'K1', label: '14(NO)', x: 376, y: 340 },
+            { id: 'K1_21', comp: 'K1', label: '21(NC)', x: 464, y: 340 },
+            { id: 'K1_22', comp: 'K1', label: '22(NC)', x: 532, y: 340 },
+            { id: 'K1_A1', comp: 'K1', label: 'A1', x: 360, y: 474 },
+            { id: 'K1_A2', comp: 'K1', label: 'A2', x: 480, y: 474 }
+        ]),
+        contacts: [
+            { id: 'c_F2', from: 'F2_95', to: 'F2_96', type: 'overload_nc' },
+            { id: 'c_F2_NO', from: 'F2_97', to: 'F2_98', type: 'overload_no' },
+            { id: 'c_S1', from: 'S1_1', to: 'S1_2', type: 'stop_nc' },
+            { id: 'c_S2', from: 'S2_3', to: 'S2_4', type: 'start_no' },
+            { id: 'c_S3_NC', from: 'S3_1', to: 'S3_2', type: 'jog_nc' },
+            { id: 'c_S3_NO', from: 'S3_3', to: 'S3_4', type: 'jog_no' },
+            { id: 'c_K1_NO', from: 'K1_13', to: 'K1_14', type: 'coil_no', coil: 'K1' },
+            { id: 'c_K1_NC', from: 'K1_21', to: 'K1_22', type: 'coil_nc', coil: 'K1' }
+        ],
+        coils: [
+            { id: 'K1', a1: 'K1_A1', a2: 'K1_A2', name: 'K1 (Main)' }
+        ],
+        lamps: PILOT_LAMPS,
+        solutionWires: [
+            { from: 'L', to: 'F2_95', color: 'live' },
+            { from: 'F2_96', to: 'S1_1', color: 'live' },
+            { from: 'S1_2', to: 'S2_3', color: 'live' },
+            // แขนง Self-Holding ผ่าน S3(1-2 NC) เพื่อตัดล็อกเวลา JOG
+            { from: 'S2_3', to: 'K1_13', color: 'live' },
+            { from: 'K1_14', to: 'S3_1', color: 'live' },
+            { from: 'S3_2', to: 'S2_4', color: 'live' },
+            // แขนง JOG ตรงผ่าน S3(3-4 NO)
+            { from: 'S2_3', to: 'S3_3', color: 'live' },
+            { from: 'S3_4', to: 'K1_A1', color: 'live' },
+            { from: 'S2_4', to: 'K1_A1', color: 'live' },
+            { from: 'K1_A2', to: 'N', color: 'neutral' },
+            // Pilot Lamps
+            { from: 'K1_A1', to: 'H1_X1', color: 'live' },
+            { from: 'F2_96', to: 'K1_21', color: 'live' },
+            { from: 'K1_22', to: 'H2_X1', color: 'live' },
+            { from: 'F2_95', to: 'F2_97', color: 'live' },
+            { from: 'F2_98', to: 'H3_X1', color: 'live' },
+            { from: 'H1_X2', to: 'H2_X2', color: 'neutral' },
+            { from: 'H2_X2', to: 'H3_X2', color: 'neutral' },
+            { from: 'H1_X2', to: 'N', color: 'neutral' }
+        ],
+        hints: [
+            'ขั้นที่ 1 (สายเมนเข้าอุปกรณ์ป้องกัน): ต่อ L → F2(95), F2(96) → S1(1) และ S1(2) → S2(3)',
+            'ขั้นที่ 2 (เดินต่อเนื่อง RUN): ต่อ S2(4) → K1(A1) และ K1(A2) → N',
+            'ขั้นที่ 3 (ล็อกสถานะผ่าน JOG NC): ต่อ S2(3) → K1(13), K1(14) → S3(1 NC) และ S3(2 NC) → S2(4) เพื่อให้ JOG ตัดล็อกได้',
+            'ขั้นที่ 4 (ปุ่ม JOG กดติดปล่อยดับ): ต่อ S2(3) → S3(3 NO) และ S3(4 NO) → K1(A1)',
+            'ขั้นที่ 5 (หลอดไฟ H1/H2/H3): ต่อ K1(A1) → H1(X1), F2(96) → K1(21-22 NC) → H2(X1), F2(95) → F2(97-98) → H3(X1) และรวม X2 เข้า N'
+        ]
+    },
+    {
+        id: 'sequential',
+        number: '06',
+        category: 'ระบบอัตโนมัติและปั๊มน้ำ',
+        difficulty: 'กลาง',
+        shortTitle: 'สตาร์ทเรียงลำดับ M1→M2',
+        title: 'วงจรสตาร์ทมอเตอร์เรียงลำดับอัตโนมัติ (Auto Sequential Control: K1 → Timer T1 → K2)',
+        description: 'ฝึกต่อวงจรสายพานลำเลียง 2 ตัว: กด START แล้วมอเตอร์ตัวที่ 1 (K1) เดินทันทีพร้อมนับเวลา Timer T1 เมื่อครบเวลาสั่งมอเตอร์ตัวที่ 2 (K2) เดินตามอัตโนมัติ',
+        howItWorks: 'กด START ครั้งเดียวมอเตอร์ตัวที่ 1 จะเริ่มเดินก่อนพร้อมให้ Timer นับเวลาหน่วง เมื่อครบเวลาจึงสั่งสตาร์ทมอเตอร์ตัวที่ 2 ตามอัตโนมัติ เพื่อลดกระแสพีคและป้องกันวัสดุติดขัดระหว่างเครื่อง',
+        realWorldUse: 'ระบบสายพานลำเลียงหลายช่วงในโรงงานผลิต/โรงสี, พัดลมระบายความร้อน+เครื่องจักรหลัก, และระบบป้อนวัตถุดิบที่ต้องให้เครื่องปลายทางเดินก่อน',
+        hasReverse: false,
+        hasTimer: true,
+        timerLabel: 'Timer T1 (หน่วงสตาร์ท M2 หลัง M1)',
+        motorTitle: 'มอเตอร์ M1 + M2',
+        motorSub: 'Sequential Conveyors',
+        controls: { start: true, stop: true, reverse: false, overload: true, timer: true, selector: false, sensors: false },
+        components: [
+            { id: 'PWR', kind: 'power', label: '220VAC', sub: 'Control Supply', x: 24, y: 30, w: 124, h: 120 },
+            { id: 'F2', kind: 'overload', label: 'F2 (OL)', sub: 'NC 95-96 / NO 97-98', x: 164, y: 30, w: 176, h: 120 },
+            { id: 'S1', kind: 'stop', label: 'S1 (STOP)', sub: 'NC 1-2', x: 356, y: 30, w: 148, h: 120 },
+            { id: 'S2', kind: 'start', label: 'S2 (START)', sub: 'NO 3-4', x: 520, y: 30, w: 148, h: 120 }
+        ].concat(PILOT_LAMP_COMPONENTS, [
+            { id: 'K1', kind: 'contactor', label: 'K1 (Motor 1)', sub: 'สายพานตัวที่ 1 · 13-14 NO · 21-22 NC', x: 40, y: 305, w: 280, h: 186 },
+            { id: 'T1', kind: 'timer', label: 'T1 (Timer)', sub: 'หน่วงเวลา M1 → M2', x: 356, y: 305, w: 248, h: 186 },
+            { id: 'K2', kind: 'contactor', label: 'K2 (Motor 2)', sub: 'สายพานตัวที่ 2 · 13-14 NO', x: 640, y: 305, w: 280, h: 186 }
+        ]),
+        terminals: [
+            { id: 'L', comp: 'PWR', label: 'L', x: 58, y: 132, role: 'live' },
+            { id: 'N', comp: 'PWR', label: 'N', x: 114, y: 132, role: 'neutral' },
+            { id: 'F2_95', comp: 'F2', label: '95', x: 192, y: 132 },
+            { id: 'F2_96', comp: 'F2', label: '96', x: 232, y: 132 },
+            { id: 'F2_97', comp: 'F2', label: '97', x: 272, y: 132 },
+            { id: 'F2_98', comp: 'F2', label: '98', x: 312, y: 132 },
+            { id: 'S1_1', comp: 'S1', label: '1', x: 398, y: 132 },
+            { id: 'S1_2', comp: 'S1', label: '2', x: 462, y: 132 },
+            { id: 'S2_3', comp: 'S2', label: '3', x: 562, y: 132 },
+            { id: 'S2_4', comp: 'S2', label: '4', x: 626, y: 132 }
+        ].concat(PILOT_LAMP_TERMINALS, [
+            { id: 'K1_13', comp: 'K1', label: '13(NO)', x: 84, y: 340 },
+            { id: 'K1_14', comp: 'K1', label: '14(NO)', x: 148, y: 340 },
+            { id: 'K1_21', comp: 'K1', label: '21(NC)', x: 214, y: 340 },
+            { id: 'K1_22', comp: 'K1', label: '22(NC)', x: 278, y: 340 },
+            { id: 'K1_A1', comp: 'K1', label: 'A1', x: 120, y: 474 },
+            { id: 'K1_A2', comp: 'K1', label: 'A2', x: 240, y: 474 },
+            { id: 'T1_15', comp: 'T1', label: '15(C)', x: 432, y: 340 },
+            { id: 'T1_18', comp: 'T1', label: '18(NO)', x: 528, y: 340 },
+            { id: 'T1_A1', comp: 'T1', label: 'A1', x: 432, y: 474 },
+            { id: 'T1_A2', comp: 'T1', label: 'A2', x: 528, y: 474 },
+            { id: 'K2_13', comp: 'K2', label: '13(NO)', x: 720, y: 340 },
+            { id: 'K2_14', comp: 'K2', label: '14(NO)', x: 840, y: 340 },
+            { id: 'K2_A1', comp: 'K2', label: 'A1', x: 720, y: 474 },
+            { id: 'K2_A2', comp: 'K2', label: 'A2', x: 840, y: 474 }
+        ]),
+        contacts: [
+            { id: 'c_F2', from: 'F2_95', to: 'F2_96', type: 'overload_nc' },
+            { id: 'c_F2_NO', from: 'F2_97', to: 'F2_98', type: 'overload_no' },
+            { id: 'c_S1', from: 'S1_1', to: 'S1_2', type: 'stop_nc' },
+            { id: 'c_S2', from: 'S2_3', to: 'S2_4', type: 'start_no' },
+            { id: 'c_K1_NO', from: 'K1_13', to: 'K1_14', type: 'coil_no', coil: 'K1' },
+            { id: 'c_K1_NC', from: 'K1_21', to: 'K1_22', type: 'coil_nc', coil: 'K1' },
+            { id: 'c_T1_NO', from: 'T1_15', to: 'T1_18', type: 'timer_no' },
+            { id: 'c_K2_NO', from: 'K2_13', to: 'K2_14', type: 'coil_no', coil: 'K2' }
+        ],
+        coils: [
+            { id: 'K1', a1: 'K1_A1', a2: 'K1_A2', name: 'K1 (M1)' },
+            { id: 'T1', a1: 'T1_A1', a2: 'T1_A2', name: 'T1 (Timer)' },
+            { id: 'K2', a1: 'K2_A1', a2: 'K2_A2', name: 'K2 (M2)' }
+        ],
+        lamps: PILOT_LAMPS,
+        solutionWires: [
+            { from: 'L', to: 'F2_95', color: 'live' },
+            { from: 'F2_96', to: 'S1_1', color: 'live' },
+            { from: 'S1_2', to: 'S2_3', color: 'live' },
+            { from: 'S2_3', to: 'K1_13', color: 'live' },
+            { from: 'S2_4', to: 'K1_14', color: 'live' },
+            { from: 'S2_4', to: 'K1_A1', color: 'live' },
+            // จ่ายไฟให้ Timer T1 พร้อม K1 และต่อแขนง T1(15-18 NO) -> K2(A1)
+            { from: 'K1_14', to: 'T1_A1', color: 'live' },
+            { from: 'K1_14', to: 'T1_15', color: 'live' },
+            { from: 'T1_18', to: 'K2_A1', color: 'live' },
+            // นิวทรัลคอยล์
+            { from: 'K1_A2', to: 'T1_A2', color: 'neutral' },
+            { from: 'T1_A2', to: 'K2_A2', color: 'neutral' },
+            { from: 'K1_A2', to: 'N', color: 'neutral' },
+            // Pilot Lamps
+            { from: 'K1_A1', to: 'H1_X1', color: 'live' },
+            { from: 'F2_96', to: 'K1_21', color: 'live' },
+            { from: 'K1_22', to: 'H2_X1', color: 'live' },
+            { from: 'F2_95', to: 'F2_97', color: 'live' },
+            { from: 'F2_98', to: 'H3_X1', color: 'live' },
+            { from: 'H1_X2', to: 'H2_X2', color: 'neutral' },
+            { from: 'H2_X2', to: 'H3_X2', color: 'neutral' },
+            { from: 'H1_X2', to: 'N', color: 'neutral' }
+        ],
+        hints: [
+            'ขั้นที่ 1 (วงจรมอเตอร์ตัวที่ 1 — K1): ต่อ L → F2(95-96) → S1(1-2) → S2(3-4) ขนาน K1(13-14) → K1(A1)',
+            'ขั้นที่ 2 (ไทเมอร์ T1 หน่วงเวลา): จัมพ์ไฟจากหลังปุ่มสตาร์ท K1(14) → T1(A1) และ K1(14) → T1(15 C)',
+            'ขั้นที่ 3 (มอเตอร์ตัวที่ 2 — K2): ต่อจากขั้วหน่วงเวลาเปิด T1(18 NO) → K2(A1) และรวมสาย A2 ของ K1, T1, K2 กลับเข้า N',
+            'ขั้นที่ 4 (หลอดไฟ RUN/STOP/TRIP): ต่อ K1(A1) → H1(X1), F2(96) → K1(21-22 NC) → H2(X1), F2(95) → F2(97-98) → H3(X1) และรวม X2 เข้า N'
+        ]
+    },
+    {
+        id: 'two_station',
+        number: '07',
+        category: 'ควบคุมมอเตอร์พื้นฐาน',
+        difficulty: 'พื้นฐาน',
+        shortTitle: 'ควบคุม 2 จุด (2-Station)',
+        title: 'วงจรควบคุมมอเตอร์จาก 2 จุด (2-Station Start/Stop Control)',
+        description: 'ฝึกต่อปุ่มหยุด STOP 2 จุด (S1, S3) แบบอนุกรมกัน และปุ่มสตาร์ท START 2 จุด (S2, S4) แบบขนานกันพร้อมหน้าสัมผัสล็อกสถานะ K1(13-14) และหลอดไฟ H1/H2/H3',
+        howItWorks: 'สั่งเปิดหรือหยุดมอเตอร์ได้จากทั้งหน้าตู้คอนโทรลและสวิตช์ระยะไกล โดยปุ่ม STOP ทั้ง 2 จุดต่ออนุกรมกัน (กดจุดไหนก็ตัดไฟทันที) และปุ่ม START ทั้ง 2 จุดต่อขนานกันเพื่อสั่งเดินเครื่องได้ทั้งสองฝั่ง',
+        realWorldUse: 'สายพานลำเลียงยาวที่มีปุ่มกดหัว-ท้าย, เครื่องจักรขนาดใหญ่ที่มีผู้ปฏิบัติงาน 2 ฝั่ง, และปั๊มน้ำที่ควบคุมได้ทั้งหน้าห้องเครื่องและชั้นบนอาคาร',
+        hasReverse: false,
+        hasTimer: false,
+        controls: { start: true, stop: true, reverse: false, twoStation: true, overload: true, timer: false, selector: false, sensors: false },
+        components: [
+            { id: 'PWR', kind: 'power', label: '220VAC', sub: 'Supply', x: 16, y: 30, w: 90, h: 120 },
+            { id: 'F2', kind: 'overload', label: 'F2 (OL)', sub: '95-96 / 97-98', x: 114, y: 30, w: 146, h: 120 },
+            { id: 'S1', kind: 'stop', label: 'S1 (STOP 1)', sub: 'NC 1-2', x: 268, y: 30, w: 96, h: 120 },
+            { id: 'S3', kind: 'stop', label: 'S3 (STOP 2)', sub: 'NC 1-2', x: 372, y: 30, w: 96, h: 120 },
+            { id: 'S2', kind: 'start', label: 'S2 (START 1)', sub: 'NO 3-4', x: 476, y: 30, w: 96, h: 120 },
+            { id: 'S4', kind: 'start', label: 'S4 (START 2)', sub: 'NO 3-4', x: 580, y: 30, w: 96, h: 120 }
+        ].concat(PILOT_LAMP_COMPONENTS, [
+            { id: 'K1', kind: 'contactor', label: 'K1 (Main)', sub: 'Magnetic Contactor', x: 260, y: 305, w: 320, h: 186 }
+        ]),
+        terminals: [
+            { id: 'L', comp: 'PWR', label: 'L', x: 42, y: 132, role: 'live' },
+            { id: 'N', comp: 'PWR', label: 'N', x: 80, y: 132, role: 'neutral' },
+            { id: 'F2_95', comp: 'F2', label: '95', x: 134, y: 132 },
+            { id: 'F2_96', comp: 'F2', label: '96', x: 168, y: 132 },
+            { id: 'F2_97', comp: 'F2', label: '97', x: 204, y: 132 },
+            { id: 'F2_98', comp: 'F2', label: '98', x: 238, y: 132 },
+            { id: 'S1_1', comp: 'S1', label: '1', x: 294, y: 132 },
+            { id: 'S1_2', comp: 'S1', label: '2', x: 338, y: 132 },
+            { id: 'S3_1', comp: 'S3', label: '1', x: 398, y: 132 },
+            { id: 'S3_2', comp: 'S3', label: '2', x: 442, y: 132 },
+            { id: 'S2_3', comp: 'S2', label: '3', x: 502, y: 132 },
+            { id: 'S2_4', comp: 'S2', label: '4', x: 546, y: 132 },
+            { id: 'S4_3', comp: 'S4', label: '3', x: 606, y: 132 },
+            { id: 'S4_4', comp: 'S4', label: '4', x: 650, y: 132 }
+        ].concat(PILOT_LAMP_TERMINALS, [
+            { id: 'K1_13', comp: 'K1', label: '13(NO)', x: 308, y: 340 },
+            { id: 'K1_14', comp: 'K1', label: '14(NO)', x: 376, y: 340 },
+            { id: 'K1_21', comp: 'K1', label: '21(NC)', x: 464, y: 340 },
+            { id: 'K1_22', comp: 'K1', label: '22(NC)', x: 532, y: 340 },
+            { id: 'K1_A1', comp: 'K1', label: 'A1', x: 360, y: 474 },
+            { id: 'K1_A2', comp: 'K1', label: 'A2', x: 480, y: 474 }
+        ]),
+        contacts: [
+            { id: 'c_F2', from: 'F2_95', to: 'F2_96', type: 'overload_nc' },
+            { id: 'c_F2_NO', from: 'F2_97', to: 'F2_98', type: 'overload_no' },
+            { id: 'c_S1', from: 'S1_1', to: 'S1_2', type: 'stop_nc' },
+            { id: 'c_S3', from: 'S3_1', to: 'S3_2', type: 'stop2_nc' },
+            { id: 'c_S2', from: 'S2_3', to: 'S2_4', type: 'start_no' },
+            { id: 'c_S4', from: 'S4_3', to: 'S4_4', type: 'start2_no' },
+            { id: 'c_K1_NO', from: 'K1_13', to: 'K1_14', type: 'coil_no', coil: 'K1' },
+            { id: 'c_K1_NC', from: 'K1_21', to: 'K1_22', type: 'coil_nc', coil: 'K1' }
+        ],
+        coils: [
+            { id: 'K1', a1: 'K1_A1', a2: 'K1_A2', name: 'K1 (Main)' }
+        ],
+        lamps: PILOT_LAMPS,
+        solutionWires: [
+            { from: 'L', to: 'F2_95', color: 'live' },
+            { from: 'F2_96', to: 'S1_1', color: 'live' },
+            // อนุกรม STOP 1 (S1) -> STOP 2 (S3)
+            { from: 'S1_2', to: 'S3_1', color: 'live' },
+            // ขนาน START 1 (S2) || START 2 (S4) || K1 (13-14)
+            { from: 'S3_2', to: 'S2_3', color: 'live' },
+            { from: 'S2_3', to: 'S4_3', color: 'live' },
+            { from: 'S2_3', to: 'K1_13', color: 'live' },
+            { from: 'S2_4', to: 'S4_4', color: 'live' },
+            { from: 'S2_4', to: 'K1_14', color: 'live' },
+            { from: 'S2_4', to: 'K1_A1', color: 'live' },
+            { from: 'K1_A2', to: 'N', color: 'neutral' },
+            // Pilot Lamps
+            { from: 'K1_A1', to: 'H1_X1', color: 'live' },
+            { from: 'F2_96', to: 'K1_21', color: 'live' },
+            { from: 'K1_22', to: 'H2_X1', color: 'live' },
+            { from: 'F2_95', to: 'F2_97', color: 'live' },
+            { from: 'F2_98', to: 'H3_X1', color: 'live' },
+            { from: 'H1_X2', to: 'H2_X2', color: 'neutral' },
+            { from: 'H2_X2', to: 'H3_X2', color: 'neutral' },
+            { from: 'H1_X2', to: 'N', color: 'neutral' }
+        ],
+        hints: [
+            'ขั้นที่ 1 (อนุกรมปุ่มหยุด 2 จุด): ต่อ L → F2(95-96) → S1(1-2) → S3(1-2) เพื่อให้กดหยุดจากจุดไหนก็ตัดวงจรได้',
+            'ขั้นที่ 2 (ขนานปุ่มสตาร์ท 2 จุด): ต่อ S3(2) → S2(3) และ S2(3) → S4(3), แล้วรวมขาออก S2(4) ↔ S4(4) → K1(A1)',
+            'ขั้นที่ 3 (ล็อกสถานะ Self-Holding): ต่อขนาน K1(13-14) กับปุ่มสตาร์ท คือ S2(3) → K1(13) และ S2(4) → K1(14) พร้อมต่อ K1(A2) → N',
+            'ขั้นที่ 4 (หลอดไฟ H1/H2/H3): ต่อ K1(A1) → H1(X1), F2(96) → K1(21-22 NC) → H2(X1), F2(95) → F2(97-98) → H3(X1) และรวม X2 เข้า N'
+        ]
     }
 ];
 
@@ -605,17 +894,17 @@ var TOOLROOM_CATALOG = [
         sku: 'stop',
         category: 'อุปกรณ์ป้องกันและปุ่มควบคุม',
         name: 'ปุ่มกดหยุด STOP (NC)',
-        spec: 'ปุ่มแดง หน้าสัมผัสปกติปิด NC 1-2',
+        spec: 'ปุ่มแดง หน้าสัมผัสปกติปิด NC 1-2 (เลือกจำนวนตามจุดควบคุม)',
         badge: 'NC',
-        maxQty: 1
+        maxQty: 2
     },
     {
         sku: 'start',
         category: 'อุปกรณ์ป้องกันและปุ่มควบคุม',
         name: 'ปุ่มกดสตาร์ท START / FWD (NO)',
-        spec: 'ปุ่มเขียว หน้าสัมผัสปกติเปิด NO 3-4',
+        spec: 'ปุ่มเขียว หน้าสัมผัสปกติเปิด NO 3-4 (เลือกจำนวนตามจุดควบคุม)',
         badge: 'NO',
-        maxQty: 1
+        maxQty: 2
     },
     {
         sku: 'reverse',
@@ -623,6 +912,14 @@ var TOOLROOM_CATALOG = [
         name: 'ปุ่มกดกลับทางหมุน REV (NO)',
         spec: 'ปุ่มน้ำเงิน หน้าสัมผัสปกติเปิด NO 3-4',
         badge: 'REV',
+        maxQty: 1
+    },
+    {
+        sku: 'jog',
+        category: 'อุปกรณ์ป้องกันและปุ่มควบคุม',
+        name: 'ปุ่มกด JOG (Double-Pole NO/NC)',
+        spec: 'ปุ่มกดติด-ปล่อยดับ มีทั้ง NC 1-2 และ NO 3-4 ในตัว',
+        badge: 'JOG',
         maxQty: 1
     },
     {

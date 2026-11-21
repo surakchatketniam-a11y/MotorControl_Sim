@@ -293,6 +293,12 @@ function buildCabinetLayout(lesson) {
                 // ปุ่มกดจริง: เข้าบน (1 / 3) -> ออกล่าง (2 / 4) เหมือนคอนแทคบล็อกในภาพ
                 addTerm(cTerms[0], cBox.x + cBox.w / 2, cBox.y + 42, 'door', 'door-top');
                 addTerm(cTerms[1], cBox.x + cBox.w / 2, cBox.y + cBox.h - 14, 'door', 'door-mid');
+            } else if (cTerms.length === 4 && cc.kind === 'jog') {
+                // ปุ่ม JOG Double-Pole: คู่ NC (1 บน -> 2 ล่าง) และคู่ NO (3 บน -> 4 ล่าง)
+                addTerm(cTerms[0], cBox.x + cBox.w * 0.3, cBox.y + 42, 'door', 'door-top');
+                addTerm(cTerms[1], cBox.x + cBox.w * 0.3, cBox.y + cBox.h - 14, 'door', 'door-mid');
+                addTerm(cTerms[2], cBox.x + cBox.w * 0.7, cBox.y + 42, 'door', 'door-top');
+                addTerm(cTerms[3], cBox.x + cBox.w * 0.7, cBox.y + cBox.h - 14, 'door', 'door-mid');
             } else {
                 var cPad = cTerms.length >= 3 ? 20 : 28;
                 var cStep = cTerms.length > 1 ? (cBox.w - cPad * 2) / (cTerms.length - 1) : 0;
@@ -855,9 +861,11 @@ function renderCabinetSvg(lesson, wires, sim, ui) {
                     : '3~ POWER: ยังไม่มีไฟออก Terminal Block')));
 
     var ctrlWantsRun = sim.motorMode === 'RUN' || sim.motorMode === 'FWD' || sim.motorMode === 'REV' ||
-        sim.motorMode === 'STAR' || sim.motorMode === 'DELTA' || sim.motorMode === 'PUMP_RUN';
+        sim.motorMode === 'STAR' || sim.motorMode === 'DELTA' || sim.motorMode === 'PUMP_RUN' ||
+        sim.motorMode === 'JOG' || sim.motorMode === 'SEQ_M1' || sim.motorMode === 'SEQ_BOTH';
     var powerReady = powerSim.powerState === 'FWD_3PHASE' || powerSim.powerState === 'REV_3PHASE' ||
-        powerSim.powerState === 'STAR_3PHASE' || powerSim.powerState === 'DELTA_3PHASE';
+        powerSim.powerState === 'STAR_3PHASE' || powerSim.powerState === 'DELTA_3PHASE' ||
+        powerSim.powerState === 'SEQ_M1_3PHASE' || powerSim.powerState === 'SEQ_BOTH_3PHASE';
 
     if (sim.motorMode === 'POWER_OFF') { motorStatus = 'POWER OFF'; motorSub = 'เบรกเกอร์ปิด (โหมดต่อสาย)'; }
     else if (sim.motorMode === 'SHORT_CIRCUIT' || powerSim.phaseShort) { motorCls += ' is-danger'; motorStatus = 'SHORT CIRCUIT!'; motorSub = powerSim.phaseShort ? 'ลัดวงจรระหว่างเฟส 380V!' : 'ลัดวงจร L ชน N!'; }
@@ -867,6 +875,9 @@ function renderCabinetSvg(lesson, wires, sim, ui) {
     else if (ctrlWantsRun && !powerReady) { motorCls += ' is-amber'; motorStatus = 'NO 3~ POWER'; motorSub = 'คอยล์ทำงานแล้ว แต่ยังไม่ได้ต่อสายกำลัง 3 เฟสครบ'; }
     else if (sim.motorMode === 'PUMP_RUN') { motorCls += ' is-green'; rotorCls += ' spin-fast'; motorStatus = 'PUMP RUNNING'; motorSub = 'ปั๊มน้ำกำลังสูบทำงาน (3~ 380V)'; }
     else if (sim.motorMode === 'STAR') { motorCls += ' is-amber'; rotorCls += ' spin-slow'; motorStatus = 'STAR (Y) START'; motorSub = 'สตาร์ทลดกระแส 1/3'; }
+    else if (sim.motorMode === 'JOG') { motorCls += ' is-amber'; rotorCls += ' spin-slow'; motorStatus = 'JOGGING'; motorSub = 'หมุนชั่วคราว (ปล่อยหยุด)'; }
+    else if (sim.motorMode === 'SEQ_M1') { motorCls += ' is-amber'; rotorCls += ' spin-slow'; motorStatus = 'M1 RUN · WAIT M2'; motorSub = 'สายพาน 1 เดิน · รอ Timer T1'; }
+    else if (sim.motorMode === 'SEQ_BOTH') { motorCls += ' is-green'; rotorCls += ' spin-fast'; motorStatus = 'M1 + M2 RUNNING'; motorSub = 'สายพานทั้ง 2 ตัวทำงานครบ (3~ 380V)'; }
     else if (sim.motorMode === 'DELTA' || sim.motorMode === 'RUN') { motorCls += ' is-green'; rotorCls += ' spin-fast'; motorStatus = sim.motorMode === 'DELTA' ? 'DELTA (Δ) RUN' : 'RUNNING (DOL)'; motorSub = 'เดินเครื่องเต็มพิกัด (3~ 380V)'; }
     else if (sim.motorMode === 'FWD') { motorCls += ' is-green'; rotorCls += ' spin-fast'; motorStatus = 'FORWARD (CW)'; motorSub = 'หมุนเดินหน้าตามเข็ม'; }
     else if (sim.motorMode === 'REV') { motorCls += ' is-cyan'; rotorCls += ' spin-rev'; motorStatus = 'REVERSE (CCW)'; motorSub = 'หมุนถอยหลังทวนเข็ม'; }

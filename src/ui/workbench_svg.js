@@ -227,8 +227,11 @@ function renderWorkbenchSvg(lesson, wires, sim, ui) {
         var closed = isContactClosed(ct, {
             overloadTripped: ui.overloadTripped,
             stopPressed: ui.stopPressed,
+            stop2Pressed: ui.stop2Pressed,
             startPressed: ui.startPressed,
+            start2Pressed: ui.start2Pressed,
             revPressed: ui.revPressed,
+            jogPressed: ui.jogPressed,
             selectorMode: ui.selectorMode,
             flowActive: ui.flowActive,
             tankLow: ui.tankLow,
@@ -368,6 +371,21 @@ function renderWorkbenchSvg(lesson, wires, sim, ui) {
         rotorCls += ' spin-slow';
         motorStatus = 'STAR (Y) START';
         motorSub = 'สตาร์ทลดกระแส 1/3';
+    } else if (sim.motorMode === 'JOG') {
+        motorCls += ' is-amber';
+        rotorCls += ' spin-slow';
+        motorStatus = 'JOGGING';
+        motorSub = 'หมุนชั่วคราว (ปล่อยหยุด)';
+    } else if (sim.motorMode === 'SEQ_M1') {
+        motorCls += ' is-amber';
+        rotorCls += ' spin-slow';
+        motorStatus = 'M1 RUN · WAIT M2';
+        motorSub = 'สายพาน 1 เดิน · รอ Timer T1';
+    } else if (sim.motorMode === 'SEQ_BOTH') {
+        motorCls += ' is-green';
+        rotorCls += ' spin-fast';
+        motorStatus = 'M1 + M2 RUNNING';
+        motorSub = 'สายพานทั้ง 2 ตัวทำงานครบ';
     } else if (sim.motorMode === 'DELTA' || sim.motorMode === 'RUN') {
         motorCls += ' is-green';
         rotorCls += ' spin-fast';
