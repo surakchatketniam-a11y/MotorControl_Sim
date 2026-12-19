@@ -1666,6 +1666,51 @@ function getFaultById(lesson, faultId) {
     return list[0] || null;
 }
 
+var COMMON_DISTRACTORS = [
+    { id: 'dist_neutral_open', title: 'สายนิวทรัล (N) ของคอยล์หรือหลอดไฟหลุด' },
+    { id: 'dist_f2_nc_open', title: 'หน้าสัมผัสโอเวอร์โหลด F2 (95-96 NC) ขาดใน' },
+    { id: 'dist_s1_nc_open', title: 'ปุ่มหยุด S1 (1-2 NC) ค้างเปิดวงจร' },
+    { id: 'dist_supply_loose', title: 'ขั้วจ่ายไฟเมน L (220VAC) หลวม/ไม่มีไฟเข้า' },
+    { id: 'dist_s2_no_open', title: 'ปุ่มสตาร์ท S2 (3-4 NO) หน้าสัมผัสสกปรกไม่ต่อ' }
+];
+
+// สร้างตัวเลือกคำวินิจฉัย 5 ข้อ (รวมตัวเลือกหลอกและสลับลำดับแบบคงที่ต่อโจทย์เพื่อไม่ให้เดาง่ายเกินไป)
+function getDiagnosisOptionsForScenario(lesson, scenario) {
+    var list = getFaultScenariosForLesson(lesson).slice();
+    var seenTitle = {};
+    var seenId = {};
+    var pool = [];
+    for (var i = 0; i < list.length; i++) {
+        if (!seenId[list[i].id]) {
+            seenId[list[i].id] = true;
+            seenTitle[list[i].title] = true;
+            pool.push({ id: list[i].id, title: list[i].title });
+        }
+    }
+    for (var j = 0; j < COMMON_DISTRACTORS.length && pool.length < 5; j++) {
+        var d = COMMON_DISTRACTORS[j];
+        if (!seenId[d.id] && !seenTitle[d.title]) {
+            seenId[d.id] = true;
+            seenTitle[d.title] = true;
+            pool.push({ id: d.id, title: d.title });
+        }
+    }
+    // Deterministic Fisher-Yates shuffle keyed by scenario.id
+    var seedStr = String((scenario && scenario.id) || (lesson && lesson.id) || 'fault');
+    var seed = 0;
+    for (var s = 0; s < seedStr.length; s++) {
+        seed = ((seed * 31) + seedStr.charCodeAt(s)) >>> 0;
+    }
+    for (var k = pool.length - 1; k > 0; k--) {
+        seed = ((seed * 1664525) + 1013904223) >>> 0;
+        var idx = seed % (k + 1);
+        var tmp = pool[k];
+        pool[k] = pool[idx];
+        pool[idx] = tmp;
+    }
+    return pool;
+}
+
 function probeTerminalVoltage(sim, termId) {
     if (!sim || !termId) {
         return { termId: termId || '', voltage: '0 VAC', state: 'OFF', detail: 'ยังไม่ได้เลือกจุดวัด' };

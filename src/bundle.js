@@ -4132,6 +4132,51 @@ function getFaultById(lesson, faultId) {
     return list[0] || null;
 }
 
+var COMMON_DISTRACTORS = [
+    { id: 'dist_neutral_open', title: 'สายนิวทรัล (N) ของคอยล์หรือหลอดไฟหลุด' },
+    { id: 'dist_f2_nc_open', title: 'หน้าสัมผัสโอเวอร์โหลด F2 (95-96 NC) ขาดใน' },
+    { id: 'dist_s1_nc_open', title: 'ปุ่มหยุด S1 (1-2 NC) ค้างเปิดวงจร' },
+    { id: 'dist_supply_loose', title: 'ขั้วจ่ายไฟเมน L (220VAC) หลวม/ไม่มีไฟเข้า' },
+    { id: 'dist_s2_no_open', title: 'ปุ่มสตาร์ท S2 (3-4 NO) หน้าสัมผัสสกปรกไม่ต่อ' }
+];
+
+// สร้างตัวเลือกคำวินิจฉัย 5 ข้อ (รวมตัวเลือกหลอกและสลับลำดับแบบคงที่ต่อโจทย์เพื่อไม่ให้เดาง่ายเกินไป)
+function getDiagnosisOptionsForScenario(lesson, scenario) {
+    var list = getFaultScenariosForLesson(lesson).slice();
+    var seenTitle = {};
+    var seenId = {};
+    var pool = [];
+    for (var i = 0; i < list.length; i++) {
+        if (!seenId[list[i].id]) {
+            seenId[list[i].id] = true;
+            seenTitle[list[i].title] = true;
+            pool.push({ id: list[i].id, title: list[i].title });
+        }
+    }
+    for (var j = 0; j < COMMON_DISTRACTORS.length && pool.length < 5; j++) {
+        var d = COMMON_DISTRACTORS[j];
+        if (!seenId[d.id] && !seenTitle[d.title]) {
+            seenId[d.id] = true;
+            seenTitle[d.title] = true;
+            pool.push({ id: d.id, title: d.title });
+        }
+    }
+    // Deterministic Fisher-Yates shuffle keyed by scenario.id
+    var seedStr = String((scenario && scenario.id) || (lesson && lesson.id) || 'fault');
+    var seed = 0;
+    for (var s = 0; s < seedStr.length; s++) {
+        seed = ((seed * 31) + seedStr.charCodeAt(s)) >>> 0;
+    }
+    for (var k = pool.length - 1; k > 0; k--) {
+        seed = ((seed * 1664525) + 1013904223) >>> 0;
+        var idx = seed % (k + 1);
+        var tmp = pool[k];
+        pool[k] = pool[idx];
+        pool[idx] = tmp;
+    }
+    return pool;
+}
+
 function probeTerminalVoltage(sim, termId) {
     if (!sim || !termId) {
         return { termId: termId || '', voltage: '0 VAC', state: 'OFF', detail: 'ยังไม่ได้เลือกจุดวัด' };
@@ -7490,6 +7535,7 @@ var appState = {
     draggingCompId: null,
     showDiagram: false,
     showCurrentFlow: false,
+    wiringNotice: null,
     faultIndexByLesson: {},
     faultRepaired: false,
     selectedDiagnosisId: null,
@@ -8164,7 +8210,8 @@ function renderTroubleshootPanel(lesson, sim) {
             '<span class="ts-probe-desc">โหมดวัดไฟ (Voltage Probe): เปิดเบรกเกอร์ 220V แล้วคลิกที่ขั้วต่อใดๆ บนแผง/ตู้ เพื่อวัดแรงดันไล่หาจุดเสีย</span>' +
           '</div>';
 
-    var optionsHtml = list.map(function (item) {
+    var diagOptions = getDiagnosisOptionsForScenario(lesson, scenario);
+    var optionsHtml = diagOptions.map(function (item) {
         var picked = appState.selectedDiagnosisId === item.id;
         return '<button type="button" class="ts-option-btn' + (picked ? ' is-selected' : '') + '" data-pick-diagnosis="' + escapeHtml(item.id) + '" aria-pressed="' + picked + '"' + (appState.faultRepaired ? ' disabled' : '') + '>' +
             '<span class="ts-radio-dot"></span>' +
@@ -8748,16 +8795,39 @@ function renderLabHtml() {
             currentFlow: currentFlow,
             flowAnimDelay: flowAnimDelay
         });
+        var wiringNoticeHtml = appState.wiringNotice
+            ? '<div class="wiring-notice is-' + escapeHtml(appState.wiringNotice.type || 'info') + '" role="' + (appState.wiringNotice.type === 'danger' ? 'alert' : 'status') + '">' +
+                '<span>' + escapeHtml(appState.wiringNotice.text) + '</span>' +
+                '<button type="button" class="notice-close-btn" data-dismiss-wiring-notice="1" aria-label="ปิดข้อความแจ้งเตือน">×</button>' +
+              '</div>'
+            : '';
         var svgHtml = appState.boardStyle === 'cabinet'
             ? renderCabinetSvg(lesson, wires, sim, svgUi)
             : renderWorkbenchSvg(lesson, wires, sim, svgUi);
-        boardBodyHtml = approvedBarHtml + troubleshootHtml + cabinetBarHtml + powerInspectorHtml + flowNoteHtml + wireInspectorHtml + '<div class="svg-wrap">' + svgHtml + '</div>';
+        boardBodyHtml = approvedBarHtml + troubleshootHtml + cabinetBarHtml + powerInspectorHtml + flowNoteHtml + wiringNoticeHtml + wireInspectorHtml + '<div class="svg-wrap">' + svgHtml + '</div>';
     }
 
-    return '<header class="top-bar">' +
+    // ตัวเลือกบทเรียนแบบ Dropdown จัดกลุ่มตามหมวด + ปุ่มก่อนหน้า/ถัดไป (กะทัดรัดบนจอ 1280-1920px+)
+    var curLessonIdx = 0;
+    for (var li = 0; li < LESSONS.length; li++) {
+        if (LESSONS[li].id === lesson.id) { curLessonIdx = li; break; }
+    }
+    var prevLesson = curLessonIdx > 0 ? LESSONS[curLessonIdx - 1] : null;
+    var nextLesson = curLessonIdx < LESSONS.length - 1 ? LESSONS[curLessonIdx + 1] : null;
+    var selectGroupsHtml = getLessonCategories().map(function (cat) {
+        var opts = LESSONS.filter(function (l) { return l.category === cat; }).map(function (l) {
+            var ps = getPassState(appState.passedLessons[l.id]);
+            var mark = ps === 'self' ? '✓ ' : (ps === 'assisted' ? '◐ ' : '');
+            return '<option value="' + escapeHtml(l.id) + '"' + (l.id === lesson.id ? ' selected' : '') + '>' +
+                escapeHtml(mark + l.number + '. ' + l.shortTitle) + '</option>';
+        }).join('');
+        return '<optgroup label="' + escapeHtml(cat) + '">' + opts + '</optgroup>';
+    }).join('');
+
+    return '<header class="top-bar top-bar-compact">' +
             '<div class="top-bar-inner">' +
                 '<div class="lab-title-row">' +
-                    '<button type="button" class="back-home-btn" data-go-home="1">← หน้าโฮมเลือกบทเรียน</button>' +
+                    '<button type="button" class="back-home-btn" data-go-home="1">← หน้าโฮม</button>' +
                     '<div><h1>บทที่ ' + escapeHtml(lesson.number || '') + ': ' + escapeHtml(lesson.title) + '</h1>' +
                     '<p class="subtitle">' + escapeHtml(lesson.description) + '</p></div>' +
                 '</div>' +
@@ -8768,11 +8838,15 @@ function renderLabHtml() {
                 '</div>' +
             '</div>' +
             '<div class="catalog-bar">' +
-                '<div class="cat-filter-row" role="group" aria-label="หมวดหมู่บทเรียน">' + categoryPills + '</div>' +
+                '<div class="lesson-picker-row">' +
+                    '<button type="button" class="mini-btn" data-lesson="' + escapeHtml(prevLesson ? prevLesson.id : '') + '"' + (!prevLesson ? ' disabled' : '') + ' title="บทก่อนหน้า">← ก่อนหน้า</button>' +
+                    '<label class="sr-only" for="lessonSelect">เลือกบทเรียน</label>' +
+                    '<select id="lessonSelect" class="lesson-select" data-lesson-select="1">' + selectGroupsHtml + '</select>' +
+                    '<button type="button" class="mini-btn" data-lesson="' + escapeHtml(nextLesson ? nextLesson.id : '') + '"' + (!nextLesson ? ' disabled' : '') + ' title="บทถัดไป">ถัดไป →</button>' +
+                '</div>' +
                 '<div class="progress-pill">ผ่านเอง: <strong class="mono">' + passedCount + ' / ' + LESSONS.length + '</strong> บทเรียน' +
                     (labPassCounts.assisted > 0 ? ' <span class="mono">(+ ใช้เฉลย ' + labPassCounts.assisted + ')</span>' : '') + '</div>' +
             '</div>' +
-            '<nav class="lesson-nav" aria-label="เลือกบทเรียน">' + lessonTabs + '</nav>' +
         '</header>' +
         '<main class="lab-layout">' +
             '<aside class="side-panel">' +
@@ -8886,6 +8960,7 @@ function handleTerminalClick(termId) {
     }
     if (appState.selectedTerminal === termId) {
         appState.selectedTerminal = null;
+        appState.wiringNotice = { type: 'info', text: 'ยกเลิกการเลือกขั้ว ' + termId + ' (ไม่สามารถต่อขั้วเข้ากับตัวเองได้)' };
         renderApp();
         return;
     }
@@ -8896,6 +8971,9 @@ function handleTerminalClick(termId) {
         wires.push({ from: appState.selectedTerminal, to: termId, color: autoColor });
         setCurrentWires(wires);
         appState.gradeResult = null;
+        appState.wiringNotice = null;
+    } else {
+        appState.wiringNotice = { type: 'warn', text: 'มีสายไฟเชื่อมระหว่าง ' + appState.selectedTerminal + ' ↔ ' + termId + ' อยู่แล้ว' };
     }
     appState.selectedTerminal = null;
     renderApp();
@@ -8912,6 +8990,7 @@ function handlePowerTerminalClick(termId) {
     }
     if (appState.selectedPowerTerminal === termId) {
         appState.selectedPowerTerminal = null;
+        appState.wiringNotice = { type: 'info', text: 'ยกเลิกการเลือกขั้ว ' + termId + ' (ไม่สามารถต่อขั้วเข้ากับตัวเองได้)' };
         renderApp();
         return;
     }
@@ -8924,6 +9003,9 @@ function handlePowerTerminalClick(termId) {
         });
         setCurrentPowerWires(pWires);
         appState.gradeResult = null;
+        appState.wiringNotice = null;
+    } else {
+        appState.wiringNotice = { type: 'warn', text: 'มีสายกำลังเชื่อมระหว่าง ' + appState.selectedPowerTerminal + ' ↔ ' + termId + ' อยู่แล้ว' };
     }
     appState.selectedPowerTerminal = null;
     renderApp();
@@ -8955,6 +9037,7 @@ function switchLesson(nextLessonId) {
     appState.backupNotice = null;
     appState.selectedTerminal = null;
     appState.selectedWireIndex = null;
+    appState.wiringNotice = null;
     appState.powerOn = false;
     appState.overloadTripped = false;
     appState.overload2Tripped = false;
@@ -9042,7 +9125,13 @@ function importProgressFromText(text, fileName) {
 
 function onDocChange(event) {
     var input = event.target;
-    if (!input || typeof input.matches !== 'function' || !input.matches('[data-import-file]')) return;
+    if (!input || typeof input.matches !== 'function') return;
+    if (input.matches('[data-lesson-select]')) {
+        var nextId = input.value;
+        if (nextId) switchLesson(nextId);
+        return;
+    }
+    if (!input.matches('[data-import-file]')) return;
     var file = input.files && input.files[0];
     if (!file) return;
     if (file.size > PROGRESS_MAX_IMPORT_CHARS) {
@@ -9225,15 +9314,38 @@ function onDocClick(event) {
         return;
     }
 
+    if (target.closest('[data-dismiss-wiring-notice]')) {
+        appState.wiringNotice = null;
+        renderApp();
+        return;
+    }
+
     if (target.closest('[data-toggle-power]')) {
-        appState.powerOn = !appState.powerOn;
-        appState.selectedTerminal = null;
         if (!appState.powerOn) {
+            var lessonCheck = currentLesson();
+            var placedCheck = appState.labMode === 'assembly' ? currentPlacedIds(lessonCheck) : null;
+            var testSim = solveCircuit(lessonCheck, currentWires(), { powerOn: true, selectorMode: appState.selectorMode }, {}, placedCheck, currentActiveFault(lessonCheck));
+            if (testSim.shortCircuit) {
+                appState.powerOn = false;
+                appState.coils = {};
+                stopTimerLoop();
+                appState.wiringNotice = {
+                    type: 'danger',
+                    text: 'เบรกเกอร์ตัดอัตโนมัติ! ตรวจพบการลัดวงจร L ชน N — กรุณาตรวจสอบและลบสายที่ต่อชนกันก่อนเปิดเบรกเกอร์ใหม่'
+                };
+                renderApp();
+                return;
+            }
+            appState.powerOn = true;
+            appState.wiringNotice = null;
+        } else {
+            appState.powerOn = false;
             appState.coils = {};
             appState.elapsedSeconds = 0;
             appState.t1TimedOut = false;
             stopTimerLoop();
         }
+        appState.selectedTerminal = null;
         renderApp();
         return;
     }

@@ -942,3 +942,43 @@ test('Current Flow Animation: คำนวณทิศจาก L ไปโห�
     sim.appState.showCurrentFlow = false;
     sim.appState.powerOn = false;
 });
+
+test('UX & Safety: ตัวเลือกบทเรียน Dropdown จัดกลุ่ม, แจ้งเตือนสายซ้ำ/ขั้วเดิม และตัวเลือกวินิจฉัย 5 ข้อแบบมีตัวหลอก', () => {
+    // 1. Compact header มี <select> + <optgroup> + ปุ่มก่อนหน้า/ถัดไป
+    sim.switchLesson('dol');
+    sim.appState.labMode = 'preset';
+    const labHtml = sim.renderAppHtml();
+    assert.match(labHtml, /class="lesson-select"/);
+    assert.match(labHtml, /<optgroup label=/);
+    assert.match(labHtml, /ก่อนหน้า/);
+    assert.match(labHtml, /ถัดไป →/);
+
+    // 2. ต่อขั้วเข้าตัวเอง -> แจ้งเตือน is-info
+    sim.appState.wiresByLesson.dol = [];
+    sim.appState.selectedTerminal = null;
+    sim.appState.wiringNotice = null;
+    sim.handleTerminalClick('L');
+    sim.handleTerminalClick('L');
+    assert.equal(sim.appState.wiringNotice.type, 'info');
+    assert.match(sim.appState.wiringNotice.text, /ยกเลิก/);
+
+    // 3. ต่อสายซ้ำ -> แจ้งเตือน is-warn
+    sim.handleTerminalClick('L');
+    sim.handleTerminalClick('F2_95');
+    assert.equal(sim.appState.wiringNotice, null);
+    sim.handleTerminalClick('L');
+    sim.handleTerminalClick('F2_95');
+    assert.equal(sim.appState.wiringNotice.type, 'warn');
+    assert.match(sim.appState.wiringNotice.text, /อยู่แล้ว/);
+
+    // 4. ตัวเลือกวินิจฉัยในโหมด Troubleshooting มี 5 ข้อ และมีคำตอบจริงอยู่เสมอ
+    const dol = plain(sim.getLessonById('dol'));
+    const scenario = plain(sim.getFaultScenariosForLesson(dol)[0]);
+    const opts = plain(sim.getDiagnosisOptionsForScenario(dol, scenario));
+    assert.equal(opts.length, 5);
+    assert.ok(opts.some((o) => o.id === scenario.id));
+
+    // ล้างค่ากลับ
+    sim.appState.wiringNotice = null;
+    sim.appState.wiresByLesson.dol = [];
+});
