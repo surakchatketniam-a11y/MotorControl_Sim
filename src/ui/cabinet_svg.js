@@ -217,31 +217,40 @@ function buildCabinetLayout(lesson) {
         }
     }
 
-    // 2.2 Overload Relay (F2) เสียบพ่วงติดใต้ K1 โดยตรง (เข้าบนจาก K1 -> ออกล่างไป Terminal Block!)
-    if (byKind.overload.length > 0) {
-        var ol = byKind.overload[0];
-        var olX = k1Layout ? k1Layout.box.x : 46;
-        var olW = k1Layout ? Math.max(k1Layout.box.w, 168) : 188;
+    // 2.2 Overload Relay (F2, และ F3 หากมี 2 ตัว) เสียบพ่วงติดใต้ K1 / ถัดไปทางขวา
+    for (var oi = 0; oi < byKind.overload.length; oi++) {
+        var ol = byKind.overload[oi];
+        var olX = oi === 0
+            ? (k1Layout ? k1Layout.box.x : 46)
+            : ((k1Layout ? k1Layout.box.x + Math.max(k1Layout.box.w, 168) : 234) + 18);
+        var olW = oi === 0 && k1Layout ? Math.max(k1Layout.box.w, 168) : 168;
         var olBox = { x: olX, y: 472, w: olW, h: 102 };
         addComp(ol, olBox, 'backplate');
 
-        var olTopP = powerTermsOf('F2', 'top');
-        var olBotP = powerTermsOf('F2', 'bot');
-        for (var op = 0; op < olTopP.length; op++) {
-            var opx = (k1Layout && k1Layout.pXs[op]) ? k1Layout.pXs[op] : (olBox.x + 20 + op * 28);
-            addPowerTerm(olTopP[op], opx, olBox.y + 12, 'pwr-ol-top');
-            if (olBotP[op]) {
-                addPowerTerm(olBotP[op], opx, olBox.y + olBox.h - 12, 'pwr-ol-bot');
+        if (oi === 0) {
+            var olTopP = powerTermsOf('F2', 'top');
+            var olBotP = powerTermsOf('F2', 'bot');
+            for (var op = 0; op < olTopP.length; op++) {
+                var opx = (k1Layout && k1Layout.pXs[op]) ? k1Layout.pXs[op] : (olBox.x + 20 + op * 28);
+                addPowerTerm(olTopP[op], opx, olBox.y + 12, 'pwr-ol-top');
+                if (olBotP[op]) {
+                    addPowerTerm(olBotP[op], opx, olBox.y + olBox.h - 12, 'pwr-ol-bot');
+                }
             }
         }
 
-        // ขั้วช่วยควบคุม F2 (95, 97 เข้าบนขวา / 96, 98 ออกล่างขวา)
+        // ขั้วช่วยควบคุม (95, 97 เข้าบนขวา / 96, 98 ออกล่างขวา)
         var olTerms = origTermsOf(ol.id);
         var olAuxLeft = olBox.x + olBox.w - 52;
-        if (olTerms[0]) addTerm(olTerms[0], olAuxLeft, olBox.y + 12, 'backplate', 'mid-bot');      // 95
-        if (olTerms[1]) addTerm(olTerms[1], olAuxLeft, olBox.y + olBox.h - 12, 'backplate', 'mid-bot'); // 96
-        if (olTerms[2]) addTerm(olTerms[2], olAuxLeft + 34, olBox.y + 12, 'backplate', 'mid-bot'); // 97
-        if (olTerms[3]) addTerm(olTerms[3], olAuxLeft + 34, olBox.y + olBox.h - 12, 'backplate', 'mid-bot'); // 98
+        if (olTerms.length === 2) {
+            addTerm(olTerms[0], olAuxLeft + 17, olBox.y + 12, 'backplate', 'mid-bot');
+            addTerm(olTerms[1], olAuxLeft + 17, olBox.y + olBox.h - 12, 'backplate', 'mid-bot');
+        } else {
+            if (olTerms[0]) addTerm(olTerms[0], olAuxLeft, olBox.y + 12, 'backplate', 'mid-bot');      // 95
+            if (olTerms[1]) addTerm(olTerms[1], olAuxLeft, olBox.y + olBox.h - 12, 'backplate', 'mid-bot'); // 96
+            if (olTerms[2]) addTerm(olTerms[2], olAuxLeft + 34, olBox.y + 12, 'backplate', 'mid-bot'); // 97
+            if (olTerms[3]) addTerm(olTerms[3], olAuxLeft + 34, olBox.y + olBox.h - 12, 'backplate', 'mid-bot'); // 98
+        }
     }
 
     // 2.5 Terminal Block รางล่าง (ขั้วมอเตอร์ 3 เฟส TB_U..W หรือ TB_U1..W2)
@@ -553,8 +562,8 @@ function renderCabinetComponent(c, sim, ui) {
         for (var b = -1; b <= 1; b++) {
             out.push('<rect x="' + (cx + b * 22 - 7) + '" y="' + (y + 82) + '" width="14" height="12" rx="3" class="cab-timer-btn"/>');
         }
-        out.push('<text x="' + cx + '" y="' + (y + 112) + '" text-anchor="middle" class="cab-comp-title">' + escapeHtml(c.label) + '</text>');
-        out.push('<text x="' + cx + '" y="' + (y + 126) + '" text-anchor="middle" class="cab-comp-sub">' + (timedOut ? 'TIME UP (0.0s)' : (tOn ? 'COUNTING...' : 'STANDBY')) + '</text>');
+        out.push('<text x="' + cx + '" y="' + (y + 103) + '" text-anchor="middle" class="cab-comp-title">' + escapeHtml(c.label) + '</text>');
+        out.push('<text x="' + cx + '" y="' + (y + 118) + '" text-anchor="middle" class="cab-comp-sub">' + (timedOut ? 'TIME UP (0.0s)' : (tOn ? 'COUNTING...' : 'STANDBY')) + '</text>');
         return out.join('');
     }
 
@@ -576,16 +585,24 @@ function renderCabinetComponent(c, sim, ui) {
         var mainW = c.mainW || w;
         var auxW = c.auxW || 0;
         var mainCx = x + mainW / 2;
+        // หน้าตาเดียวกันทุกตัว (K1/K2/K3 ทุกบท): ตัวถังสีครีม + ฝาครอบขั้วบน/ล่าง + ช่องแกนดึงสีดำ
         out.push('<rect x="' + x + '" y="' + y + '" width="' + mainW + '" height="' + h + '" rx="6" class="cab-contactor-body' + (kOn ? ' is-on' : '') + '"/>');
+        out.push('<rect x="' + (x + 3) + '" y="' + (y + 3) + '" width="' + (mainW - 6) + '" height="26" rx="3" class="cab-contactor-cap"/>');
+        out.push('<rect x="' + (x + 3) + '" y="' + (y + h - 29) + '" width="' + (mainW - 6) + '" height="26" rx="3" class="cab-contactor-cap"/>');
         out.push('<rect x="' + (x + 6) + '" y="' + (y + 32) + '" width="' + (mainW - 12) + '" height="' + (h - 64) + '" rx="4" class="cab-contactor-face"/>');
-        out.push('<rect x="' + (mainCx - 22) + '" y="' + (y + 42) + '" width="44" height="20" rx="4" class="cab-contactor-win' + (kOn ? ' is-on' : '') + '"/>');
-        out.push('<text x="' + mainCx + '" y="' + (y + 55) + '" text-anchor="middle" class="cab-mini-label">' + (kOn ? 'ON' : 'OFF') + '</text>');
-        out.push('<text x="' + mainCx + '" y="' + (y + 84) + '" text-anchor="middle" class="cab-comp-title">' + escapeHtml(c.label) + '</text>');
-        out.push('<text x="' + mainCx + '" y="' + (y + 100) + '" text-anchor="middle" class="cab-comp-sub">3P + Coil</text>');
+        out.push('<text x="' + mainCx + '" y="' + (y + 50) + '" text-anchor="middle" class="cab-comp-title">' + escapeHtml(c.label) + '</text>');
+        // ช่องแกนดึง (armature): แกนสีดำเลื่อนลงเมื่อคอยล์ ON
+        var winW = Math.min(46, Math.max(30, mainW * 0.3));
+        var winX = mainCx - winW / 2;
+        var winY = y + 58;
+        out.push('<rect x="' + winX + '" y="' + winY + '" width="' + winW + '" height="34" rx="3" class="cab-contactor-window"/>');
+        out.push('<rect x="' + (mainCx - 6) + '" y="' + (winY + 4) + '" width="12" height="20" rx="2" class="cab-contactor-armature' + (kOn ? ' is-on' : '') + '"/>');
+        out.push('<rect x="' + (mainCx - 20) + '" y="' + (y + 98) + '" width="40" height="18" rx="4" class="cab-contactor-win' + (kOn ? ' is-on' : '') + '"/>');
+        out.push('<text x="' + mainCx + '" y="' + (y + 111) + '" text-anchor="middle" class="cab-mini-label">' + escapeHtml(kOn ? 'ON' : 'OFF') + '</text>');
         if (auxW > 0) {
             var auxX = x + mainW;
             out.push('<rect x="' + auxX + '" y="' + (y + 2) + '" width="' + auxW + '" height="' + (h - 4) + '" rx="4" class="cab-aux-block' + (kOn ? ' is-on' : '') + '"/>');
-            out.push('<text x="' + (auxX + auxW / 2) + '" y="' + (y + h / 2 + 3) + '" text-anchor="middle" class="cab-aux-label">AUX</text>');
+            out.push('<text x="' + (auxX + auxW / 2) + '" y="' + (y + h / 2 + 4) + '" text-anchor="middle" class="cab-aux-label">' + escapeHtml('AUX') + '</text>');
         }
         return out.join('');
     }
@@ -606,12 +623,15 @@ function renderCabinetComponent(c, sim, ui) {
         return out.join('');
     }
 
-    // 7. ด้านหลังปุ่มกดและสวิตช์บนฝาตู้ (S1, S2, S3, SE)
+    // 7. ด้านหลังปุ่มกดและสวิตช์บนฝาตู้ (S1, S2, S3, SE, LS, PS)
     var blockColorCls = c.kind === 'stop' ? 'is-nc-red' : (c.kind === 'start' ? 'is-no-green' : (c.kind === 'reverse' ? 'is-no-blue' : 'is-sel-amber'));
-    var subText = c.kind === 'selector' ? ('[' + ((ui && ui.selectorMode) || 'OFF') + ']') : c.sub;
+    var subText = c.kind === 'selector' ? ('[' + ((ui && ui.selectorMode) || 'OFF') + ']')
+        : (c.id === 'LS1' ? (ui && ui.ls1Tripped ? '[ชนสุดทาง]' : 'NC 1-2')
+        : (c.id === 'LS2' ? (ui && ui.ls2Tripped ? '[ชนสุดทาง]' : 'NC 1-2')
+        : (c.id === 'PS' ? (ui && ui.pressureFull ? '[ลมเต็ม]' : '[ลมต่ำ NC]') : c.sub)));
     out.push('<rect x="' + x + '" y="' + y + '" width="' + w + '" height="' + h + '" rx="8" class="cab-door-plate"/>');
     out.push('<text x="' + cx + '" y="' + (y + 20) + '" text-anchor="middle" class="cab-comp-title">' + escapeHtml(c.label) + '</text>');
-    out.push('<text x="' + cx + '" y="' + (y + 34) + '" text-anchor="middle" class="cab-comp-sub">' + escapeHtml(subText) + '</text>');
+    out.push('<text x="' + cx + '" y="' + (y + 36) + '" text-anchor="middle" class="cab-comp-sub">' + escapeHtml(subText) + '</text>');
     // โมดูลคอนแทคบล็อกด้านหลังปุ่มกด (แถบสีซ้าย/ขวาเหมือนของจริงในภาพ)
     out.push('<rect x="' + (cx - 26) + '" y="' + (y + 42) + '" width="52" height="44" rx="4" class="cab-pb-core"/>');
     out.push('<rect x="' + (cx - 32) + '" y="' + (y + 44) + '" width="10" height="40" rx="2" class="cab-pb-strip ' + blockColorCls + '"/>');
@@ -619,9 +639,17 @@ function renderCabinetComponent(c, sim, ui) {
     return out.join('');
 }
 
+function renderCabinetScrewSlot(x, y) {
+    return '<path class="cab-contactor-screw-slot" d="M ' + (x - 3) + ' ' + y + ' h 6 M ' + x + ' ' + (y - 3) + ' v 6" aria-hidden="true"/>';
+}
+
 function renderCabinetSvg(lesson, wires, sim, ui) {
     var layout = buildCabinetLayout(lesson);
     var parts = [];
+    var contactorIds = {};
+    layout.components.forEach(function (lc) {
+        if (lc.kind === 'contactor') contactorIds[lc.id] = true;
+    });
     var isAssembly = Boolean(ui && ui.labMode === 'assembly');
     var placedMap = null;
     if (isAssembly) {
@@ -807,11 +835,13 @@ function renderCabinetSvg(lesson, wires, sim, ui) {
 
         var lblY = pt.zone === 'pwr-tb' ? (pt.y + 24) : (pt.zone === 'pwr-ol-top' ? (pt.y + 16) : (pt.y - 10));
         var pOnDark = pt.comp === 'F2';
-        parts.push('<g class="wb-term cab-power-term" data-power-term="' + escapeHtml(pt.id) + '" role="button" tabindex="0" aria-label="ขั้วกำลัง 3 เฟส ' + escapeHtml(pt.id) + '">' +
+        var photoPowerTerm = Boolean(contactorIds[pt.comp]);
+        parts.push('<g class="wb-term cab-power-term' + (photoPowerTerm ? ' cab-contactor-terminal' : '') + '" data-power-term="' + escapeHtml(pt.id) + '" role="button" tabindex="0" aria-label="ขั้วกำลัง 3 เฟส ' + escapeHtml(pt.id) + '">' +
             '<circle cx="' + pt.x + '" cy="' + pt.y + '" r="13" class="wb-pin-hit"/>' +
             (isSel ? '<circle cx="' + pt.x + '" cy="' + pt.y + '" r="11.5" class="wb-pin-ring"/>' : '') +
             (isTraceEnd ? '<circle cx="' + pt.x + '" cy="' + pt.y + '" r="12.5" class="wb-pin-trace-ring"/>' : '') +
             '<circle cx="' + pt.x + '" cy="' + pt.y + '" r="6.8" class="' + pCls + '"/>' +
+            (photoPowerTerm ? renderCabinetScrewSlot(pt.x, pt.y) : '') +
             '<text x="' + pt.x + '" y="' + lblY + '" text-anchor="middle" class="wb-term-label cab-power-label' + (pt.zone === 'pwr-tb' ? ' is-tb' : '') + (pOnDark ? ' is-on-dark' : '') + '">' + escapeHtml(pt.label) + '</text>' +
             '</g>');
     });
@@ -831,15 +861,29 @@ function renderCabinetSvg(lesson, wires, sim, ui) {
         else if (t.role === 'live') pinCls += ' role-live';
         else if (t.role === 'neutral') pinCls += ' role-neutral';
 
-        var labelY = t.y - 10;
-        var shortLabel = t.zone === 'mid-top' ? String(t.label).replace(/\s*\((NO|NC|C)\)/g, '') : String(t.label);
+        var photoControlTerm = Boolean(contactorIds[t.comp]);
+        // Stagger the coil label above the adjacent power and auxiliary labels.
+        var labelY = t.y - (photoControlTerm && /_A2$/.test(t.id) ? 22 : 10);
+        var shortLabel = t.zone === 'mid-top' || photoControlTerm
+            ? String(t.label).replace(/\s*\((NO|NC|C)\)/g, '')
+            : String(t.label);
+        // ปุ่มกดบนฝาตู้: ขั้วบนอยู่ใต้ชื่อ/ป้ายย่อยของปุ่ม จึงวางเลขขั้วไว้ข้างขั้วแทนด้านบนเพื่อไม่ให้ทับตัวอักษร
+        var labelX = t.x;
+        var labelAnchor = 'middle';
+        if (t.zone === 'door-top' && !/^H\d/.test(t.comp)) {
+            labelX = t.x + 12;
+            labelY = t.y + 11;
+            labelAnchor = 'start';
+        }
         var tOnDark = t.comp === 'F2' || t.comp === 'R1' || t.comp === 'R2';
-        parts.push('<g class="wb-term" data-term="' + escapeHtml(t.id) + '" role="button" tabindex="0" aria-label="ขั้วต่อ ' + escapeHtml(t.id) + '">' +
+        parts.push('<g class="wb-term' + (photoControlTerm ? ' cab-contactor-terminal' : '') + '" data-term="' + escapeHtml(t.id) + '" role="button" tabindex="0" aria-label="ขั้วต่อ ' + escapeHtml(t.id) + '">' +
+            (photoControlTerm && shortLabel !== t.label ? '<title>' + escapeHtml(t.label) + '</title>' : '') +
             '<circle cx="' + t.x + '" cy="' + t.y + '" r="13" class="wb-pin-hit"/>' +
             (isSelected ? '<circle cx="' + t.x + '" cy="' + t.y + '" r="11" class="wb-pin-ring"/>' : '') +
             (isTraceEnd ? '<circle cx="' + t.x + '" cy="' + t.y + '" r="12" class="wb-pin-trace-ring"/>' : '') +
             '<circle cx="' + t.x + '" cy="' + t.y + '" r="6" class="' + pinCls + '"/>' +
-            '<text x="' + t.x + '" y="' + labelY + '" text-anchor="middle" class="wb-term-label cab-term-label' + (tOnDark ? ' is-on-dark' : '') + (isTraceEnd ? ' is-traced' : '') + '">' + escapeHtml(shortLabel) + '</text>' +
+            (photoControlTerm ? renderCabinetScrewSlot(t.x, t.y) : '') +
+            '<text x="' + labelX + '" y="' + labelY + '" text-anchor="' + labelAnchor + '" class="wb-term-label cab-term-label' + (tOnDark ? ' is-on-dark' : '') + (isTraceEnd ? ' is-traced' : '') + '">' + escapeHtml(shortLabel) + '</text>' +
             '</g>');
     });
 
@@ -862,7 +906,9 @@ function renderCabinetSvg(lesson, wires, sim, ui) {
 
     var ctrlWantsRun = sim.motorMode === 'RUN' || sim.motorMode === 'FWD' || sim.motorMode === 'REV' ||
         sim.motorMode === 'STAR' || sim.motorMode === 'DELTA' || sim.motorMode === 'PUMP_RUN' ||
-        sim.motorMode === 'JOG' || sim.motorMode === 'SEQ_M1' || sim.motorMode === 'SEQ_BOTH';
+        sim.motorMode === 'PUMP1_RUN' || sim.motorMode === 'PUMP2_RUN' || sim.motorMode === 'BRAKING' ||
+        sim.motorMode === 'COMP_RUN' || sim.motorMode === 'JOG' ||
+        sim.motorMode === 'SEQ_M1' || sim.motorMode === 'SEQ_BOTH' || sim.motorMode === 'SEQ_STOP_WAIT' || sim.motorMode === 'SEQ_M2_ONLY';
     var powerReady = powerSim.powerState === 'FWD_3PHASE' || powerSim.powerState === 'REV_3PHASE' ||
         powerSim.powerState === 'STAR_3PHASE' || powerSim.powerState === 'DELTA_3PHASE' ||
         powerSim.powerState === 'SEQ_M1_3PHASE' || powerSim.powerState === 'SEQ_BOTH_3PHASE';
@@ -874,10 +920,16 @@ function renderCabinetSvg(lesson, wires, sim, ui) {
     else if (sim.motorMode === 'DRY_RUN_ALARM') { motorCls += ' is-danger'; motorStatus = 'DRY-RUN ALARM!'; motorSub = 'น้ำแห้งเกินเวลา — T1 ตัดปั๊มแล้ว'; }
     else if (ctrlWantsRun && !powerReady) { motorCls += ' is-amber'; motorStatus = 'NO 3~ POWER'; motorSub = 'คอยล์ทำงานแล้ว แต่ยังไม่ได้ต่อสายกำลัง 3 เฟสครบ'; }
     else if (sim.motorMode === 'PUMP_RUN') { motorCls += ' is-green'; rotorCls += ' spin-fast'; motorStatus = 'PUMP RUNNING'; motorSub = 'ปั๊มน้ำกำลังสูบทำงาน (3~ 380V)'; }
+    else if (sim.motorMode === 'COMP_RUN') { motorCls += ' is-green'; rotorCls += ' spin-fast'; motorStatus = 'COMPRESSOR RUN'; motorSub = 'ปั๊มลมกำลังอัดลม (3~ 380V)'; }
     else if (sim.motorMode === 'STAR') { motorCls += ' is-amber'; rotorCls += ' spin-slow'; motorStatus = 'STAR (Y) START'; motorSub = 'สตาร์ทลดกระแส 1/3'; }
     else if (sim.motorMode === 'JOG') { motorCls += ' is-amber'; rotorCls += ' spin-slow'; motorStatus = 'JOGGING'; motorSub = 'หมุนชั่วคราว (ปล่อยหยุด)'; }
     else if (sim.motorMode === 'SEQ_M1') { motorCls += ' is-amber'; rotorCls += ' spin-slow'; motorStatus = 'M1 RUN · WAIT M2'; motorSub = 'สายพาน 1 เดิน · รอ Timer T1'; }
     else if (sim.motorMode === 'SEQ_BOTH') { motorCls += ' is-green'; rotorCls += ' spin-fast'; motorStatus = 'M1 + M2 RUNNING'; motorSub = 'สายพานทั้ง 2 ตัวทำงานครบ (3~ 380V)'; }
+    else if (sim.motorMode === 'SEQ_STOP_WAIT') { motorCls += ' is-amber'; rotorCls += ' spin-slow'; motorStatus = 'M2 STOP · M1 WAIT'; motorSub = 'รอ Timer T1 หยุด M1'; }
+    else if (sim.motorMode === 'SEQ_M2_ONLY') { motorCls += ' is-amber'; rotorCls += ' spin-slow'; motorStatus = 'M2 ONLY'; motorSub = 'M2 เดิน · รอ M1'; }
+    else if (sim.motorMode === 'PUMP1_RUN') { motorCls += ' is-green'; rotorCls += ' spin-fast'; motorStatus = 'PUMP 1 RUNNING'; motorSub = 'ปั๊มน้ำ 1 กำลังทำงาน (3~ 380V)'; }
+    else if (sim.motorMode === 'PUMP2_RUN') { motorCls += ' is-cyan'; rotorCls += ' spin-fast'; motorStatus = 'PUMP 2 RUNNING'; motorSub = 'ปั๊มน้ำ 2 กำลังทำงาน (3~ 380V)'; }
+    else if (sim.motorMode === 'BRAKING') { motorCls += ' is-amber'; rotorCls += ' spin-rev'; motorStatus = 'BRAKING (K2)'; motorSub = 'กำลังเบรกมอเตอร์ · รอ T1'; }
     else if (sim.motorMode === 'DELTA' || sim.motorMode === 'RUN') { motorCls += ' is-green'; rotorCls += ' spin-fast'; motorStatus = sim.motorMode === 'DELTA' ? 'DELTA (Δ) RUN' : 'RUNNING (DOL)'; motorSub = 'เดินเครื่องเต็มพิกัด (3~ 380V)'; }
     else if (sim.motorMode === 'FWD') { motorCls += ' is-green'; rotorCls += ' spin-fast'; motorStatus = 'FORWARD (CW)'; motorSub = 'หมุนเดินหน้าตามเข็ม'; }
     else if (sim.motorMode === 'REV') { motorCls += ' is-cyan'; rotorCls += ' spin-rev'; motorStatus = 'REVERSE (CCW)'; motorSub = 'หมุนถอยหลังทวนเข็ม'; }

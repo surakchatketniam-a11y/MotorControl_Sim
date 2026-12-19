@@ -19,6 +19,178 @@ function escapeHtml(value) {
 
 // <<< src/core/formatters.js <<<
 
+// >>> src/core/progress_io.js >>>
+// ==============================================================
+// MotorControl_Sim - Progress status + Export/Import (pure logic, no DOM)
+// ==============================================================
+
+var PROGRESS_EXPORT_APP = 'motor-control-sim';
+var PROGRESS_SCHEMA_VERSION = 1;
+var PROGRESS_MAX_IMPORT_CHARS = 2000000;
+
+// ค่าใน passedLessons: true = ผ่านด้วยตนเอง, 'assisted' = ผ่านโดยใช้เฉลยช่วย
+function getPassState(passedMap, lessonId) {
+    var v = passedMap && passedMap[lessonId];
+    if (v === true) return 'own';
+    if (v === 'assisted') return 'assisted';
+    return null;
+}
+
+function countPassStates(lessons, passedMap) {
+    var own = 0;
+    var assisted = 0;
+    for (var i = 0; i < lessons.length; i++) {
+        var st = getPassState(passedMap, lessons[i].id);
+        if (st === 'own') own++;
+        else if (st === 'assisted') assisted++;
+    }
+    return { own: own, assisted: assisted };
+}
+
+// ผ่านด้วยตนเองไม่ถูกลดระดับ แม้ภายหลังจะกดเฉลยซ้ำ
+function resolvePassOutcome(existingValue, usedSolution) {
+    if (existingValue === true) return true;
+    return usedSolution ? 'assisted' : true;
+}
+
+function sanitizePassedMap(lessons, rawMap) {
+    var next = {};
+    if (!rawMap || typeof rawMap !== 'object') return next;
+    for (var i = 0; i < lessons.length; i++) {
+        var st = getPassState(rawMap, lessons[i].id);
+        if (st === 'own') next[lessons[i].id] = true;
+        else if (st === 'assisted') next[lessons[i].id] = 'assisted';
+    }
+    return next;
+}
+
+function sanitizeFlagMap(lessons, rawMap) {
+    var next = {};
+    if (!rawMap || typeof rawMap !== 'object') return next;
+    for (var i = 0; i < lessons.length; i++) {
+        if (rawMap[lessons[i].id] === true) next[lessons[i].id] = true;
+    }
+    return next;
+}
+
+// persistedState = ผลของ JSON.parse(serializePersistedState())
+// ตัด teacherMode ออก เพื่อไม่ให้สิทธิ์ครูย้ายตามไฟล์ไปกับเครื่องอื่น
+function buildProgressExport(persistedState, nowIso) {
+    var state = {};
+    var src = persistedState || {};
+    for (var key in src) {
+        if (Object.prototype.hasOwnProperty.call(src, key) && key !== 'teacherMode') {
+            state[key] = src[key];
+        }
+    }
+    return {
+        app: PROGRESS_EXPORT_APP,
+        schemaVersion: PROGRESS_SCHEMA_VERSION,
+        exportedAt: nowIso || '',
+        state: state
+    };
+}
+
+function formatExportFileName(nowIso) {
+    var d = String(nowIso || '').slice(0, 10).replace(/-/g, '');
+    if (!/^\d{8}$/.test(d)) d = 'backup';
+    return 'motorcontrol-sim-progress-' + d + '.json';
+}
+
+function parseProgressImport(text) {
+    if (typeof text !== 'string' || text.length === 0) {
+        return { ok: false, error: 'ไฟล์ว่างเปล่า' };
+    }
+    if (text.length > PROGRESS_MAX_IMPORT_CHARS) {
+        return { ok: false, error: 'ไฟล์ใหญ่เกินไป (สูงสุดประมาณ 2 MB)' };
+    }
+    var data;
+    try {
+        data = JSON.parse(text);
+    } catch (e) {
+        return { ok: false, error: 'ไฟล์ไม่ใช่ JSON ที่ถูกต้อง' };
+    }
+    if (!data || typeof data !== 'object' || data.app !== PROGRESS_EXPORT_APP) {
+        return { ok: false, error: 'ไม่ใช่ไฟล์สำรองของ MotorControl_Sim' };
+    }
+    if (typeof data.schemaVersion !== 'number' || data.schemaVersion > PROGRESS_SCHEMA_VERSION) {
+        return { ok: false, error: 'ไฟล์นี้สร้างจากเวอร์ชันที่ใหม่กว่า ไม่สามารถนำเข้าได้' };
+    }
+    if (!data.state || typeof data.state !== 'object' || Array.isArray(data.state)) {
+        return { ok: false, error: 'ไฟล์ไม่มีข้อมูลความก้าวหน้า' };
+    }
+    var state = {};
+    for (var key in data.state) {
+        if (Object.prototype.hasOwnProperty.call(data.state, key) && key !== 'teacherMode') {
+            state[key] = data.state[key];
+        }
+    }
+    return { ok: true, state: state, exportedAt: typeof data.exportedAt === 'string' ? data.exportedAt : '' };
+}
+
+// <<< src/core/progress_io.js <<<
+
+// >>> src/core/edit_history.js >>>
+// ==============================================================
+// MotorControl_Sim - Undo/Redo history for wiring edits (pure logic, no DOM)
+// ==============================================================
+
+var EDIT_HISTORY_MAX = 30;
+
+function createEditHistory() {
+    return { undo: {}, redo: {} };
+}
+
+// บันทึกสถานะ "ก่อนแก้ไข" ไว้ใน stack ของบทเรียน (key) และล้าง redo เพราะเริ่มสายแก้ไขใหม่
+function historyPush(history, key, snapshot, max) {
+    var limit = max || EDIT_HISTORY_MAX;
+    var stack = history.undo[key] || (history.undo[key] = []);
+    stack.push(snapshot);
+    while (stack.length > limit) stack.shift();
+    history.redo[key] = [];
+}
+
+// เลิกทำ: คืนสถานะก่อนหน้า (หรือ null ถ้าไม่มี) และเก็บสถานะปัจจุบันไว้ให้ทำซ้ำ
+function historyUndo(history, key, currentSnapshot) {
+    var stack = history.undo[key];
+    if (!stack || stack.length === 0) return null;
+    var prev = stack.pop();
+    var redo = history.redo[key] || (history.redo[key] = []);
+    redo.push(currentSnapshot);
+    return prev;
+}
+
+function historyRedo(history, key, currentSnapshot) {
+    var redo = history.redo[key];
+    if (!redo || redo.length === 0) return null;
+    var next = redo.pop();
+    var stack = history.undo[key] || (history.undo[key] = []);
+    stack.push(currentSnapshot);
+    return next;
+}
+
+function historyCounts(history, key) {
+    return {
+        undo: (history.undo[key] || []).length,
+        redo: (history.redo[key] || []).length
+    };
+}
+
+// snapshot = สายควบคุม + สายกำลัง + ธง "ใช้เฉลยแล้ว" (กันการกดเฉลย→ล้าง→เลิกทำ เพื่อโกงสถานะ "ผ่านเอง")
+function makeWiringSnapshot(wires, powerWires, usedSolution) {
+    return {
+        wires: JSON.parse(JSON.stringify(wires || [])),
+        powerWires: JSON.parse(JSON.stringify(powerWires || [])),
+        usedSolution: Boolean(usedSolution)
+    };
+}
+
+function wiringSnapshotsEqual(a, b) {
+    return JSON.stringify(a) === JSON.stringify(b);
+}
+
+// <<< src/core/edit_history.js <<<
+
 // >>> src/core/lessons.js >>>
 // ==============================================================
 // MotorControl_Sim - Lessons Catalog (ระบบบทเรียนแบบขยายได้หลายบทเรียน)
@@ -26,6 +198,18 @@ function escapeHtml(value) {
 // 2. Forward / Reverse (กลับทางหมุน + Interlock + Pilot Lamps)
 // 3. Star-Delta (Y-Δ) พร้อม Timer T1, Interlock และ Pilot Lamps
 // 4. Auto/Manual Water Pump พร้อม Dry-Run Protection (Flow_SW + Float_SW + Timer T1 + ALARM)
+// 5. Jogging / Inching (กดติด-ปล่อยดับ + เดินต่อเนื่อง)
+// 6. Auto Sequential Control (K1 -> Timer T1 -> K2)
+// 7. 2-Station Start/Stop Control (อนุกรม STOP / ขนาน START)
+// 8. Forward / Reverse + Limit Switch (ประตูรั้วไฟฟ้า / รอกเครน LS1/LS2)
+// 9. Manual Sequential Control (สตาร์ทเรียงลำดับด้วยมือ M1 -> M2)
+// 10. Air Compressor Pressure Switch Control (ปั๊มลมอัตโนมัติ MAN/OFF/AUTO + PS)
+// 12. LIFO Stop Sequence (หยุดมอเตอร์เรียงลำดับถอยหลัง K2 หยุดก่อน -> T1 -> K1 หยุดตาม)
+// 13. Auto FWD/REV Cyclic (กลับทางหมุนอัตโนมัติพร้อม Timer T1 และ T2)
+// 15. Duty / Standby Pump (ปั๊มน้ำ 2 ตัวสลับการทำงาน + สำรองเมื่อทริป)
+// 11. Pushbutton + Electrical Interlock FWD/REV (กลับทางหมุนแบบกดสลับทันที)
+// 14. Motor Braking (เบรกมอเตอร์อัตโนมัติด้วย Timer T1)
+// 16. FWD/REV Star-Delta (กลับทางหมุน + ลดกระแสสตาร์ท Y-Δ)
 // ==============================================================
 
 var PILOT_LAMP_COMPONENTS = [
@@ -793,6 +977,1141 @@ var LESSONS = [
             'ขั้นที่ 3 (ล็อกสถานะ Self-Holding): ต่อขนาน K1(13-14) กับปุ่มสตาร์ท คือ S2(3) → K1(13) และ S2(4) → K1(14) พร้อมต่อ K1(A2) → N',
             'ขั้นที่ 4 (หลอดไฟ H1/H2/H3): ต่อ K1(A1) → H1(X1), F2(96) → K1(21-22 NC) → H2(X1), F2(95) → F2(97-98) → H3(X1) และรวม X2 เข้า N'
         ]
+    },
+    {
+        id: 'limit_switch',
+        number: '08',
+        category: 'ควบคุมมอเตอร์พื้นฐาน',
+        difficulty: 'กลาง',
+        shortTitle: 'ประตูไฟฟ้า / Limit Switch',
+        title: 'วงจรประตูรั้วไฟฟ้า / รอกเครน (FWD/REV + Limit Switch LS1/LS2)',
+        description: 'ฝึกต่อวงจรกลับทางหมุน K1 (FWD) / K2 (REV) พร้อมอนุกรมลิมิตสวิตช์ตัดสุดทาง LS1 (NC) และ LS2 (NC) เพื่อหยุดมอเตอร์อัตโนมัติเมื่อชนสุดระยะ',
+        howItWorks: 'ทำงานแบบกลับทางหมุนพร้อม NC Interlock โดยเพิ่ม Limit Switch LS1 (NC) อนุกรมในแขนงเดินหน้า K1 และ LS2 (NC) ในแขนงถอยหลัง K2 เมื่อเคลื่อนที่ชนสุดทางด้านใด สวิตช์จะเปิดวงจรตัดเฉพาะทิศทางนั้นทันที แต่ยังสั่งเดินกลับทางตรงข้ามได้',
+        realWorldUse: 'ประตูรั้ว/ประตูม้วนโรงงานอัตโนมัติ, รอกไฟฟ้า/เครนยกของ (ตัดสุดทางขึ้น-ลง), โต๊ะงานเครื่องกัด/เครื่องไส และลิฟต์ขนส่งสินค้า',
+        hasReverse: true,
+        hasTimer: false,
+        controls: { start: true, stop: true, reverse: true, limitSwitches: true, overload: true, timer: false, selector: false, sensors: false },
+        components: [
+            { id: 'PWR', kind: 'power', label: '220V', sub: 'Supply', x: 16, y: 30, w: 72, h: 120 },
+            { id: 'F2', kind: 'overload', label: 'F2 (OL)', sub: '95-96/97-98', x: 94, y: 30, w: 128, h: 120 },
+            { id: 'S1', kind: 'stop', label: 'S1 (STOP)', sub: 'NC 1-2', x: 228, y: 30, w: 78, h: 120 },
+            { id: 'S2', kind: 'start', label: 'S2 (FWD)', sub: 'NO 3-4', x: 312, y: 30, w: 78, h: 120 },
+            { id: 'S3', kind: 'reverse', label: 'S3 (REV)', sub: 'NO 3-4', x: 396, y: 30, w: 78, h: 120 },
+            { id: 'LS1', kind: 'limit', label: 'LS1 (FWD)', sub: 'NC 1-2 สุดทาง', x: 480, y: 30, w: 96, h: 120 },
+            { id: 'LS2', kind: 'limit', label: 'LS2 (REV)', sub: 'NC 1-2 สุดทาง', x: 582, y: 30, w: 98, h: 120 }
+        ].concat(PILOT_LAMP_COMPONENTS, [
+            { id: 'K1', kind: 'contactor', label: 'K1 (FWD)', sub: 'หมุนเดินหน้า · 13-14 NO · 21-22/31-32 NC · 43-44 NO', x: 24, y: 305, w: 456, h: 186 },
+            { id: 'K2', kind: 'contactor', label: 'K2 (REV)', sub: 'หมุนถอยหลัง · 13-14 NO · 21-22/31-32 NC · 43-44 NO', x: 504, y: 305, w: 456, h: 186 }
+        ]),
+        terminals: [
+            { id: 'L', comp: 'PWR', label: 'L', x: 36, y: 132, role: 'live' },
+            { id: 'N', comp: 'PWR', label: 'N', x: 68, y: 132, role: 'neutral' },
+            { id: 'F2_95', comp: 'F2', label: '95', x: 112, y: 132 },
+            { id: 'F2_96', comp: 'F2', label: '96', x: 142, y: 132 },
+            { id: 'F2_97', comp: 'F2', label: '97', x: 174, y: 132 },
+            { id: 'F2_98', comp: 'F2', label: '98', x: 204, y: 132 },
+            { id: 'S1_1', comp: 'S1', label: '1', x: 248, y: 132 },
+            { id: 'S1_2', comp: 'S1', label: '2', x: 286, y: 132 },
+            { id: 'S2_3', comp: 'S2', label: '3', x: 332, y: 132 },
+            { id: 'S2_4', comp: 'S2', label: '4', x: 370, y: 132 },
+            { id: 'S3_3', comp: 'S3', label: '3', x: 416, y: 132 },
+            { id: 'S3_4', comp: 'S3', label: '4', x: 454, y: 132 },
+            { id: 'LS1_1', comp: 'LS1', label: '1', x: 506, y: 132 },
+            { id: 'LS1_2', comp: 'LS1', label: '2', x: 550, y: 132 },
+            { id: 'LS2_1', comp: 'LS2', label: '1', x: 608, y: 132 },
+            { id: 'LS2_2', comp: 'LS2', label: '2', x: 654, y: 132 }
+        ].concat(PILOT_LAMP_TERMINALS, [
+            // K1 terminals
+            { id: 'K1_13', comp: 'K1', label: '13', x: 56, y: 340 },
+            { id: 'K1_14', comp: 'K1', label: '14', x: 108, y: 340 },
+            { id: 'K1_21', comp: 'K1', label: '21', x: 168, y: 340 },
+            { id: 'K1_22', comp: 'K1', label: '22', x: 220, y: 340 },
+            { id: 'K1_31', comp: 'K1', label: '31', x: 280, y: 340 },
+            { id: 'K1_32', comp: 'K1', label: '32', x: 332, y: 340 },
+            { id: 'K1_43', comp: 'K1', label: '43', x: 392, y: 340 },
+            { id: 'K1_44', comp: 'K1', label: '44', x: 444, y: 340 },
+            { id: 'K1_A1', comp: 'K1', label: 'A1', x: 180, y: 474 },
+            { id: 'K1_A2', comp: 'K1', label: 'A2', x: 320, y: 474 },
+            // K2 terminals
+            { id: 'K2_13', comp: 'K2', label: '13', x: 536, y: 340 },
+            { id: 'K2_14', comp: 'K2', label: '14', x: 588, y: 340 },
+            { id: 'K2_21', comp: 'K2', label: '21', x: 648, y: 340 },
+            { id: 'K2_22', comp: 'K2', label: '22', x: 700, y: 340 },
+            { id: 'K2_31', comp: 'K2', label: '31', x: 760, y: 340 },
+            { id: 'K2_32', comp: 'K2', label: '32', x: 812, y: 340 },
+            { id: 'K2_43', comp: 'K2', label: '43', x: 872, y: 340 },
+            { id: 'K2_44', comp: 'K2', label: '44', x: 924, y: 340 },
+            { id: 'K2_A1', comp: 'K2', label: 'A1', x: 660, y: 474 },
+            { id: 'K2_A2', comp: 'K2', label: 'A2', x: 800, y: 474 }
+        ]),
+        contacts: [
+            { id: 'c_F2', from: 'F2_95', to: 'F2_96', type: 'overload_nc' },
+            { id: 'c_F2_NO', from: 'F2_97', to: 'F2_98', type: 'overload_no' },
+            { id: 'c_S1', from: 'S1_1', to: 'S1_2', type: 'stop_nc' },
+            { id: 'c_S2', from: 'S2_3', to: 'S2_4', type: 'start_no' },
+            { id: 'c_S3', from: 'S3_3', to: 'S3_4', type: 'rev_no' },
+            { id: 'c_LS1', from: 'LS1_1', to: 'LS1_2', type: 'ls1_nc' },
+            { id: 'c_LS2', from: 'LS2_1', to: 'LS2_2', type: 'ls2_nc' },
+            { id: 'c_K1_NO', from: 'K1_13', to: 'K1_14', type: 'coil_no', coil: 'K1' },
+            { id: 'c_K1_NC', from: 'K1_21', to: 'K1_22', type: 'coil_nc', coil: 'K1' },
+            { id: 'c_K1_NC2', from: 'K1_31', to: 'K1_32', type: 'coil_nc', coil: 'K1' },
+            { id: 'c_K1_NO2', from: 'K1_43', to: 'K1_44', type: 'coil_no', coil: 'K1' },
+            { id: 'c_K2_NO', from: 'K2_13', to: 'K2_14', type: 'coil_no', coil: 'K2' },
+            { id: 'c_K2_NC', from: 'K2_21', to: 'K2_22', type: 'coil_nc', coil: 'K2' },
+            { id: 'c_K2_NC2', from: 'K2_31', to: 'K2_32', type: 'coil_nc', coil: 'K2' },
+            { id: 'c_K2_NO2', from: 'K2_43', to: 'K2_44', type: 'coil_no', coil: 'K2' }
+        ],
+        coils: [
+            { id: 'K1', a1: 'K1_A1', a2: 'K1_A2', name: 'K1 (FWD)' },
+            { id: 'K2', a1: 'K2_A1', a2: 'K2_A2', name: 'K2 (REV)' }
+        ],
+        lamps: PILOT_LAMPS,
+        solutionWires: [
+            { from: 'L', to: 'F2_95', color: 'live' },
+            { from: 'F2_96', to: 'S1_1', color: 'live' },
+            { from: 'S1_2', to: 'S2_3', color: 'live' },
+            { from: 'S2_3', to: 'S3_3', color: 'live' },
+            // แขนง FWD (K1): S2 || K1(13-14) -> LS1(1-2 NC) -> K2(21-22 NC) -> K1(A1)
+            { from: 'S2_3', to: 'K1_13', color: 'live' },
+            { from: 'S2_4', to: 'K1_14', color: 'live' },
+            { from: 'S2_4', to: 'LS1_1', color: 'live' },
+            { from: 'LS1_2', to: 'K2_21', color: 'live' },
+            { from: 'K2_22', to: 'K1_A1', color: 'live' },
+            // แขนง REV (K2): S3 || K2(13-14) -> LS2(1-2 NC) -> K1(21-22 NC) -> K2(A1)
+            { from: 'S3_3', to: 'K2_13', color: 'live' },
+            { from: 'S3_4', to: 'K2_14', color: 'live' },
+            { from: 'S3_4', to: 'LS2_1', color: 'live' },
+            { from: 'LS2_2', to: 'K1_21', color: 'live' },
+            { from: 'K1_22', to: 'K2_A1', color: 'live' },
+            // นิวทรัลคอยล์
+            { from: 'K1_A2', to: 'K2_A2', color: 'neutral' },
+            { from: 'K1_A2', to: 'N', color: 'neutral' },
+            // Pilot Lamps: H1 (RUN), H2 (STOP), H3 (TRIP)
+            { from: 'F2_96', to: 'K1_43', color: 'live' },
+            { from: 'K1_43', to: 'K2_43', color: 'live' },
+            { from: 'K1_44', to: 'K2_44', color: 'live' },
+            { from: 'K1_44', to: 'H1_X1', color: 'live' },
+            { from: 'F2_96', to: 'K1_31', color: 'live' },
+            { from: 'K1_32', to: 'K2_31', color: 'live' },
+            { from: 'K2_32', to: 'H2_X1', color: 'live' },
+            { from: 'F2_95', to: 'F2_97', color: 'live' },
+            { from: 'F2_98', to: 'H3_X1', color: 'live' },
+            { from: 'H1_X2', to: 'H2_X2', color: 'neutral' },
+            { from: 'H2_X2', to: 'H3_X2', color: 'neutral' },
+            { from: 'H1_X2', to: 'N', color: 'neutral' }
+        ],
+        hints: [
+            'ขั้นที่ 1 (สายเมนหลัก): ต่อ L → F2(95-96) → S1(1-2) → S2(3) และจัมพ์ S2(3) → S3(3)',
+            'ขั้นที่ 2 (แขนง FWD + ลิมิต LS1): ต่อขนาน S2(3-4) กับ K1(13-14) จากนั้นต่อ S2(4) → LS1(1-2 NC) → K2(21-22 NC) → K1(A1)',
+            'ขั้นที่ 3 (แขนง REV + ลิมิต LS2): ต่อขนาน S3(3-4) กับ K2(13-14) จากนั้นต่อ S3(4) → LS2(1-2 NC) → K1(21-22 NC) → K2(A1) และรวม A2 เข้า N',
+            'ขั้นที่ 4 (หลอดไฟ RUN/STOP/TRIP): ขนาน K1(43-44) || K2(43-44) เข้า H1(X1), อนุกรม K1(31-32) → K2(31-32) เข้า H2(X1), ต่อ F2(97-98) เข้า H3(X1) และรวม X2 เข้า N'
+        ]
+    },
+    {
+        id: 'manual_sequential',
+        number: '09',
+        category: 'ระบบอัตโนมัติและปั๊มน้ำ',
+        difficulty: 'กลาง',
+        shortTitle: 'สตาร์ทเรียงลำดับด้วยมือ',
+        title: 'วงจรสตาร์ทมอเตอร์เรียงลำดับด้วยมือ (Manual Sequential Control: M1 → M2)',
+        description: 'ฝึกต่อวงจรล็อกลำดับการสตาร์ทด้วยมือ: มอเตอร์ตัวที่ 2 (K2) จะกดสตาร์ทผ่าน S4 ได้ก็ต่อเมื่อมอเตอร์ตัวที่ 1 (K1) เดินเครื่องแล้วเท่านั้น (ผ่านเงื่อนไข K1 43-44 NO)',
+        howItWorks: 'บังคับลำดับความปลอดภัยให้ผู้ควบคุมต้องสตาร์ทเครื่องตัวที่ 1 (เช่น ปั๊มน้ำมันหล่อลื่นหรือพัดลมระบายความร้อน) ก่อนเสมอ โดยนำหน้าสัมผัสช่วย K1 (43-44 NO) มาอนุกรมหน้าปุ่มสตาร์ท S4 ของเครื่องตัวที่ 2 และกด STOP ตัวเดียวตัดทั้งระบบ',
+        realWorldUse: 'ปั๊มน้ำมันหล่อลื่น + มอเตอร์เครื่องอัดอากาศ/เครื่องกลึง, พัดลมดูดฝุ่น + เครื่องเลื่อยไม้, และปั๊มน้ำหล่อเย็น + คอมเพรสเซอร์ชิลเลอร์',
+        hasReverse: false,
+        hasTimer: false,
+        motorTitle: 'มอเตอร์ M1 + M2',
+        motorSub: 'Manual Sequential',
+        controls: { start: true, stop: true, reverse: false, startM2: true, overload: true, timer: false, selector: false, sensors: false },
+        components: [
+            { id: 'PWR', kind: 'power', label: '220VAC', sub: 'Supply', x: 20, y: 30, w: 102, h: 120 },
+            { id: 'F2', kind: 'overload', label: 'F2 (OL)', sub: '95-96 / 97-98', x: 132, y: 30, w: 164, h: 120 },
+            { id: 'S1', kind: 'stop', label: 'S1 (STOP)', sub: 'NC 1-2', x: 306, y: 30, w: 114, h: 120 },
+            { id: 'S2', kind: 'start', label: 'S2 (ST M1)', sub: 'NO 3-4', x: 430, y: 30, w: 114, h: 120 },
+            { id: 'S4', kind: 'start', label: 'S4 (ST M2)', sub: 'NO 3-4', x: 554, y: 30, w: 114, h: 120 }
+        ].concat(PILOT_LAMP_COMPONENTS, [
+            { id: 'K1', kind: 'contactor', label: 'K1 (Motor 1)', sub: 'เครื่องหลัก · 13-14 NO · 21-22 NC · 43-44 NO', x: 60, y: 305, w: 380, h: 186 },
+            { id: 'K2', kind: 'contactor', label: 'K2 (Motor 2)', sub: 'เครื่องรอง · 13-14 NO · 21-22 NC', x: 520, y: 305, w: 380, h: 186 }
+        ]),
+        terminals: [
+            { id: 'L', comp: 'PWR', label: 'L', x: 48, y: 132, role: 'live' },
+            { id: 'N', comp: 'PWR', label: 'N', x: 94, y: 132, role: 'neutral' },
+            { id: 'F2_95', comp: 'F2', label: '95', x: 156, y: 132 },
+            { id: 'F2_96', comp: 'F2', label: '96', x: 194, y: 132 },
+            { id: 'F2_97', comp: 'F2', label: '97', x: 234, y: 132 },
+            { id: 'F2_98', comp: 'F2', label: '98', x: 272, y: 132 },
+            { id: 'S1_1', comp: 'S1', label: '1', x: 338, y: 132 },
+            { id: 'S1_2', comp: 'S1', label: '2', x: 388, y: 132 },
+            { id: 'S2_3', comp: 'S2', label: '3', x: 462, y: 132 },
+            { id: 'S2_4', comp: 'S2', label: '4', x: 512, y: 132 },
+            { id: 'S4_3', comp: 'S4', label: '3', x: 586, y: 132 },
+            { id: 'S4_4', comp: 'S4', label: '4', x: 636, y: 132 }
+        ].concat(PILOT_LAMP_TERMINALS, [
+            // K1 terminals
+            { id: 'K1_13', comp: 'K1', label: '13(NO)', x: 104, y: 340 },
+            { id: 'K1_14', comp: 'K1', label: '14(NO)', x: 164, y: 340 },
+            { id: 'K1_21', comp: 'K1', label: '21(NC)', x: 232, y: 340 },
+            { id: 'K1_22', comp: 'K1', label: '22(NC)', x: 292, y: 340 },
+            { id: 'K1_43', comp: 'K1', label: '43(NO)', x: 354, y: 340 },
+            { id: 'K1_44', comp: 'K1', label: '44(NO)', x: 410, y: 340 },
+            { id: 'K1_A1', comp: 'K1', label: 'A1', x: 180, y: 474 },
+            { id: 'K1_A2', comp: 'K1', label: 'A2', x: 320, y: 474 },
+            // K2 terminals
+            { id: 'K2_13', comp: 'K2', label: '13(NO)', x: 590, y: 340 },
+            { id: 'K2_14', comp: 'K2', label: '14(NO)', x: 680, y: 340 },
+            { id: 'K2_21', comp: 'K2', label: '21(NC)', x: 760, y: 340 },
+            { id: 'K2_22', comp: 'K2', label: '22(NC)', x: 840, y: 340 },
+            { id: 'K2_A1', comp: 'K2', label: 'A1', x: 640, y: 474 },
+            { id: 'K2_A2', comp: 'K2', label: 'A2', x: 780, y: 474 }
+        ]),
+        contacts: [
+            { id: 'c_F2', from: 'F2_95', to: 'F2_96', type: 'overload_nc' },
+            { id: 'c_F2_NO', from: 'F2_97', to: 'F2_98', type: 'overload_no' },
+            { id: 'c_S1', from: 'S1_1', to: 'S1_2', type: 'stop_nc' },
+            { id: 'c_S2', from: 'S2_3', to: 'S2_4', type: 'start_no' },
+            { id: 'c_S4', from: 'S4_3', to: 'S4_4', type: 'start2_no' },
+            { id: 'c_K1_NO', from: 'K1_13', to: 'K1_14', type: 'coil_no', coil: 'K1' },
+            { id: 'c_K1_NC', from: 'K1_21', to: 'K1_22', type: 'coil_nc', coil: 'K1' },
+            { id: 'c_K1_NO2', from: 'K1_43', to: 'K1_44', type: 'coil_no', coil: 'K1' },
+            { id: 'c_K2_NO', from: 'K2_13', to: 'K2_14', type: 'coil_no', coil: 'K2' },
+            { id: 'c_K2_NC', from: 'K2_21', to: 'K2_22', type: 'coil_nc', coil: 'K2' }
+        ],
+        coils: [
+            { id: 'K1', a1: 'K1_A1', a2: 'K1_A2', name: 'K1 (M1)' },
+            { id: 'K2', a1: 'K2_A1', a2: 'K2_A2', name: 'K2 (M2)' }
+        ],
+        lamps: PILOT_LAMPS,
+        solutionWires: [
+            { from: 'L', to: 'F2_95', color: 'live' },
+            { from: 'F2_96', to: 'S1_1', color: 'live' },
+            { from: 'S1_2', to: 'S2_3', color: 'live' },
+            // แขนง M1 (K1) + Self-holding
+            { from: 'S2_3', to: 'K1_13', color: 'live' },
+            { from: 'S2_4', to: 'K1_14', color: 'live' },
+            { from: 'S2_4', to: 'K1_A1', color: 'live' },
+            // แขนง M2 (K2): ผ่านเงื่อนไข K1(43-44 NO) -> S4 || K2(13-14) -> K2(A1)
+            { from: 'S1_2', to: 'K1_43', color: 'live' },
+            { from: 'K1_44', to: 'S4_3', color: 'live' },
+            { from: 'S4_3', to: 'K2_13', color: 'live' },
+            { from: 'S4_4', to: 'K2_14', color: 'live' },
+            { from: 'S4_4', to: 'K2_A1', color: 'live' },
+            // นิวทรัลคอยล์
+            { from: 'K1_A2', to: 'K2_A2', color: 'neutral' },
+            { from: 'K1_A2', to: 'N', color: 'neutral' },
+            // Pilot Lamps
+            { from: 'K1_A1', to: 'H1_X1', color: 'live' },
+            { from: 'F2_96', to: 'K1_21', color: 'live' },
+            { from: 'K1_22', to: 'H2_X1', color: 'live' },
+            { from: 'F2_95', to: 'F2_97', color: 'live' },
+            { from: 'F2_98', to: 'H3_X1', color: 'live' },
+            { from: 'H1_X2', to: 'H2_X2', color: 'neutral' },
+            { from: 'H2_X2', to: 'H3_X2', color: 'neutral' },
+            { from: 'H1_X2', to: 'N', color: 'neutral' }
+        ],
+        hints: [
+            'ขั้นที่ 1 (วงจรมอเตอร์ตัวที่ 1 — K1): ต่อ L → F2(95-96) → S1(1-2) → S2(3-4) ขนาน K1(13-14) → K1(A1)',
+            'ขั้นที่ 2 (เงื่อนไขล็อกลำดับ M1→M2): จัมพ์ไฟจาก S1(2) → K1(43-44 NO) → S4(3) เพื่อให้ S4 รับไฟได้เฉพาะตอน K1 เดินแล้ว',
+            'ขั้นที่ 3 (วงจรมอเตอร์ตัวที่ 2 — K2): ต่อขนาน S4(3-4) กับ K2(13-14) → K2(A1) แล้วรวมสาย A2 ของ K1 และ K2 กลับเข้า N',
+            'ขั้นที่ 4 (หลอดไฟ RUN/STOP/TRIP): ต่อ K1(A1) → H1(X1), F2(96) → K1(21-22 NC) → H2(X1), F2(95) → F2(97-98) → H3(X1) และรวม X2 เข้า N'
+        ]
+    },
+    {
+        id: 'air_compressor',
+        number: '10',
+        category: 'ระบบอัตโนมัติและปั๊มน้ำ',
+        difficulty: 'กลาง',
+        shortTitle: 'ปั๊มลมอัตโนมัติ (Pressure SW)',
+        title: 'วงจรควบคุมปั๊มลมอัตโนมัติ (MAN / OFF / AUTO + Pressure Switch)',
+        description: 'ฝึกต่อวงจรปั๊มลมเลือกโหมดด้วย Selector Switch (SE): โหมด MAN กดเดิน/หยุดด้วยมือ และโหมด AUTO ควบคุมอัตโนมัติตามแรงดันถังลมด้วย Pressure Switch (PS)',
+        howItWorks: 'บิดสวิตช์เลือกโหมดเป็น MAN เพื่อสตาร์ท/หยุดปั๊มลมด้วยปุ่มกดแบบ Self-Holding หรือบิดเป็น AUTO ให้ Pressure Switch (PS 1-2 NC) สั่งอัดลมอัตโนมัติเมื่อแรงดันต่ำ และตัดมอเตอร์เองทันทีเมื่อแรงดันลมเต็มพิกัด',
+        realWorldUse: 'ปั๊มลมลูกสูบ/สกรูในอู่ซ่อมรถและโรงงานอุตสาหกรรม, ระบบอัดอากาศเครื่องมือลม (Pneumatic), และปั๊มบูสเตอร์เพิ่มแรงดันน้ำประปา',
+        hasReverse: false,
+        hasTimer: false,
+        motorTitle: 'มอเตอร์ปั๊มลม 3~',
+        motorSub: 'Air Compressor',
+        controls: { start: true, stop: true, reverse: false, overload: true, timer: false, selector: true, pressureSwitch: true, sensors: false },
+        components: [
+            { id: 'PWR', kind: 'power', label: '220V', sub: 'Supply', x: 16, y: 30, w: 86, h: 120 },
+            { id: 'F2', kind: 'overload', label: 'F2 (OL)', sub: '95-96 / 97-98', x: 108, y: 30, w: 136, h: 120 },
+            { id: 'SE', kind: 'selector', label: 'SE (โหมด)', sub: 'C / MAN / AUTO', x: 250, y: 30, w: 116, h: 120 },
+            { id: 'S1', kind: 'stop', label: 'S1 (STOP)', sub: 'NC 1-2', x: 372, y: 30, w: 96, h: 120 },
+            { id: 'S2', kind: 'start', label: 'S2 (START)', sub: 'NO 3-4', x: 474, y: 30, w: 96, h: 120 },
+            { id: 'PS', kind: 'pressure', label: 'PS (แรงดัน)', sub: 'NC 1-2 ลมต่ำปิด', x: 576, y: 30, w: 104, h: 120 }
+        ].concat(PILOT_LAMP_COMPONENTS, [
+            { id: 'K1', kind: 'contactor', label: 'K1 (Compressor)', sub: 'Magnetic Contactor · 13-14 NO · 21-22 NC', x: 260, y: 305, w: 320, h: 186 }
+        ]),
+        terminals: [
+            { id: 'L', comp: 'PWR', label: 'L', x: 40, y: 132, role: 'live' },
+            { id: 'N', comp: 'PWR', label: 'N', x: 78, y: 132, role: 'neutral' },
+            { id: 'F2_95', comp: 'F2', label: '95', x: 126, y: 132 },
+            { id: 'F2_96', comp: 'F2', label: '96', x: 158, y: 132 },
+            { id: 'F2_97', comp: 'F2', label: '97', x: 192, y: 132 },
+            { id: 'F2_98', comp: 'F2', label: '98', x: 224, y: 132 },
+            { id: 'SE_C', comp: 'SE', label: 'C', x: 274, y: 132 },
+            { id: 'SE_MAN', comp: 'SE', label: 'MAN', x: 308, y: 132 },
+            { id: 'SE_AUTO', comp: 'SE', label: 'AUTO', x: 342, y: 132 },
+            { id: 'S1_1', comp: 'S1', label: '1', x: 398, y: 132 },
+            { id: 'S1_2', comp: 'S1', label: '2', x: 442, y: 132 },
+            { id: 'S2_3', comp: 'S2', label: '3', x: 500, y: 132 },
+            { id: 'S2_4', comp: 'S2', label: '4', x: 544, y: 132 },
+            { id: 'PS_1', comp: 'PS', label: '1', x: 604, y: 132 },
+            { id: 'PS_2', comp: 'PS', label: '2', x: 652, y: 132 }
+        ].concat(PILOT_LAMP_TERMINALS, [
+            { id: 'K1_13', comp: 'K1', label: '13(NO)', x: 308, y: 340 },
+            { id: 'K1_14', comp: 'K1', label: '14(NO)', x: 376, y: 340 },
+            { id: 'K1_21', comp: 'K1', label: '21(NC)', x: 464, y: 340 },
+            { id: 'K1_22', comp: 'K1', label: '22(NC)', x: 532, y: 340 },
+            { id: 'K1_A1', comp: 'K1', label: 'A1', x: 360, y: 474 },
+            { id: 'K1_A2', comp: 'K1', label: 'A2', x: 480, y: 474 }
+        ]),
+        contacts: [
+            { id: 'c_F2', from: 'F2_95', to: 'F2_96', type: 'overload_nc' },
+            { id: 'c_F2_NO', from: 'F2_97', to: 'F2_98', type: 'overload_no' },
+            { id: 'c_SE_MAN', from: 'SE_C', to: 'SE_MAN', type: 'selector_man' },
+            { id: 'c_SE_AUTO', from: 'SE_C', to: 'SE_AUTO', type: 'selector_auto' },
+            { id: 'c_S1', from: 'S1_1', to: 'S1_2', type: 'stop_nc' },
+            { id: 'c_S2', from: 'S2_3', to: 'S2_4', type: 'start_no' },
+            { id: 'c_PS', from: 'PS_1', to: 'PS_2', type: 'pressure_nc' },
+            { id: 'c_K1_NO', from: 'K1_13', to: 'K1_14', type: 'coil_no', coil: 'K1' },
+            { id: 'c_K1_NC', from: 'K1_21', to: 'K1_22', type: 'coil_nc', coil: 'K1' }
+        ],
+        coils: [
+            { id: 'K1', a1: 'K1_A1', a2: 'K1_A2', name: 'K1 (Compressor)' }
+        ],
+        lamps: PILOT_LAMPS,
+        solutionWires: [
+            { from: 'L', to: 'F2_95', color: 'live' },
+            { from: 'F2_96', to: 'SE_C', color: 'live' },
+            // โหมด MAN: SE(MAN) -> S1(1-2) -> S2(3-4) || K1(13-14) -> K1(A1)
+            { from: 'SE_MAN', to: 'S1_1', color: 'live' },
+            { from: 'S1_2', to: 'S2_3', color: 'live' },
+            { from: 'S2_3', to: 'K1_13', color: 'live' },
+            { from: 'S2_4', to: 'K1_14', color: 'live' },
+            { from: 'S2_4', to: 'K1_A1', color: 'live' },
+            // โหมด AUTO: SE(AUTO) -> PS(1-2 NC) -> K1(A1)
+            { from: 'SE_AUTO', to: 'PS_1', color: 'live' },
+            { from: 'PS_2', to: 'K1_A1', color: 'live' },
+            // นิวทรัลคอยล์
+            { from: 'K1_A2', to: 'N', color: 'neutral' },
+            // Pilot Lamps
+            { from: 'K1_A1', to: 'H1_X1', color: 'live' },
+            { from: 'F2_96', to: 'K1_21', color: 'live' },
+            { from: 'K1_22', to: 'H2_X1', color: 'live' },
+            { from: 'F2_95', to: 'F2_97', color: 'live' },
+            { from: 'F2_98', to: 'H3_X1', color: 'live' },
+            { from: 'H1_X2', to: 'H2_X2', color: 'neutral' },
+            { from: 'H2_X2', to: 'H3_X2', color: 'neutral' },
+            { from: 'H1_X2', to: 'N', color: 'neutral' }
+        ],
+        hints: [
+            'ขั้นที่ 1 (สายเมนเข้าสวิตช์เลือกโหมด): ต่อ L → F2(95-96) → SE(C)',
+            'ขั้นที่ 2 (แขนง MAN): ต่อ SE(MAN) → S1(1-2 NC) → S2(3-4 NO) ขนาน K1(13-14 NO) → K1(A1)',
+            'ขั้นที่ 3 (แขนง AUTO + Pressure Switch): ต่อ SE(AUTO) → PS(1-2 NC) → K1(A1) และต่อ K1(A2) → N',
+            'ขั้นที่ 4 (หลอดไฟ RUN/STOP/TRIP): ต่อ K1(A1) → H1(X1), F2(96) → K1(21-22 NC) → H2(X1), F2(95) → F2(97-98) → H3(X1) และรวม X2 เข้า N'
+        ]
+    },
+    {
+        id: 'seq_stop',
+        number: '12',
+        category: 'ระบบอัตโนมัติและปั๊มน้ำ',
+        difficulty: 'กลาง',
+        shortTitle: 'หยุดเรียงลำดับ (LIFO Stop)',
+        title: 'วงจรหยุดมอเตอร์เรียงลำดับถอยหลัง (LIFO Stop Sequence: K2 หยุดก่อน → T1 → K1 หยุดตาม)',
+        description: 'ฝึกต่อวงจรสายพาน 2 ตัวที่กด START แล้วเดินพร้อมกัน แต่เมื่อกด STOP สายพานตัวป้อน (K2) จะหยุดทันที แล้ว Timer T1 นับถอยหลังให้สายพานหลัก (K1) เดินเคลียร์ของต่อจนครบเวลาจึงหยุดตาม',
+        howItWorks: 'กด START (S2) สั่ง K2 และ K1 เดินเครื่องพร้อมกันและล็อกค้าง เมื่อกด STOP (S1) จะตัด K2 ทันทีทำให้หน้าสัมผัส K2(21-22 NC) ปิดจ่ายไฟเข้า Timer T1 ขณะที่ K1 ยังล็อกค้างผ่าน T1(15-16 NC) เมื่อครบเวลา T1 จึงตัด K1 หยุดตามอัตโนมัติ',
+        realWorldUse: 'สายพานลำเลียงที่ต้องหยุดตัวป้อนก่อนเพื่อเคลียร์วัสดุบนสายพานหลัก, เตาอบ/เครื่องทำความร้อนที่ต้องให้พัดลมระบายความร้อนเดินต่อหลังปิดฮีตเตอร์ และระบบลำเลียงเศษวัสดุ',
+        hasReverse: false,
+        hasTimer: true,
+        timerLabel: 'Timer T1 (หน่วงหยุด M1 หลัง M2 หยุด)',
+        motorTitle: 'มอเตอร์ M1 + M2',
+        motorSub: 'LIFO Stop Sequence',
+        controls: { start: true, stop: true, reverse: false, overload: true, timer: true, selector: false, sensors: false },
+        components: [
+            { id: 'PWR', kind: 'power', label: '220VAC', sub: 'Control Supply', x: 24, y: 30, w: 124, h: 120 },
+            { id: 'F2', kind: 'overload', label: 'F2 (OL)', sub: 'NC 95-96 / NO 97-98', x: 164, y: 30, w: 176, h: 120 },
+            { id: 'S1', kind: 'stop', label: 'S1 (STOP)', sub: 'NC 1-2', x: 356, y: 30, w: 148, h: 120 },
+            { id: 'S2', kind: 'start', label: 'S2 (START)', sub: 'NO 3-4', x: 520, y: 30, w: 148, h: 120 }
+        ].concat(PILOT_LAMP_COMPONENTS, [
+            { id: 'K1', kind: 'contactor', label: 'K1 (M1 หลัก)', sub: 'หยุดทีหลัง · 13-14/43-44 NO · 21-22 NC', x: 28, y: 305, w: 308, h: 186 },
+            { id: 'T1', kind: 'timer', label: 'T1 (Timer)', sub: 'หน่วงหยุด M1', x: 356, y: 305, w: 256, h: 186 },
+            { id: 'K2', kind: 'contactor', label: 'K2 (M2 ป้อน)', sub: 'หยุดก่อน · 13-14/43-44 NO · 21-22 NC', x: 632, y: 305, w: 308, h: 186 }
+        ]),
+        terminals: [
+            { id: 'L', comp: 'PWR', label: 'L', x: 58, y: 132, role: 'live' },
+            { id: 'N', comp: 'PWR', label: 'N', x: 114, y: 132, role: 'neutral' },
+            { id: 'F2_95', comp: 'F2', label: '95', x: 192, y: 132 },
+            { id: 'F2_96', comp: 'F2', label: '96', x: 232, y: 132 },
+            { id: 'F2_97', comp: 'F2', label: '97', x: 272, y: 132 },
+            { id: 'F2_98', comp: 'F2', label: '98', x: 312, y: 132 },
+            { id: 'S1_1', comp: 'S1', label: '1', x: 398, y: 132 },
+            { id: 'S1_2', comp: 'S1', label: '2', x: 462, y: 132 },
+            { id: 'S2_3', comp: 'S2', label: '3', x: 562, y: 132 },
+            { id: 'S2_4', comp: 'S2', label: '4', x: 626, y: 132 }
+        ].concat(PILOT_LAMP_TERMINALS, [
+            // K1 (Main / stops after T1)
+            { id: 'K1_13', comp: 'K1', label: '13', x: 62, y: 340 },
+            { id: 'K1_14', comp: 'K1', label: '14', x: 108, y: 340 },
+            { id: 'K1_21', comp: 'K1', label: '21', x: 158, y: 340 },
+            { id: 'K1_22', comp: 'K1', label: '22', x: 204, y: 340 },
+            { id: 'K1_43', comp: 'K1', label: '43', x: 254, y: 340 },
+            { id: 'K1_44', comp: 'K1', label: '44', x: 300, y: 340 },
+            { id: 'K1_A1', comp: 'K1', label: 'A1', x: 120, y: 474 },
+            { id: 'K1_A2', comp: 'K1', label: 'A2', x: 244, y: 474 },
+            // T1 (Timer)
+            { id: 'T1_15', comp: 'T1', label: '15(C)', x: 432, y: 340 },
+            { id: 'T1_16', comp: 'T1', label: '16(NC)', x: 536, y: 340 },
+            { id: 'T1_A1', comp: 'T1', label: 'A1', x: 432, y: 474 },
+            { id: 'T1_A2', comp: 'T1', label: 'A2', x: 536, y: 474 },
+            // K2 (Feeder / stops first)
+            { id: 'K2_13', comp: 'K2', label: '13', x: 666, y: 340 },
+            { id: 'K2_14', comp: 'K2', label: '14', x: 712, y: 340 },
+            { id: 'K2_21', comp: 'K2', label: '21', x: 762, y: 340 },
+            { id: 'K2_22', comp: 'K2', label: '22', x: 808, y: 340 },
+            { id: 'K2_43', comp: 'K2', label: '43', x: 858, y: 340 },
+            { id: 'K2_44', comp: 'K2', label: '44', x: 904, y: 340 },
+            { id: 'K2_A1', comp: 'K2', label: 'A1', x: 724, y: 474 },
+            { id: 'K2_A2', comp: 'K2', label: 'A2', x: 848, y: 474 }
+        ]),
+        contacts: [
+            { id: 'c_F2', from: 'F2_95', to: 'F2_96', type: 'overload_nc' },
+            { id: 'c_F2_NO', from: 'F2_97', to: 'F2_98', type: 'overload_no' },
+            { id: 'c_S1', from: 'S1_1', to: 'S1_2', type: 'stop_nc' },
+            { id: 'c_S2', from: 'S2_3', to: 'S2_4', type: 'start_no' },
+            { id: 'c_K1_NO', from: 'K1_13', to: 'K1_14', type: 'coil_no', coil: 'K1' },
+            { id: 'c_K1_NC', from: 'K1_21', to: 'K1_22', type: 'coil_nc', coil: 'K1' },
+            { id: 'c_K1_NO2', from: 'K1_43', to: 'K1_44', type: 'coil_no', coil: 'K1' },
+            { id: 'c_T1_NC', from: 'T1_15', to: 'T1_16', type: 'timer_nc' },
+            { id: 'c_K2_NO', from: 'K2_13', to: 'K2_14', type: 'coil_no', coil: 'K2' },
+            { id: 'c_K2_NC', from: 'K2_21', to: 'K2_22', type: 'coil_nc', coil: 'K2' },
+            { id: 'c_K2_NO2', from: 'K2_43', to: 'K2_44', type: 'coil_no', coil: 'K2' }
+        ],
+        coils: [
+            { id: 'K1', a1: 'K1_A1', a2: 'K1_A2', name: 'K1 (M1)' },
+            { id: 'T1', a1: 'T1_A1', a2: 'T1_A2', name: 'T1 (Timer)' },
+            { id: 'K2', a1: 'K2_A1', a2: 'K2_A2', name: 'K2 (M2)' }
+        ],
+        lamps: PILOT_LAMPS,
+        solutionWires: [
+            { from: 'L', to: 'F2_95', color: 'live' },
+            { from: 'F2_96', to: 'S1_1', color: 'live' },
+            { from: 'S1_2', to: 'S2_3', color: 'live' },
+            // K2 (M2 หยุดทันทีเมื่อกด S1 STOP)
+            { from: 'S2_3', to: 'K2_13', color: 'live' },
+            { from: 'S2_4', to: 'K2_14', color: 'live' },
+            { from: 'S2_4', to: 'K2_A1', color: 'live' },
+            // K1 (M1 เริ่มจาก K2 43-44 NO และล็อกค้างผ่าน F2_96 -> K1 13-14 -> T1 15-16 NC)
+            { from: 'F2_96', to: 'K2_43', color: 'live' },
+            { from: 'K2_44', to: 'T1_15', color: 'live' },
+            { from: 'F2_96', to: 'K1_13', color: 'live' },
+            { from: 'K1_14', to: 'T1_15', color: 'live' },
+            { from: 'T1_16', to: 'K1_A1', color: 'live' },
+            // T1 เริ่มนับเวลาเมื่อ K1 ยังเดินอยู่แต่ K2 หยุดแล้ว (K1 43-44 NO -> K2 21-22 NC -> T1 A1)
+            { from: 'F2_96', to: 'K1_43', color: 'live' },
+            { from: 'K1_44', to: 'K2_21', color: 'live' },
+            { from: 'K2_22', to: 'T1_A1', color: 'live' },
+            // นิวทรัลคอยล์
+            { from: 'K1_A2', to: 'T1_A2', color: 'neutral' },
+            { from: 'T1_A2', to: 'K2_A2', color: 'neutral' },
+            { from: 'K1_A2', to: 'N', color: 'neutral' },
+            // Pilot Lamps
+            { from: 'K1_A1', to: 'H1_X1', color: 'live' },
+            { from: 'F2_96', to: 'K1_21', color: 'live' },
+            { from: 'K1_22', to: 'H2_X1', color: 'live' },
+            { from: 'F2_95', to: 'F2_97', color: 'live' },
+            { from: 'F2_98', to: 'H3_X1', color: 'live' },
+            { from: 'H1_X2', to: 'H2_X2', color: 'neutral' },
+            { from: 'H2_X2', to: 'H3_X2', color: 'neutral' },
+            { from: 'H1_X2', to: 'N', color: 'neutral' }
+        ],
+        hints: [
+            'ขั้นที่ 1 (วงจร M2 — หยุดทันที): ต่อ L → F2(95-96) → S1(1-2) → S2(3-4) ขนาน K2(13-14) → K2(A1)',
+            'ขั้นที่ 2 (วงจร M1 — ล็อกค้างหลัง STOP): ต่อ F2(96) → K2(43-44 NO) ขนาน K1(13-14 NO) → T1(15-16 NC) → K1(A1)',
+            'ขั้นที่ 3 (ไทเมอร์หน่วงหยุด T1): ต่อ F2(96) → K1(43-44 NO) → K2(21-22 NC) → T1(A1) และรวม A2 ทั้ง 3 ตัวเข้า N',
+            'ขั้นที่ 4 (หลอดไฟ RUN/STOP/TRIP): ต่อ K1(A1) → H1(X1), F2(96) → K1(21-22 NC) → H2(X1), F2(95) → F2(97-98) → H3(X1) และรวม X2 เข้า N'
+        ]
+    },
+    {
+        id: 'auto_cyclic',
+        number: '13',
+        category: 'ระบบอัตโนมัติและปั๊มน้ำ',
+        difficulty: 'กลาง',
+        shortTitle: 'กลับทางหมุนอัตโนมัติ Cyclic',
+        title: 'วงจรกลับทางหมุนอัตโนมัติ (Auto FWD/REV Cyclic + Timer T1 & T2)',
+        description: 'ฝึกต่อวงจรสลับทิศทางการหมุนอัตโนมัติ: กด START เพื่อล็อกรีเลย์ R1 จากนั้นมอเตอร์หมุนเดินหน้า (K1) ครบเวลา T1 สลับเป็นถอยหลัง (K2) ครบเวลา T2 แล้ววนรอบใหม่อัตโนมัติ',
+        howItWorks: 'กด START (S2) ล็อกรีเลย์ช่วย R1 ไว้เป็นไฟหลักของรอบการทำงาน ช่วงแรก T1(15-16 NC) สั่ง K1 หมุนเดินหน้าพร้อม T1 นับเวลา เมื่อ T1 ครบเวลาจะตัด K1 และสลับไปสั่ง K2 หมุนถอยหลังพร้อม T2 นับเวลา เมื่อ T2 ครบเวลาจะเปิด T2(15-16 NC) รีเซ็ต T1 เพื่อเริ่มรอบใหม่ทันที',
+        realWorldUse: 'เครื่องซักผ้าอุตสาหกรรม, เครื่องผสมสารเคมี/ผสมอาหาร, เครื่องกวนสี และระบบพลิกชิ้นงานอัตโนมัติที่ต้องหมุนสลับซ้าย-ขวาต่อเนื่อง',
+        hasReverse: false,
+        hasTimer: true,
+        hasCyclicTimers: true,
+        timerLabel: 'Timer T1 (FWD) / T2 (REV)',
+        motorTitle: 'มอเตอร์ 3~ Cyclic',
+        motorSub: 'Auto FWD / REV',
+        controls: { start: true, stop: true, reverse: false, overload: true, timer: true, cyclicTimers: true, selector: false, sensors: false },
+        components: [
+            { id: 'PWR', kind: 'power', label: '220VAC', sub: 'Control Supply', x: 24, y: 30, w: 124, h: 120 },
+            { id: 'F2', kind: 'overload', label: 'F2 (OL)', sub: 'NC 95-96 / NO 97-98', x: 164, y: 30, w: 176, h: 120 },
+            { id: 'S1', kind: 'stop', label: 'S1 (STOP)', sub: 'NC 1-2', x: 356, y: 30, w: 148, h: 120 },
+            { id: 'S2', kind: 'start', label: 'S2 (START)', sub: 'NO 3-4', x: 520, y: 30, w: 148, h: 120 }
+        ].concat(PILOT_LAMP_COMPONENTS, [
+            { id: 'R1', kind: 'relay', label: 'R1 (RUN)', sub: 'ล็อกรอบ · 13-14 NO · 21-22 NC', x: 18, y: 305, w: 174, h: 186 },
+            { id: 'K1', kind: 'contactor', label: 'K1 (FWD)', sub: 'เดินหน้า · 21-22 NC', x: 204, y: 305, w: 174, h: 186 },
+            { id: 'T1', kind: 'timer', label: 'T1 (FWD)', sub: 'หน่วงสลับ REV', x: 390, y: 305, w: 192, h: 186 },
+            { id: 'K2', kind: 'contactor', label: 'K2 (REV)', sub: 'ถอยหลัง · 21-22 NC', x: 594, y: 305, w: 174, h: 186 },
+            { id: 'T2', kind: 'timer', label: 'T2 (REV)', sub: 'รีเซ็ตรอบใหม่', x: 780, y: 305, w: 184, h: 186 }
+        ]),
+        terminals: [
+            { id: 'L', comp: 'PWR', label: 'L', x: 58, y: 132, role: 'live' },
+            { id: 'N', comp: 'PWR', label: 'N', x: 114, y: 132, role: 'neutral' },
+            { id: 'F2_95', comp: 'F2', label: '95', x: 192, y: 132 },
+            { id: 'F2_96', comp: 'F2', label: '96', x: 232, y: 132 },
+            { id: 'F2_97', comp: 'F2', label: '97', x: 272, y: 132 },
+            { id: 'F2_98', comp: 'F2', label: '98', x: 312, y: 132 },
+            { id: 'S1_1', comp: 'S1', label: '1', x: 398, y: 132 },
+            { id: 'S1_2', comp: 'S1', label: '2', x: 462, y: 132 },
+            { id: 'S2_3', comp: 'S2', label: '3', x: 562, y: 132 },
+            { id: 'S2_4', comp: 'S2', label: '4', x: 626, y: 132 }
+        ].concat(PILOT_LAMP_TERMINALS, [
+            // R1 (Run Latch Relay — 220VAC control relay)
+            { id: 'R1_13', comp: 'R1', label: '13', x: 44, y: 340 },
+            { id: 'R1_14', comp: 'R1', label: '14', x: 82, y: 340 },
+            { id: 'R1_21', comp: 'R1', label: '21', x: 126, y: 340 },
+            { id: 'R1_22', comp: 'R1', label: '22', x: 164, y: 340 },
+            { id: 'R1_A1', comp: 'R1', label: 'A1', x: 64, y: 474 },
+            { id: 'R1_A2', comp: 'R1', label: 'A2', x: 146, y: 474 },
+            // K1 (FWD)
+            { id: 'K1_21', comp: 'K1', label: '21(NC)', x: 256, y: 340 },
+            { id: 'K1_22', comp: 'K1', label: '22(NC)', x: 326, y: 340 },
+            { id: 'K1_A1', comp: 'K1', label: 'A1', x: 256, y: 474 },
+            { id: 'K1_A2', comp: 'K1', label: 'A2', x: 326, y: 474 },
+            // T1 (Timer FWD)
+            { id: 'T1_15', comp: 'T1', label: '15', x: 428, y: 340 },
+            { id: 'T1_16', comp: 'T1', label: '16', x: 486, y: 340 },
+            { id: 'T1_18', comp: 'T1', label: '18', x: 544, y: 340 },
+            { id: 'T1_A1', comp: 'T1', label: 'A1', x: 446, y: 474 },
+            { id: 'T1_A2', comp: 'T1', label: 'A2', x: 526, y: 474 },
+            // K2 (REV)
+            { id: 'K2_21', comp: 'K2', label: '21(NC)', x: 646, y: 340 },
+            { id: 'K2_22', comp: 'K2', label: '22(NC)', x: 716, y: 340 },
+            { id: 'K2_A1', comp: 'K2', label: 'A1', x: 646, y: 474 },
+            { id: 'K2_A2', comp: 'K2', label: 'A2', x: 716, y: 474 },
+            // T2 (Timer REV)
+            { id: 'T2_15', comp: 'T2', label: '15', x: 828, y: 340 },
+            { id: 'T2_16', comp: 'T2', label: '16', x: 916, y: 340 },
+            { id: 'T2_A1', comp: 'T2', label: 'A1', x: 828, y: 474 },
+            { id: 'T2_A2', comp: 'T2', label: 'A2', x: 916, y: 474 }
+        ]),
+        contacts: [
+            { id: 'c_F2', from: 'F2_95', to: 'F2_96', type: 'overload_nc' },
+            { id: 'c_F2_NO', from: 'F2_97', to: 'F2_98', type: 'overload_no' },
+            { id: 'c_S1', from: 'S1_1', to: 'S1_2', type: 'stop_nc' },
+            { id: 'c_S2', from: 'S2_3', to: 'S2_4', type: 'start_no' },
+            { id: 'c_R1_NO', from: 'R1_13', to: 'R1_14', type: 'coil_no', coil: 'R1' },
+            { id: 'c_R1_NC', from: 'R1_21', to: 'R1_22', type: 'coil_nc', coil: 'R1' },
+            { id: 'c_K1_NC', from: 'K1_21', to: 'K1_22', type: 'coil_nc', coil: 'K1' },
+            { id: 'c_T1_NC', from: 'T1_15', to: 'T1_16', type: 'timer_nc' },
+            { id: 'c_T1_NO', from: 'T1_15', to: 'T1_18', type: 'timer_no' },
+            { id: 'c_K2_NC', from: 'K2_21', to: 'K2_22', type: 'coil_nc', coil: 'K2' },
+            { id: 'c_T2_NC', from: 'T2_15', to: 'T2_16', type: 'timer2_nc' }
+        ],
+        coils: [
+            { id: 'R1', a1: 'R1_A1', a2: 'R1_A2', name: 'R1 (RUN)' },
+            { id: 'K1', a1: 'K1_A1', a2: 'K1_A2', name: 'K1 (FWD)' },
+            { id: 'T1', a1: 'T1_A1', a2: 'T1_A2', name: 'T1 (FWD)' },
+            { id: 'K2', a1: 'K2_A1', a2: 'K2_A2', name: 'K2 (REV)' },
+            { id: 'T2', a1: 'T2_A1', a2: 'T2_A2', name: 'T2 (REV)' }
+        ],
+        lamps: PILOT_LAMPS,
+        solutionWires: [
+            { from: 'L', to: 'F2_95', color: 'live' },
+            { from: 'F2_96', to: 'S1_1', color: 'live' },
+            { from: 'S1_2', to: 'S2_3', color: 'live' },
+            // R1 Self-Holding
+            { from: 'S2_3', to: 'R1_13', color: 'live' },
+            { from: 'S2_4', to: 'R1_14', color: 'live' },
+            { from: 'S2_4', to: 'R1_A1', color: 'live' },
+            // Timer T1 ผ่าน T2(15-16 NC) เพื่อรีเซ็ตเมื่อครบรอบ
+            { from: 'R1_A1', to: 'T2_15', color: 'live' },
+            { from: 'T2_16', to: 'T1_A1', color: 'live' },
+            // จุดร่วม T1(15 C) และแขนง FWD (K1) / REV (K2 + T2) พร้อม NC Interlock
+            { from: 'R1_A1', to: 'T1_15', color: 'live' },
+            { from: 'T1_16', to: 'K2_21', color: 'live' },
+            { from: 'K2_22', to: 'K1_A1', color: 'live' },
+            { from: 'T1_18', to: 'K1_21', color: 'live' },
+            { from: 'K1_22', to: 'K2_A1', color: 'live' },
+            { from: 'K2_A1', to: 'T2_A1', color: 'live' },
+            // นิวทรัลคอยล์ทั้งหมด
+            { from: 'R1_A2', to: 'K1_A2', color: 'neutral' },
+            { from: 'K1_A2', to: 'T1_A2', color: 'neutral' },
+            { from: 'T1_A2', to: 'K2_A2', color: 'neutral' },
+            { from: 'K2_A2', to: 'T2_A2', color: 'neutral' },
+            { from: 'R1_A2', to: 'N', color: 'neutral' },
+            // Pilot Lamps
+            { from: 'R1_A1', to: 'H1_X1', color: 'live' },
+            { from: 'F2_96', to: 'R1_21', color: 'live' },
+            { from: 'R1_22', to: 'H2_X1', color: 'live' },
+            { from: 'F2_95', to: 'F2_97', color: 'live' },
+            { from: 'F2_98', to: 'H3_X1', color: 'live' },
+            { from: 'H1_X2', to: 'H2_X2', color: 'neutral' },
+            { from: 'H2_X2', to: 'H3_X2', color: 'neutral' },
+            { from: 'H1_X2', to: 'N', color: 'neutral' }
+        ],
+        hints: [
+            'ขั้นที่ 1 (รีเลย์ล็อกรอบ R1): ต่อ L → F2(95-96) → S1(1-2) → S2(3-4) ขนาน R1(13-14) → R1(A1)',
+            'ขั้นที่ 2 (ไทเมอร์ T1 รีเซ็ตด้วย T2): ต่อ R1(A1) → T2(15-16 NC) → T1(A1) และต่อ R1(A1) → T1(15 C)',
+            'ขั้นที่ 3 (สลับ FWD/REV พร้อม Interlock): ต่อ T1(16 NC) → K2(21-22 NC) → K1(A1) และ T1(18 NO) → K1(21-22 NC) → K2(A1) → T2(A1)',
+            'ขั้นที่ 4 (นิวทรัลและหลอดไฟ): รวม A2 ทั้ง 5 ตัวเข้า N, ต่อ R1(A1) → H1(X1), F2(96) → R1(21-22 NC) → H2(X1), F2(97-98) → H3(X1) และรวม X2 เข้า N'
+        ]
+    },
+    {
+        id: 'duty_standby',
+        number: '15',
+        category: 'ระบบอัตโนมัติและปั๊มน้ำ',
+        difficulty: 'ขั้นสูง',
+        shortTitle: 'ปั๊มน้ำ 2 ตัวสลับ/สำรอง',
+        title: 'วงจรปั๊มน้ำ 2 ตัวสลับการทำงาน + สำรองเมื่อทริป (Duty / Standby Pump)',
+        description: 'ฝึกต่อวงจรเลือกปั๊มหลักด้วย Selector Switch (SE: P1 / OFF / P2) ร่วมกับรีเลย์ตรวจจับทริป R1 (จาก F2) และ R2 (จาก F3) เพื่อสลับไปเดินปั๊มสำรองอัตโนมัติทันทีเมื่อปั๊มหลักโอเวอร์โหลดทริป',
+        howItWorks: 'บิด SE ไปตำแหน่ง P1 (MAN) เพื่อเดินปั๊ม 1 ผ่าน R1(21-22 NC) หาก F2 ทริปจะสั่งรีเลย์ R1 ทำงานและติดหลอด H3 (OL1) พร้อมปิด R1(13-14 NO) สลับไฟไปเดินปั๊ม 2 สำรองอัตโนมัติ และทำงานสลับกันได้เมื่อบิด SE ไป P2 (AUTO) โดยมี R2 และ H4 (OL2) คอยตรวจจับ',
+        realWorldUse: 'ระบบปั๊มน้ำอาคารสูง/โรงพยาบาล/โรงงาน, ปั๊มน้ำดับเพลิง, พัดลมระบายอากาศห้องเซิร์ฟเวอร์ และเครื่องอัดอากาศที่ห้ามหยุดทำงาน',
+        hasReverse: false,
+        hasTimer: false,
+        motorTitle: 'ปั๊มน้ำ 1 + 2',
+        motorSub: 'Duty / Standby',
+        controls: { start: false, stop: false, reverse: false, overload: true, overload2: true, timer: false, selector: true, dutySelectorLabels: true, sensors: false },
+        components: [
+            { id: 'PWR', kind: 'power', label: '220VAC', sub: 'Supply', x: 16, y: 30, w: 84, h: 120 },
+            { id: 'SE', kind: 'selector', label: 'SE (เลือกปั๊ม)', sub: 'C / P1 / P2', x: 110, y: 30, w: 128, h: 120 },
+            { id: 'F2', kind: 'overload', label: 'F2 (OL1)', sub: '97-98 NO', x: 248, y: 30, w: 150, h: 120 },
+            { id: 'F3', kind: 'overload', label: 'F3 (OL2)', sub: '97-98 NO', x: 408, y: 30, w: 150, h: 120 },
+            { id: 'H1', kind: 'lamp', lampColor: 'green', label: 'H1 (RUN)', sub: 'เขียว เดิน', x: 576, y: 30, w: 88, h: 120 },
+            { id: 'H2', kind: 'lamp', lampColor: 'red', label: 'H2 (STOP)', sub: 'แดง หยุด', x: 672, y: 30, w: 88, h: 120 },
+            { id: 'H3', kind: 'lamp', lampColor: 'amber', label: 'H3 (OL1)', sub: 'เหลือง P1 ทริป', x: 768, y: 30, w: 96, h: 120 },
+            { id: 'H4', kind: 'lamp', lampColor: 'red', label: 'H4 (OL2)', sub: 'แดง P2 ทริป', x: 872, y: 30, w: 96, h: 120 },
+            { id: 'R1', kind: 'relay', label: 'R1 (OL1)', sub: '13-14 NO · 21-22 NC', x: 22, y: 305, w: 212, h: 186 },
+            { id: 'K1', kind: 'contactor', label: 'K1 (Pump 1)', sub: '21-22 NC · 43-44 NO', x: 252, y: 305, w: 222, h: 186 },
+            { id: 'K2', kind: 'contactor', label: 'K2 (Pump 2)', sub: '21-22 NC · 43-44 NO', x: 492, y: 305, w: 222, h: 186 },
+            { id: 'R2', kind: 'relay', label: 'R2 (OL2)', sub: '13-14 NO · 21-22 NC', x: 732, y: 305, w: 212, h: 186 }
+        ],
+        terminals: [
+            { id: 'L', comp: 'PWR', label: 'L', x: 40, y: 132, role: 'live' },
+            { id: 'N', comp: 'PWR', label: 'N', x: 78, y: 132, role: 'neutral' },
+            { id: 'SE_C', comp: 'SE', label: 'C', x: 134, y: 132 },
+            { id: 'SE_MAN', comp: 'SE', label: 'P1', x: 174, y: 132 },
+            { id: 'SE_AUTO', comp: 'SE', label: 'P2', x: 214, y: 132 },
+            { id: 'F2_97', comp: 'F2', label: '97', x: 292, y: 132 },
+            { id: 'F2_98', comp: 'F2', label: '98', x: 356, y: 132 },
+            { id: 'F3_97', comp: 'F3', label: '97', x: 452, y: 132 },
+            { id: 'F3_98', comp: 'F3', label: '98', x: 516, y: 132 },
+            { id: 'H1_X1', comp: 'H1', label: 'X1', x: 598, y: 132 },
+            { id: 'H1_X2', comp: 'H1', label: 'X2', x: 642, y: 132 },
+            { id: 'H2_X1', comp: 'H2', label: 'X1', x: 694, y: 132 },
+            { id: 'H2_X2', comp: 'H2', label: 'X2', x: 738, y: 132 },
+            { id: 'H3_X1', comp: 'H3', label: 'X1', x: 792, y: 132 },
+            { id: 'H3_X2', comp: 'H3', label: 'X2', x: 840, y: 132 },
+            { id: 'H4_X1', comp: 'H4', label: 'X1', x: 896, y: 132 },
+            { id: 'H4_X2', comp: 'H4', label: 'X2', x: 944, y: 132 },
+            // R1 (OL1 trip relay)
+            { id: 'R1_13', comp: 'R1', label: '13', x: 56, y: 340 },
+            { id: 'R1_14', comp: 'R1', label: '14', x: 100, y: 340 },
+            { id: 'R1_21', comp: 'R1', label: '21', x: 152, y: 340 },
+            { id: 'R1_22', comp: 'R1', label: '22', x: 196, y: 340 },
+            { id: 'R1_A1', comp: 'R1', label: 'A1', x: 84, y: 474 },
+            { id: 'R1_A2', comp: 'R1', label: 'A2', x: 172, y: 474 },
+            // K1 (Pump 1)
+            { id: 'K1_21', comp: 'K1', label: '21', x: 288, y: 340 },
+            { id: 'K1_22', comp: 'K1', label: '22', x: 334, y: 340 },
+            { id: 'K1_43', comp: 'K1', label: '43', x: 388, y: 340 },
+            { id: 'K1_44', comp: 'K1', label: '44', x: 434, y: 340 },
+            { id: 'K1_A1', comp: 'K1', label: 'A1', x: 316, y: 474 },
+            { id: 'K1_A2', comp: 'K1', label: 'A2', x: 410, y: 474 },
+            // K2 (Pump 2)
+            { id: 'K2_21', comp: 'K2', label: '21', x: 528, y: 340 },
+            { id: 'K2_22', comp: 'K2', label: '22', x: 574, y: 340 },
+            { id: 'K2_43', comp: 'K2', label: '43', x: 628, y: 340 },
+            { id: 'K2_44', comp: 'K2', label: '44', x: 674, y: 340 },
+            { id: 'K2_A1', comp: 'K2', label: 'A1', x: 556, y: 474 },
+            { id: 'K2_A2', comp: 'K2', label: 'A2', x: 650, y: 474 },
+            // R2 (OL2 trip relay)
+            { id: 'R2_13', comp: 'R2', label: '13', x: 766, y: 340 },
+            { id: 'R2_14', comp: 'R2', label: '14', x: 810, y: 340 },
+            { id: 'R2_21', comp: 'R2', label: '21', x: 862, y: 340 },
+            { id: 'R2_22', comp: 'R2', label: '22', x: 906, y: 340 },
+            { id: 'R2_A1', comp: 'R2', label: 'A1', x: 794, y: 474 },
+            { id: 'R2_A2', comp: 'R2', label: 'A2', x: 882, y: 474 }
+        ],
+        contacts: [
+            { id: 'c_SE_MAN', from: 'SE_C', to: 'SE_MAN', type: 'selector_man' },
+            { id: 'c_SE_AUTO', from: 'SE_C', to: 'SE_AUTO', type: 'selector_auto' },
+            { id: 'c_F2_NO', from: 'F2_97', to: 'F2_98', type: 'overload_no' },
+            { id: 'c_F3_NO', from: 'F3_97', to: 'F3_98', type: 'overload2_no' },
+            { id: 'c_R1_NO', from: 'R1_13', to: 'R1_14', type: 'coil_no', coil: 'R1' },
+            { id: 'c_R1_NC', from: 'R1_21', to: 'R1_22', type: 'coil_nc', coil: 'R1' },
+            { id: 'c_R2_NO', from: 'R2_13', to: 'R2_14', type: 'coil_no', coil: 'R2' },
+            { id: 'c_R2_NC', from: 'R2_21', to: 'R2_22', type: 'coil_nc', coil: 'R2' },
+            { id: 'c_K1_NC', from: 'K1_21', to: 'K1_22', type: 'coil_nc', coil: 'K1' },
+            { id: 'c_K1_NO2', from: 'K1_43', to: 'K1_44', type: 'coil_no', coil: 'K1' },
+            { id: 'c_K2_NC', from: 'K2_21', to: 'K2_22', type: 'coil_nc', coil: 'K2' },
+            { id: 'c_K2_NO2', from: 'K2_43', to: 'K2_44', type: 'coil_no', coil: 'K2' }
+        ],
+        coils: [
+            { id: 'R1', a1: 'R1_A1', a2: 'R1_A2', name: 'R1 (OL1)' },
+            { id: 'R2', a1: 'R2_A1', a2: 'R2_A2', name: 'R2 (OL2)' },
+            { id: 'K1', a1: 'K1_A1', a2: 'K1_A2', name: 'K1 (Pump 1)' },
+            { id: 'K2', a1: 'K2_A1', a2: 'K2_A2', name: 'K2 (Pump 2)' }
+        ],
+        lamps: [
+            { id: 'H1', x1: 'H1_X1', x2: 'H1_X2', color: 'green', name: 'H1 (RUN)' },
+            { id: 'H2', x1: 'H2_X1', x2: 'H2_X2', color: 'red', name: 'H2 (STOP)' },
+            { id: 'H3', x1: 'H3_X1', x2: 'H3_X2', color: 'amber', name: 'H3 (OL1)' },
+            { id: 'H4', x1: 'H4_X1', x2: 'H4_X2', color: 'red', name: 'H4 (OL2)' }
+        ],
+        solutionWires: [
+            // รีเลย์ตรวจจับโอเวอร์โหลด R1 (จาก F2) และ R2 (จาก F3)
+            { from: 'L', to: 'F2_97', color: 'live' },
+            { from: 'F2_98', to: 'R1_A1', color: 'live' },
+            { from: 'L', to: 'F3_97', color: 'live' },
+            { from: 'F3_98', to: 'R2_A1', color: 'live' },
+            // Selector เลือกปั๊มหลัก
+            { from: 'L', to: 'SE_C', color: 'live' },
+            // ปั๊ม 1: ปกติจาก SE(P1) ผ่าน R1(21-22 NC) และสลับสำรองเมื่อ F3 ทริป (R2 13-14 NO)
+            { from: 'SE_MAN', to: 'R1_21', color: 'live' },
+            { from: 'R1_22', to: 'K1_A1', color: 'live' },
+            { from: 'SE_AUTO', to: 'R2_13', color: 'live' },
+            { from: 'R2_14', to: 'R1_21', color: 'live' },
+            // ปั๊ม 2: ปกติจาก SE(P2) ผ่าน R2(21-22 NC) และสลับสำรองเมื่อ F2 ทริป (R1 13-14 NO)
+            { from: 'SE_AUTO', to: 'R2_21', color: 'live' },
+            { from: 'R2_22', to: 'K2_A1', color: 'live' },
+            { from: 'SE_MAN', to: 'R1_13', color: 'live' },
+            { from: 'R1_14', to: 'R2_21', color: 'live' },
+            // นิวทรัลคอยล์ทั้งหมด
+            { from: 'R1_A2', to: 'K1_A2', color: 'neutral' },
+            { from: 'K1_A2', to: 'K2_A2', color: 'neutral' },
+            { from: 'K2_A2', to: 'R2_A2', color: 'neutral' },
+            { from: 'R1_A2', to: 'N', color: 'neutral' },
+            // Pilot Lamps: H1 (RUN), H2 (STOP), H3 (OL1), H4 (OL2)
+            { from: 'L', to: 'K1_43', color: 'live' },
+            { from: 'K1_43', to: 'K2_43', color: 'live' },
+            { from: 'K1_44', to: 'K2_44', color: 'live' },
+            { from: 'K1_44', to: 'H1_X1', color: 'live' },
+            { from: 'L', to: 'K1_21', color: 'live' },
+            { from: 'K1_22', to: 'K2_21', color: 'live' },
+            { from: 'K2_22', to: 'H2_X1', color: 'live' },
+            { from: 'R1_A1', to: 'H3_X1', color: 'live' },
+            { from: 'R2_A1', to: 'H4_X1', color: 'live' },
+            { from: 'H1_X2', to: 'H2_X2', color: 'neutral' },
+            { from: 'H2_X2', to: 'H3_X2', color: 'neutral' },
+            { from: 'H3_X2', to: 'H4_X2', color: 'neutral' },
+            { from: 'H1_X2', to: 'N', color: 'neutral' }
+        ],
+        hints: [
+            'ขั้นที่ 1 (รีเลย์ตรวจจับทริป R1/R2): ต่อ L → F2(97-98 NO) → R1(A1) และ L → F3(97-98 NO) → R2(A1)',
+            'ขั้นที่ 2 (เลือกปั๊มหลักด้วย SE): ต่อ L → SE(C), ต่อ SE(P1) → R1(21-22 NC) → K1(A1) และ SE(P2) → R2(21-22 NC) → K2(A1)',
+            'ขั้นที่ 3 (สลับปั๊มสำรองอัตโนมัติ): ต่อ SE(P1) → R1(13-14 NO) → R2(21) และ SE(P2) → R2(13-14 NO) → R1(21) พร้อมรวม A2 ทั้ง 4 ตัวเข้า N',
+            'ขั้นที่ 4 (หลอดไฟสัญญาณ): ขนาน K1(43-44) || K2(43-44) → H1(X1), อนุกรม K1(21-22) → K2(21-22) → H2(X1), R1(A1) → H3(X1), R2(A1) → H4(X1) และรวม X2 เข้า N'
+        ]
+    },
+    {
+        id: 'fwd_rev_pb',
+        number: '11',
+        category: 'ควบคุมมอเตอร์พื้นฐาน',
+        difficulty: 'กลาง',
+        shortTitle: 'กลับทางหมุนกดสลับทันที',
+        title: 'วงจรกลับทางหมุนแบบกดสลับทันที (Pushbutton + Electrical Interlock)',
+        description: 'ฝึกต่อวงจรกลับทางหมุนที่ใช้ปุ่มกด Double-Pole (S2 FWD และ S3 REV ที่มีทั้ง NC 1-2 และ NO 3-4) ทำ Pushbutton Interlock ร่วมกับ NC Interlock ของคอนแทคเตอร์ ทำให้กดสลับทิศทางได้ทันทีโดยไม่ต้องกด STOP ก่อน',
+        howItWorks: 'ขณะหมุนเดินหน้า (K1) เมื่อกดปุ่ม REV (S3) หน้าสัมผัส S3(1-2 NC) จะตัดไฟคอยล์ K1 ทันทีพร้อม S3(3-4 NO) ต่อไฟไปสั่ง K2 (REV) และล็อกค้างอัตโนมัติ โดยมีคอนแทค NC (21-22) ของทั้งสองฝั่งป้องกันลัดวงจรเฟสซ้ำอีกชั้น',
+        realWorldUse: 'แท่นกลึง/แท่นกัด CNC ขนาดเล็ก, รอกเครนควบคุมทิศทางต่อเนื่อง, เครื่องดัดท่อ/เหล็ก และประตูเลื่อนที่ต้องการเปลี่ยนทิศทางได้ฉับไวและปลอดภัย',
+        hasReverse: true,
+        hasTimer: false,
+        controls: { start: true, stop: true, reverse: true, overload: true, timer: false, selector: false, sensors: false },
+        components: [
+            { id: 'PWR', kind: 'power', label: '220VAC', sub: 'Supply', x: 18, y: 30, w: 94, h: 120 },
+            { id: 'F2', kind: 'overload', label: 'F2 (OL)', sub: '95-96 / 97-98', x: 120, y: 30, w: 148, h: 120 },
+            { id: 'S1', kind: 'stop', label: 'S1 (STOP)', sub: 'NC 1-2', x: 276, y: 30, w: 102, h: 120 },
+            { id: 'S2', kind: 'jog', label: 'S2 (FWD)', sub: 'NC 1-2 / NO 3-4', x: 386, y: 30, w: 138, h: 120 },
+            { id: 'S3', kind: 'jog', label: 'S3 (REV)', sub: 'NC 1-2 / NO 3-4', x: 532, y: 30, w: 138, h: 120 }
+        ].concat(PILOT_LAMP_COMPONENTS, [
+            { id: 'K1', kind: 'contactor', label: 'K1 (FWD)', sub: 'เดินหน้า · 13-14 NO · 21-22/31-32 NC · 43-44 NO', x: 24, y: 305, w: 456, h: 186 },
+            { id: 'K2', kind: 'contactor', label: 'K2 (REV)', sub: 'ถอยหลัง · 13-14 NO · 21-22/31-32 NC · 43-44 NO', x: 504, y: 305, w: 456, h: 186 }
+        ]),
+        terminals: [
+            { id: 'L', comp: 'PWR', label: 'L', x: 44, y: 132, role: 'live' },
+            { id: 'N', comp: 'PWR', label: 'N', x: 86, y: 132, role: 'neutral' },
+            { id: 'F2_95', comp: 'F2', label: '95', x: 142, y: 132 },
+            { id: 'F2_96', comp: 'F2', label: '96', x: 176, y: 132 },
+            { id: 'F2_97', comp: 'F2', label: '97', x: 212, y: 132 },
+            { id: 'F2_98', comp: 'F2', label: '98', x: 246, y: 132 },
+            { id: 'S1_1', comp: 'S1', label: '1', x: 304, y: 132 },
+            { id: 'S1_2', comp: 'S1', label: '2', x: 350, y: 132 },
+            { id: 'S2_1', comp: 'S2', label: '1(NC)', x: 406, y: 132 },
+            { id: 'S2_2', comp: 'S2', label: '2(NC)', x: 438, y: 132 },
+            { id: 'S2_3', comp: 'S2', label: '3(NO)', x: 472, y: 132 },
+            { id: 'S2_4', comp: 'S2', label: '4(NO)', x: 504, y: 132 },
+            { id: 'S3_1', comp: 'S3', label: '1(NC)', x: 552, y: 132 },
+            { id: 'S3_2', comp: 'S3', label: '2(NC)', x: 584, y: 132 },
+            { id: 'S3_3', comp: 'S3', label: '3(NO)', x: 618, y: 132 },
+            { id: 'S3_4', comp: 'S3', label: '4(NO)', x: 650, y: 132 }
+        ].concat(PILOT_LAMP_TERMINALS, [
+            { id: 'K1_13', comp: 'K1', label: '13', x: 56, y: 340 },
+            { id: 'K1_14', comp: 'K1', label: '14', x: 108, y: 340 },
+            { id: 'K1_21', comp: 'K1', label: '21', x: 168, y: 340 },
+            { id: 'K1_22', comp: 'K1', label: '22', x: 220, y: 340 },
+            { id: 'K1_31', comp: 'K1', label: '31', x: 280, y: 340 },
+            { id: 'K1_32', comp: 'K1', label: '32', x: 332, y: 340 },
+            { id: 'K1_43', comp: 'K1', label: '43', x: 392, y: 340 },
+            { id: 'K1_44', comp: 'K1', label: '44', x: 444, y: 340 },
+            { id: 'K1_A1', comp: 'K1', label: 'A1', x: 180, y: 474 },
+            { id: 'K1_A2', comp: 'K1', label: 'A2', x: 320, y: 474 },
+            { id: 'K2_13', comp: 'K2', label: '13', x: 536, y: 340 },
+            { id: 'K2_14', comp: 'K2', label: '14', x: 588, y: 340 },
+            { id: 'K2_21', comp: 'K2', label: '21', x: 648, y: 340 },
+            { id: 'K2_22', comp: 'K2', label: '22', x: 700, y: 340 },
+            { id: 'K2_31', comp: 'K2', label: '31', x: 760, y: 340 },
+            { id: 'K2_32', comp: 'K2', label: '32', x: 812, y: 340 },
+            { id: 'K2_43', comp: 'K2', label: '43', x: 872, y: 340 },
+            { id: 'K2_44', comp: 'K2', label: '44', x: 924, y: 340 },
+            { id: 'K2_A1', comp: 'K2', label: 'A1', x: 660, y: 474 },
+            { id: 'K2_A2', comp: 'K2', label: 'A2', x: 800, y: 474 }
+        ]),
+        contacts: [
+            { id: 'c_F2', from: 'F2_95', to: 'F2_96', type: 'overload_nc' },
+            { id: 'c_F2_NO', from: 'F2_97', to: 'F2_98', type: 'overload_no' },
+            { id: 'c_S1', from: 'S1_1', to: 'S1_2', type: 'stop_nc' },
+            { id: 'c_S2_NC', from: 'S2_1', to: 'S2_2', type: 'start_nc' },
+            { id: 'c_S2_NO', from: 'S2_3', to: 'S2_4', type: 'start_no' },
+            { id: 'c_S3_NC', from: 'S3_1', to: 'S3_2', type: 'rev_nc' },
+            { id: 'c_S3_NO', from: 'S3_3', to: 'S3_4', type: 'rev_no' },
+            { id: 'c_K1_NO', from: 'K1_13', to: 'K1_14', type: 'coil_no', coil: 'K1' },
+            { id: 'c_K1_NC', from: 'K1_21', to: 'K1_22', type: 'coil_nc', coil: 'K1' },
+            { id: 'c_K1_NC2', from: 'K1_31', to: 'K1_32', type: 'coil_nc', coil: 'K1' },
+            { id: 'c_K1_NO2', from: 'K1_43', to: 'K1_44', type: 'coil_no', coil: 'K1' },
+            { id: 'c_K2_NO', from: 'K2_13', to: 'K2_14', type: 'coil_no', coil: 'K2' },
+            { id: 'c_K2_NC', from: 'K2_21', to: 'K2_22', type: 'coil_nc', coil: 'K2' },
+            { id: 'c_K2_NC2', from: 'K2_31', to: 'K2_32', type: 'coil_nc', coil: 'K2' },
+            { id: 'c_K2_NO2', from: 'K2_43', to: 'K2_44', type: 'coil_no', coil: 'K2' }
+        ],
+        coils: [
+            { id: 'K1', a1: 'K1_A1', a2: 'K1_A2', name: 'K1 (FWD)' },
+            { id: 'K2', a1: 'K2_A1', a2: 'K2_A2', name: 'K2 (REV)' }
+        ],
+        lamps: PILOT_LAMPS,
+        solutionWires: [
+            { from: 'L', to: 'F2_95', color: 'live' },
+            { from: 'F2_96', to: 'S1_1', color: 'live' },
+            // Pushbutton Interlock: แขนง FWD ผ่าน S3(1-2 NC) และแขนง REV ผ่าน S2(1-2 NC)
+            { from: 'S1_2', to: 'S3_1', color: 'live' },
+            { from: 'S3_2', to: 'S2_3', color: 'live' },
+            { from: 'S2_3', to: 'K1_13', color: 'live' },
+            { from: 'S2_4', to: 'K1_14', color: 'live' },
+            { from: 'S2_4', to: 'K2_21', color: 'live' },
+            { from: 'K2_22', to: 'K1_A1', color: 'live' },
+            { from: 'S1_2', to: 'S2_1', color: 'live' },
+            { from: 'S2_2', to: 'S3_3', color: 'live' },
+            { from: 'S3_3', to: 'K2_13', color: 'live' },
+            { from: 'S3_4', to: 'K2_14', color: 'live' },
+            { from: 'S3_4', to: 'K1_21', color: 'live' },
+            { from: 'K1_22', to: 'K2_A1', color: 'live' },
+            // นิวทรัลคอยล์
+            { from: 'K1_A2', to: 'K2_A2', color: 'neutral' },
+            { from: 'K1_A2', to: 'N', color: 'neutral' },
+            // Pilot Lamps
+            { from: 'F2_96', to: 'K1_43', color: 'live' },
+            { from: 'K1_43', to: 'K2_43', color: 'live' },
+            { from: 'K1_44', to: 'K2_44', color: 'live' },
+            { from: 'K1_44', to: 'H1_X1', color: 'live' },
+            { from: 'F2_96', to: 'K1_31', color: 'live' },
+            { from: 'K1_32', to: 'K2_31', color: 'live' },
+            { from: 'K2_32', to: 'H2_X1', color: 'live' },
+            { from: 'F2_95', to: 'F2_97', color: 'live' },
+            { from: 'F2_98', to: 'H3_X1', color: 'live' },
+            { from: 'H1_X2', to: 'H2_X2', color: 'neutral' },
+            { from: 'H2_X2', to: 'H3_X2', color: 'neutral' },
+            { from: 'H1_X2', to: 'N', color: 'neutral' }
+        ],
+        hints: [
+            'ขั้นที่ 1 (สายเมน): ต่อ L → F2(95-96) → S1(1-2 NC)',
+            'ขั้นที่ 2 (แขนง FWD + PB Interlock): ต่อ S1(2) → S3(1-2 NC) → S2(3-4 NO) ขนาน K1(13-14) → K2(21-22 NC) → K1(A1)',
+            'ขั้นที่ 3 (แขนง REV + PB Interlock): ต่อ S1(2) → S2(1-2 NC) → S3(3-4 NO) ขนาน K2(13-14) → K1(21-22 NC) → K2(A1) และรวม A2 เข้า N',
+            'ขั้นที่ 4 (หลอดไฟ RUN/STOP/TRIP): ขนาน K1(43-44) || K2(43-44) → H1(X1), อนุกรม K1(31-32) → K2(31-32) → H2(X1), F2(97-98) → H3(X1) และรวม X2 เข้า N'
+        ]
+    },
+    {
+        id: 'dc_brake',
+        number: '14',
+        category: 'ระบบอัตโนมัติและปั๊มน้ำ',
+        difficulty: 'ขั้นสูง',
+        shortTitle: 'เบรกมอเตอร์ (Timer Brake)',
+        title: 'วงจรเบรกมอเตอร์แบบอัตโนมัติ (Plugging / DC Injection Braking + Timer T1)',
+        description: 'ฝึกต่อวงจรเบรกมอเตอร์เมื่อสั่งหยุด: ใช้ปุ่ม STOP แบบ Double-Pole (S1) ตัดคอนแทคเตอร์หลัก (K1) พร้อมสั่งคอนแทคเตอร์เบรก (K2) และไทเมอร์ T1 ทำงานสั้นๆ เพื่อให้มอเตอร์หยุดสนิทแล้วตัดอัตโนมัติ',
+        howItWorks: 'กด START (S2) เพื่อเดินมอเตอร์ (K1) ล็อกค้างผ่าน K2(21-22 NC) เมื่อกด STOP (S1) หน้าสัมผัส S1(1-2 NC) จะตัด K1 ทันที และ S1(3-4 NO) จะสั่ง K2 (เบรก) กับ Timer T1 ทำงานพร้อมล็อกค้างผ่าน K1(21-22 NC) เมื่อครบเวลา T1 จะตัด K2 และหยุดสนิท',
+        realWorldUse: 'เครื่องเลื่อยวงเดือน/เลื่อยสายพาน, เครื่องปั่นเหวี่ยง (Centrifuge), เครื่องบดและเครื่องจักรที่มีความเฉื่อยสูงที่ต้องการให้หยุดสนิททันทีเพื่อความปลอดภัย',
+        hasReverse: false,
+        hasTimer: true,
+        timerLabel: 'Timer T1 (เวลาเบรกมอเตอร์)',
+        motorTitle: 'มอเตอร์ 3~ + เบรก',
+        motorSub: 'Timed Braking',
+        controls: { start: true, stop: true, reverse: false, overload: true, timer: true, selector: false, sensors: false },
+        components: [
+            { id: 'PWR', kind: 'power', label: '220VAC', sub: 'Control Supply', x: 20, y: 30, w: 108, h: 120 },
+            { id: 'F2', kind: 'overload', label: 'F2 (OL)', sub: 'NC 95-96 / NO 97-98', x: 140, y: 30, w: 164, h: 120 },
+            { id: 'S1', kind: 'jog', label: 'S1 (STOP/BRK)', sub: 'NC 1-2 / NO 3-4', x: 316, y: 30, w: 184, h: 120 },
+            { id: 'S2', kind: 'start', label: 'S2 (START)', sub: 'NO 3-4', x: 512, y: 30, w: 156, h: 120 }
+        ].concat(PILOT_LAMP_COMPONENTS, [
+            { id: 'K1', kind: 'contactor', label: 'K1 (Main RUN)', sub: '13-14 NO · 21-22/31-32 NC', x: 28, y: 305, w: 308, h: 186 },
+            { id: 'K2', kind: 'contactor', label: 'K2 (BRAKE)', sub: '13-14 NO · 21-22/31-32 NC', x: 356, y: 305, w: 308, h: 186 },
+            { id: 'T1', kind: 'timer', label: 'T1 (Brake)', sub: 'หน่วงตัดเบรก', x: 684, y: 305, w: 260, h: 186 }
+        ]),
+        terminals: [
+            { id: 'L', comp: 'PWR', label: 'L', x: 50, y: 132, role: 'live' },
+            { id: 'N', comp: 'PWR', label: 'N', x: 98, y: 132, role: 'neutral' },
+            { id: 'F2_95', comp: 'F2', label: '95', x: 164, y: 132 },
+            { id: 'F2_96', comp: 'F2', label: '96', x: 202, y: 132 },
+            { id: 'F2_97', comp: 'F2', label: '97', x: 242, y: 132 },
+            { id: 'F2_98', comp: 'F2', label: '98', x: 280, y: 132 },
+            { id: 'S1_1', comp: 'S1', label: '1(NC)', x: 344, y: 132 },
+            { id: 'S1_2', comp: 'S1', label: '2(NC)', x: 386, y: 132 },
+            { id: 'S1_3', comp: 'S1', label: '3(NO)', x: 432, y: 132 },
+            { id: 'S1_4', comp: 'S1', label: '4(NO)', x: 474, y: 132 },
+            { id: 'S2_3', comp: 'S2', label: '3', x: 556, y: 132 },
+            { id: 'S2_4', comp: 'S2', label: '4', x: 622, y: 132 }
+        ].concat(PILOT_LAMP_TERMINALS, [
+            // K1 (Main)
+            { id: 'K1_13', comp: 'K1', label: '13', x: 62, y: 340 },
+            { id: 'K1_14', comp: 'K1', label: '14', x: 108, y: 340 },
+            { id: 'K1_21', comp: 'K1', label: '21', x: 158, y: 340 },
+            { id: 'K1_22', comp: 'K1', label: '22', x: 204, y: 340 },
+            { id: 'K1_31', comp: 'K1', label: '31', x: 254, y: 340 },
+            { id: 'K1_32', comp: 'K1', label: '32', x: 300, y: 340 },
+            { id: 'K1_A1', comp: 'K1', label: 'A1', x: 120, y: 474 },
+            { id: 'K1_A2', comp: 'K1', label: 'A2', x: 244, y: 474 },
+            // K2 (Brake)
+            { id: 'K2_13', comp: 'K2', label: '13', x: 390, y: 340 },
+            { id: 'K2_14', comp: 'K2', label: '14', x: 436, y: 340 },
+            { id: 'K2_21', comp: 'K2', label: '21', x: 486, y: 340 },
+            { id: 'K2_22', comp: 'K2', label: '22', x: 532, y: 340 },
+            { id: 'K2_31', comp: 'K2', label: '31', x: 582, y: 340 },
+            { id: 'K2_32', comp: 'K2', label: '32', x: 628, y: 340 },
+            { id: 'K2_A1', comp: 'K2', label: 'A1', x: 448, y: 474 },
+            { id: 'K2_A2', comp: 'K2', label: 'A2', x: 572, y: 474 },
+            // T1 (Brake Timer)
+            { id: 'T1_15', comp: 'T1', label: '15(C)', x: 758, y: 340 },
+            { id: 'T1_16', comp: 'T1', label: '16(NC)', x: 866, y: 340 },
+            { id: 'T1_A1', comp: 'T1', label: 'A1', x: 758, y: 474 },
+            { id: 'T1_A2', comp: 'T1', label: 'A2', x: 866, y: 474 }
+        ]),
+        contacts: [
+            { id: 'c_F2', from: 'F2_95', to: 'F2_96', type: 'overload_nc' },
+            { id: 'c_F2_NO', from: 'F2_97', to: 'F2_98', type: 'overload_no' },
+            { id: 'c_S1_NC', from: 'S1_1', to: 'S1_2', type: 'stop_nc' },
+            { id: 'c_S1_NO', from: 'S1_3', to: 'S1_4', type: 'stop_no' },
+            { id: 'c_S2', from: 'S2_3', to: 'S2_4', type: 'start_no' },
+            { id: 'c_K1_NO', from: 'K1_13', to: 'K1_14', type: 'coil_no', coil: 'K1' },
+            { id: 'c_K1_NC', from: 'K1_21', to: 'K1_22', type: 'coil_nc', coil: 'K1' },
+            { id: 'c_K1_NC2', from: 'K1_31', to: 'K1_32', type: 'coil_nc', coil: 'K1' },
+            { id: 'c_K2_NO', from: 'K2_13', to: 'K2_14', type: 'coil_no', coil: 'K2' },
+            { id: 'c_K2_NC', from: 'K2_21', to: 'K2_22', type: 'coil_nc', coil: 'K2' },
+            { id: 'c_K2_NC2', from: 'K2_31', to: 'K2_32', type: 'coil_nc', coil: 'K2' },
+            { id: 'c_T1_NC', from: 'T1_15', to: 'T1_16', type: 'timer_nc' }
+        ],
+        coils: [
+            { id: 'K1', a1: 'K1_A1', a2: 'K1_A2', name: 'K1 (RUN)' },
+            { id: 'K2', a1: 'K2_A1', a2: 'K2_A2', name: 'K2 (BRAKE)' },
+            { id: 'T1', a1: 'T1_A1', a2: 'T1_A2', name: 'T1 (Timer)' }
+        ],
+        lamps: PILOT_LAMPS,
+        solutionWires: [
+            { from: 'L', to: 'F2_95', color: 'live' },
+            { from: 'F2_96', to: 'S1_1', color: 'live' },
+            // แขนง RUN (K1): S1(1-2 NC) -> S2 || K1(13-14) -> K2(21-22 NC) -> K1(A1)
+            { from: 'S1_2', to: 'S2_3', color: 'live' },
+            { from: 'S2_3', to: 'K1_13', color: 'live' },
+            { from: 'S2_4', to: 'K1_14', color: 'live' },
+            { from: 'S2_4', to: 'K2_21', color: 'live' },
+            { from: 'K2_22', to: 'K1_A1', color: 'live' },
+            // แขนง BRAKE (K2 + T1): F2(96) -> S1(3-4 NO) || K2(13-14) -> T1(15-16 NC) -> K1(21-22 NC) -> K2(A1) + T1(A1)
+            { from: 'F2_96', to: 'S1_3', color: 'live' },
+            { from: 'S1_3', to: 'K2_13', color: 'live' },
+            { from: 'S1_4', to: 'K2_14', color: 'live' },
+            { from: 'S1_4', to: 'T1_15', color: 'live' },
+            { from: 'T1_16', to: 'K1_21', color: 'live' },
+            { from: 'K1_22', to: 'K2_A1', color: 'live' },
+            { from: 'K2_A1', to: 'T1_A1', color: 'live' },
+            // นิวทรัลคอยล์
+            { from: 'K1_A2', to: 'K2_A2', color: 'neutral' },
+            { from: 'K2_A2', to: 'T1_A2', color: 'neutral' },
+            { from: 'K1_A2', to: 'N', color: 'neutral' },
+            // Pilot Lamps
+            { from: 'K1_A1', to: 'H1_X1', color: 'live' },
+            { from: 'F2_96', to: 'K1_31', color: 'live' },
+            { from: 'K1_32', to: 'K2_31', color: 'live' },
+            { from: 'K2_32', to: 'H2_X1', color: 'live' },
+            { from: 'F2_95', to: 'F2_97', color: 'live' },
+            { from: 'F2_98', to: 'H3_X1', color: 'live' },
+            { from: 'H1_X2', to: 'H2_X2', color: 'neutral' },
+            { from: 'H2_X2', to: 'H3_X2', color: 'neutral' },
+            { from: 'H1_X2', to: 'N', color: 'neutral' }
+        ],
+        hints: [
+            'ขั้นที่ 1 (วงจรเดินเครื่อง K1): ต่อ L → F2(95-96) → S1(1-2 NC) → S2(3-4) ขนาน K1(13-14) → K2(21-22 NC) → K1(A1)',
+            'ขั้นที่ 2 (วงจรเบรก K2 + T1): ต่อ F2(96) → S1(3-4 NO) ขนาน K2(13-14) → T1(15-16 NC) → K1(21-22 NC) → K2(A1) และ K2(A1) → T1(A1)',
+            'ขั้นที่ 3 (นิวทรัลคอยล์): รวม A2 ของ K1, K2, T1 กลับเข้า N',
+            'ขั้นที่ 4 (หลอดไฟ RUN/STOP/TRIP): ต่อ K1(A1) → H1(X1), F2(96) → K1(31-32 NC) → K2(31-32 NC) → H2(X1), F2(97-98) → H3(X1) และรวม X2 เข้า N'
+        ]
+    },
+    {
+        id: 'fwd_rev_sd',
+        number: '16',
+        category: 'ระบบอัตโนมัติและปั๊มน้ำ',
+        difficulty: 'ขั้นสูง',
+        shortTitle: 'Star-Delta กลับทางหมุน',
+        title: 'วงจรกลับทางหมุน + สตาร์ทแบบ Star-Delta (FWD/REV + Y-Δ)',
+        description: 'บททดสอบขั้นสูงสุด: รวมวงจรกลับทางหมุน K1 (FWD) / K2 (REV) พร้อม Interlock เข้ากับระบบลดกระแสสตาร์ท Star (K3) → Timer T1 → Delta (K4)',
+        howItWorks: 'เลือกกด FWD (S2) หรือ REV (S3) เพื่อเดินคอนแทคเตอร์ทิศทางพร้อม NC Interlock จากนั้นหน้าสัมผัสช่วย K1/K2 (43-44 NO) จะสั่ง Timer T1 และเข้าโหมด Star (K3) ก่อน เมื่อครบเวลาจึงสลับเป็น Delta (K4) โดยไม่เกิดลัดวงจรเฟส',
+        realWorldUse: 'มอเตอร์ขนาดใหญ่ (> 10 HP) ที่ต้องกลับทางหมุนได้ เช่น เครนโรงงานขนาดใหญ่, เครื่องโม่/เครื่องบด, เครื่องผสมคอนกรีต และลิฟต์ขนส่งอุตสาหกรรม',
+        hasReverse: true,
+        hasTimer: true,
+        timerLabel: 'Timer T1 (สลับ Star → Delta)',
+        motorTitle: 'มอเตอร์ 3~ 6 ขั้ว',
+        motorSub: 'FWD/REV + Star-Delta',
+        controls: { start: true, stop: true, reverse: true, overload: true, timer: true, selector: false, sensors: false },
+        components: [
+            { id: 'PWR', kind: 'power', label: '220VAC', sub: 'Supply', x: 18, y: 30, w: 96, h: 120 },
+            { id: 'F2', kind: 'overload', label: 'F2 (OL)', sub: '95-96 / 97-98', x: 122, y: 30, w: 156, h: 120 },
+            { id: 'S1', kind: 'stop', label: 'S1 (STOP)', sub: 'NC 1-2', x: 286, y: 30, w: 120, h: 120 },
+            { id: 'S2', kind: 'start', label: 'S2 (FWD)', sub: 'NO 3-4', x: 414, y: 30, w: 120, h: 120 },
+            { id: 'S3', kind: 'reverse', label: 'S3 (REV)', sub: 'NO 3-4', x: 542, y: 30, w: 120, h: 120 }
+        ].concat(PILOT_LAMP_COMPONENTS, [
+            { id: 'K1', kind: 'contactor', label: 'K1 (FWD)', sub: '13-14/43-44 NO · 21-22/31-32 NC', x: 16, y: 305, w: 196, h: 186 },
+            { id: 'K2', kind: 'contactor', label: 'K2 (REV)', sub: '13-14/43-44 NO · 21-22/31-32 NC', x: 222, y: 305, w: 196, h: 186 },
+            { id: 'T1', kind: 'timer', label: 'T1 (Y→Δ)', sub: '15 C / 16 NC / 18 NO', x: 428, y: 305, w: 170, h: 186 },
+            { id: 'K3', kind: 'contactor', label: 'K3 (Star)', sub: '21-22 NC', x: 608, y: 305, w: 170, h: 186 },
+            { id: 'K4', kind: 'contactor', label: 'K4 (Delta)', sub: '21-22 NC', x: 788, y: 305, w: 170, h: 186 }
+        ]),
+        terminals: [
+            { id: 'L', comp: 'PWR', label: 'L', x: 44, y: 132, role: 'live' },
+            { id: 'N', comp: 'PWR', label: 'N', x: 88, y: 132, role: 'neutral' },
+            { id: 'F2_95', comp: 'F2', label: '95', x: 144, y: 132 },
+            { id: 'F2_96', comp: 'F2', label: '96', x: 180, y: 132 },
+            { id: 'F2_97', comp: 'F2', label: '97', x: 218, y: 132 },
+            { id: 'F2_98', comp: 'F2', label: '98', x: 254, y: 132 },
+            { id: 'S1_1', comp: 'S1', label: '1', x: 320, y: 132 },
+            { id: 'S1_2', comp: 'S1', label: '2', x: 372, y: 132 },
+            { id: 'S2_3', comp: 'S2', label: '3', x: 448, y: 132 },
+            { id: 'S2_4', comp: 'S2', label: '4', x: 500, y: 132 },
+            { id: 'S3_3', comp: 'S3', label: '3', x: 576, y: 132 },
+            { id: 'S3_4', comp: 'S3', label: '4', x: 628, y: 132 }
+        ].concat(PILOT_LAMP_TERMINALS, [
+            // K1 (FWD)
+            { id: 'K1_13', comp: 'K1', label: '13', x: 34, y: 340 },
+            { id: 'K1_14', comp: 'K1', label: '14', x: 58, y: 340 },
+            { id: 'K1_21', comp: 'K1', label: '21', x: 82, y: 340 },
+            { id: 'K1_22', comp: 'K1', label: '22', x: 106, y: 340 },
+            { id: 'K1_31', comp: 'K1', label: '31', x: 130, y: 340 },
+            { id: 'K1_32', comp: 'K1', label: '32', x: 154, y: 340 },
+            { id: 'K1_43', comp: 'K1', label: '43', x: 178, y: 340 },
+            { id: 'K1_44', comp: 'K1', label: '44', x: 198, y: 340 },
+            { id: 'K1_A1', comp: 'K1', label: 'A1', x: 74, y: 474 },
+            { id: 'K1_A2', comp: 'K1', label: 'A2', x: 154, y: 474 },
+            // K2 (REV)
+            { id: 'K2_13', comp: 'K2', label: '13', x: 240, y: 340 },
+            { id: 'K2_14', comp: 'K2', label: '14', x: 264, y: 340 },
+            { id: 'K2_21', comp: 'K2', label: '21', x: 288, y: 340 },
+            { id: 'K2_22', comp: 'K2', label: '22', x: 312, y: 340 },
+            { id: 'K2_31', comp: 'K2', label: '31', x: 336, y: 340 },
+            { id: 'K2_32', comp: 'K2', label: '32', x: 360, y: 340 },
+            { id: 'K2_43', comp: 'K2', label: '43', x: 384, y: 340 },
+            { id: 'K2_44', comp: 'K2', label: '44', x: 404, y: 340 },
+            { id: 'K2_A1', comp: 'K2', label: 'A1', x: 280, y: 474 },
+            { id: 'K2_A2', comp: 'K2', label: 'A2', x: 360, y: 474 },
+            // T1 (Timer Y->D)
+            { id: 'T1_15', comp: 'T1', label: '15', x: 462, y: 340 },
+            { id: 'T1_16', comp: 'T1', label: '16', x: 514, y: 340 },
+            { id: 'T1_18', comp: 'T1', label: '18', x: 566, y: 340 },
+            { id: 'T1_A1', comp: 'T1', label: 'A1', x: 478, y: 474 },
+            { id: 'T1_A2', comp: 'T1', label: 'A2', x: 548, y: 474 },
+            // K3 (Star)
+            { id: 'K3_21', comp: 'K3', label: '21(NC)', x: 658, y: 340 },
+            { id: 'K3_22', comp: 'K3', label: '22(NC)', x: 728, y: 340 },
+            { id: 'K3_A1', comp: 'K3', label: 'A1', x: 658, y: 474 },
+            { id: 'K3_A2', comp: 'K3', label: 'A2', x: 728, y: 474 },
+            // K4 (Delta)
+            { id: 'K4_21', comp: 'K4', label: '21(NC)', x: 838, y: 340 },
+            { id: 'K4_22', comp: 'K4', label: '22(NC)', x: 908, y: 340 },
+            { id: 'K4_A1', comp: 'K4', label: 'A1', x: 838, y: 474 },
+            { id: 'K4_A2', comp: 'K4', label: 'A2', x: 908, y: 474 }
+        ]),
+        contacts: [
+            { id: 'c_F2', from: 'F2_95', to: 'F2_96', type: 'overload_nc' },
+            { id: 'c_F2_NO', from: 'F2_97', to: 'F2_98', type: 'overload_no' },
+            { id: 'c_S1', from: 'S1_1', to: 'S1_2', type: 'stop_nc' },
+            { id: 'c_S2', from: 'S2_3', to: 'S2_4', type: 'start_no' },
+            { id: 'c_S3', from: 'S3_3', to: 'S3_4', type: 'rev_no' },
+            { id: 'c_K1_NO', from: 'K1_13', to: 'K1_14', type: 'coil_no', coil: 'K1' },
+            { id: 'c_K1_NC', from: 'K1_21', to: 'K1_22', type: 'coil_nc', coil: 'K1' },
+            { id: 'c_K1_NC2', from: 'K1_31', to: 'K1_32', type: 'coil_nc', coil: 'K1' },
+            { id: 'c_K1_NO2', from: 'K1_43', to: 'K1_44', type: 'coil_no', coil: 'K1' },
+            { id: 'c_K2_NO', from: 'K2_13', to: 'K2_14', type: 'coil_no', coil: 'K2' },
+            { id: 'c_K2_NC', from: 'K2_21', to: 'K2_22', type: 'coil_nc', coil: 'K2' },
+            { id: 'c_K2_NC2', from: 'K2_31', to: 'K2_32', type: 'coil_nc', coil: 'K2' },
+            { id: 'c_K2_NO2', from: 'K2_43', to: 'K2_44', type: 'coil_no', coil: 'K2' },
+            { id: 'c_T1_NC', from: 'T1_15', to: 'T1_16', type: 'timer_nc' },
+            { id: 'c_T1_NO', from: 'T1_15', to: 'T1_18', type: 'timer_no' },
+            { id: 'c_K3_NC', from: 'K3_21', to: 'K3_22', type: 'coil_nc', coil: 'K3' },
+            { id: 'c_K4_NC', from: 'K4_21', to: 'K4_22', type: 'coil_nc', coil: 'K4' }
+        ],
+        coils: [
+            { id: 'K1', a1: 'K1_A1', a2: 'K1_A2', name: 'K1 (FWD)' },
+            { id: 'K2', a1: 'K2_A1', a2: 'K2_A2', name: 'K2 (REV)' },
+            { id: 'T1', a1: 'T1_A1', a2: 'T1_A2', name: 'T1 (Y→Δ)' },
+            { id: 'K3', a1: 'K3_A1', a2: 'K3_A2', name: 'K3 (Star)' },
+            { id: 'K4', a1: 'K4_A1', a2: 'K4_A2', name: 'K4 (Delta)' }
+        ],
+        lamps: PILOT_LAMPS,
+        solutionWires: [
+            { from: 'L', to: 'F2_95', color: 'live' },
+            { from: 'F2_96', to: 'S1_1', color: 'live' },
+            { from: 'S1_2', to: 'S2_3', color: 'live' },
+            { from: 'S2_3', to: 'S3_3', color: 'live' },
+            // FWD (K1) + Self-hold + K2 NC Interlock
+            { from: 'S2_3', to: 'K1_13', color: 'live' },
+            { from: 'S2_4', to: 'K1_14', color: 'live' },
+            { from: 'S2_4', to: 'K2_21', color: 'live' },
+            { from: 'K2_22', to: 'K1_A1', color: 'live' },
+            // REV (K2) + Self-hold + K1 NC Interlock
+            { from: 'S3_3', to: 'K2_13', color: 'live' },
+            { from: 'S3_4', to: 'K2_14', color: 'live' },
+            { from: 'S3_4', to: 'K1_21', color: 'live' },
+            { from: 'K1_22', to: 'K2_A1', color: 'live' },
+            // Common RUN bus -> T1 -> Star (K3) / Delta (K4)
+            { from: 'F2_96', to: 'K1_43', color: 'live' },
+            { from: 'K1_43', to: 'K2_43', color: 'live' },
+            { from: 'K1_44', to: 'K2_44', color: 'live' },
+            { from: 'K1_44', to: 'T1_A1', color: 'live' },
+            { from: 'T1_A1', to: 'T1_15', color: 'live' },
+            { from: 'T1_16', to: 'K4_21', color: 'live' },
+            { from: 'K4_22', to: 'K3_A1', color: 'live' },
+            { from: 'T1_18', to: 'K3_21', color: 'live' },
+            { from: 'K3_22', to: 'K4_A1', color: 'live' },
+            // นิวทรัลคอยล์ทั้งหมด
+            { from: 'K1_A2', to: 'K2_A2', color: 'neutral' },
+            { from: 'K2_A2', to: 'T1_A2', color: 'neutral' },
+            { from: 'T1_A2', to: 'K3_A2', color: 'neutral' },
+            { from: 'K3_A2', to: 'K4_A2', color: 'neutral' },
+            { from: 'K1_A2', to: 'N', color: 'neutral' },
+            // Pilot Lamps
+            { from: 'T1_A1', to: 'H1_X1', color: 'live' },
+            { from: 'F2_96', to: 'K1_31', color: 'live' },
+            { from: 'K1_32', to: 'K2_31', color: 'live' },
+            { from: 'K2_32', to: 'H2_X1', color: 'live' },
+            { from: 'F2_95', to: 'F2_97', color: 'live' },
+            { from: 'F2_98', to: 'H3_X1', color: 'live' },
+            { from: 'H1_X2', to: 'H2_X2', color: 'neutral' },
+            { from: 'H2_X2', to: 'H3_X2', color: 'neutral' },
+            { from: 'H1_X2', to: 'N', color: 'neutral' }
+        ],
+        hints: [
+            'ขั้นที่ 1 (กลับทางหมุน K1/K2): ต่อ L → F2(95-96) → S1(1-2) → S2(3-4)||K1(13-14) → K2(21-22 NC) → K1(A1) และทำแบบเดียวกันกับ S3 → K2',
+            'ขั้นที่ 2 (จ่ายไฟเข้า Timer T1): ขนาน K1(43-44 NO) || K2(43-44 NO) จาก F2(96) → T1(A1) และ T1(15 C)',
+            'ขั้นที่ 3 (Star K3 / Delta K4 + Interlock): ต่อ T1(16 NC) → K4(21-22 NC) → K3(A1) และ T1(18 NO) → K3(21-22 NC) → K4(A1) พร้อมรวม A2 ทั้ง 5 ตัวเข้า N',
+            'ขั้นที่ 4 (หลอดไฟ RUN/STOP/TRIP): ต่อ T1(A1) → H1(X1), F2(96) → K1(31-32 NC) → K2(31-32 NC) → H2(X1), F2(97-98) → H3(X1) และรวม X2 เข้า N'
+        ]
     }
 ];
 
@@ -907,10 +2226,10 @@ var TOOLROOM_CATALOG = [
     {
         sku: 'overload',
         category: 'อุปกรณ์ป้องกันและปุ่มควบคุม',
-        name: 'Overload Relay (F2 / OL)',
-        spec: 'หน้าสัมผัส NC 95-96 / NO 97-98 ป้องกันกระแสเกิน',
+        name: 'Overload Relay (F2 / F3 / OL)',
+        spec: 'หน้าสัมผัส NC 95-96 / NO 97-98 ป้องกันกระแสเกิน (เลือกจำนวนตามมอเตอร์)',
         badge: 'OL',
-        maxQty: 1
+        maxQty: 2
     },
     {
         sku: 'stop',
@@ -939,10 +2258,10 @@ var TOOLROOM_CATALOG = [
     {
         sku: 'jog',
         category: 'อุปกรณ์ป้องกันและปุ่มควบคุม',
-        name: 'ปุ่มกด JOG (Double-Pole NO/NC)',
-        spec: 'ปุ่มกดติด-ปล่อยดับ มีทั้ง NC 1-2 และ NO 3-4 ในตัว',
-        badge: 'JOG',
-        maxQty: 1
+        name: 'ปุ่มกด Double-Pole (NO/NC · JOG / PB Interlock)',
+        spec: 'ปุ่มกดมีทั้งหน้าสัมผัส NC 1-2 และ NO 3-4 ในตัว (เลือกจำนวนตามวงจร)',
+        badge: '2P',
+        maxQty: 2
     },
     {
         sku: 'selector',
@@ -953,20 +2272,36 @@ var TOOLROOM_CATALOG = [
         maxQty: 1
     },
     {
+        sku: 'limit',
+        category: 'อุปกรณ์ป้องกันและปุ่มควบคุม',
+        name: 'Limit Switch สุดทาง (LS · NC 1-2)',
+        spec: 'สวิตช์ตัดสุดทาง หน้าสัมผัสปกติปิด NC 1-2 (เปิดตัดเมื่อชนสุดระยะ)',
+        badge: 'LS',
+        maxQty: 2
+    },
+    {
+        sku: 'pressure',
+        category: 'อุปกรณ์ป้องกันและปุ่มควบคุม',
+        name: 'Pressure Switch ปั๊มลม (PS · NC 1-2)',
+        spec: 'สวิตช์แรงดันลม หน้าสัมผัส NC 1-2 (ปิดเมื่อแรงดันต่ำ / เปิดตัดเมื่อเต็ม)',
+        badge: 'PS',
+        maxQty: 1
+    },
+    {
         sku: 'contactor',
         category: 'คอยล์ รีเลย์ และตัวตั้งเวลา',
         name: 'Magnetic Contactor (K)',
         spec: 'คอยล์ 220VAC พร้อมหน้าสัมผัสช่วย NO/NC (เลือกจำนวนตามวงจร)',
         badge: 'K',
-        maxQty: 3
+        maxQty: 4
     },
     {
         sku: 'timer',
         category: 'คอยล์ รีเลย์ และตัวตั้งเวลา',
-        name: 'On-Delay Timer (T1)',
+        name: 'On-Delay Timer (T1 / T2)',
         spec: 'ไทเมอร์หน่วงเวลา 220VAC พร้อมคอนแทคหน่วงเวลา NO/NC',
-        badge: 'T1',
-        maxQty: 1
+        badge: 'T',
+        maxQty: 2
     },
     {
         sku: 'relay',
@@ -1138,15 +2473,23 @@ function isContactClosed(contact, inputs, coils) {
     switch (contact.type) {
         case 'overload_nc': return !inputs.overloadTripped;
         case 'overload_no': return Boolean(inputs.overloadTripped);
+        case 'overload2_nc': return !inputs.overload2Tripped;
+        case 'overload2_no': return Boolean(inputs.overload2Tripped);
         case 'stop_nc': return !inputs.stopPressed;
+        case 'stop_no': return Boolean(inputs.stopPressed);
         case 'stop2_nc': return !inputs.stop2Pressed;
         case 'start_no': return Boolean(inputs.startPressed);
+        case 'start_nc': return !inputs.startPressed;
         case 'start2_no': return Boolean(inputs.start2Pressed);
         case 'rev_no': return Boolean(inputs.revPressed);
+        case 'rev_nc': return !inputs.revPressed;
         case 'jog_no': return Boolean(inputs.jogPressed);
         case 'jog_nc': return !inputs.jogPressed && !inputs.jogReleasing;
         case 'selector_man': return inputs.selectorMode === 'MAN';
         case 'selector_auto': return inputs.selectorMode === 'AUTO';
+        case 'ls1_nc': return !inputs.ls1Tripped;
+        case 'ls2_nc': return !inputs.ls2Tripped;
+        case 'pressure_nc': return !inputs.pressureFull;
         case 'flow_no': return Boolean(inputs.flowActive);
         case 'flow_nc': return !inputs.flowActive;
         case 'float_no': return Boolean(inputs.tankLow);
@@ -1155,6 +2498,8 @@ function isContactClosed(contact, inputs, coils) {
         case 'coil_nc': return !coils[contact.coil];
         case 'timer_nc': return !inputs.t1TimedOut;
         case 'timer_no': return Boolean(inputs.t1TimedOut);
+        case 'timer2_nc': return !inputs.t2TimedOut;
+        case 'timer2_no': return Boolean(inputs.t2TimedOut);
         default: return false;
     }
 }
@@ -1294,6 +2639,104 @@ function solveCircuit(lesson, wires, inputs, prevCoils, placedComponentIds, faul
     };
 }
 
+// คำนวณทิศทางการไหลของไฟฝั่ง L (ออกจากขั้ว L ตามระยะ BFS ที่เพิ่มขึ้น) เพื่อใช้แสดงแอนิเมชันช่วยสอน
+// หมายเหตุ: ไฟ AC สลับทิศจริง แต่สมมติทิศ L -> โหลด เพื่อให้นักเรียนไล่วงจรได้เข้าใจง่าย
+function computeCurrentFlow(lesson, wires, inputs, coils, placedComponentIds, fault) {
+    var activeLesson = Array.isArray(placedComponentIds)
+        ? getEffectiveLesson(lesson, placedComponentIds)
+        : lesson;
+    var activeWires = Array.isArray(placedComponentIds)
+        ? filterActiveWires(activeLesson, wires)
+        : (wires || []);
+    var inp = inputs || {};
+    if (inp.powerOn === false) {
+        return { powerOn: false, shortCircuit: false, distances: {}, wireFlows: [], contactFlows: [], waitingNodes: [] };
+    }
+
+    var validTerms = {};
+    ((activeLesson && activeLesson.terminals) || []).forEach(function (t) {
+        validTerms[t.id] = true;
+    });
+
+    var adj = buildAdjacency(activeLesson, activeWires, inp, coils || {}, fault);
+    var dist = { L: 0 };
+    var queue = ['L'];
+    while (queue.length > 0) {
+        var cur = queue.shift();
+        var d = dist[cur];
+        var nexts = adj[cur] || [];
+        for (var i = 0; i < nexts.length; i++) {
+            var n = nexts[i];
+            if (dist[n] === undefined) {
+                dist[n] = d + 1;
+                queue.push(n);
+            }
+        }
+    }
+
+    var shortCircuit = dist['N'] !== undefined;
+    var wireFlows = (wires || []).map(function (w, idx) {
+        if (!w || !validTerms[w.from] || !validTerms[w.to]) {
+            return { idx: idx, active: false, direction: 0 };
+        }
+        var da = dist[w.from];
+        var db = dist[w.to];
+        if (da === undefined || db === undefined || da === db) {
+            return { idx: idx, active: false, direction: 0 };
+        }
+        return {
+            idx: idx,
+            active: true,
+            direction: da < db ? 1 : -1,
+            from: da < db ? w.from : w.to,
+            to: da < db ? w.to : w.from
+        };
+    });
+
+    var contactFlows = ((activeLesson && activeLesson.contacts) || []).map(function (c) {
+        var broken = Boolean(fault && fault.type === 'contact_open' && fault.contactId === c.id);
+        var closed = !broken && isContactClosed(c, inp, coils || {});
+        var da = dist[c.from];
+        var db = dist[c.to];
+        var active = closed && da !== undefined && db !== undefined && da !== db;
+        return {
+            id: c.id,
+            active: active,
+            closed: closed,
+            from: (active && da > db) ? c.to : c.from,
+            to: (active && da > db) ? c.from : c.to,
+            direction: active ? (da < db ? 1 : -1) : 0
+        };
+    });
+
+    // จุดรอ: ขั้วที่มีไฟจาก L มาถึงแล้ว แต่ติดหน้าสัมผัสที่เปิดอยู่
+    var waitingMap = {};
+    var waitingNodes = [];
+    ((activeLesson && activeLesson.contacts) || []).forEach(function (c) {
+        var broken = Boolean(fault && fault.type === 'contact_open' && fault.contactId === c.id);
+        var closed = !broken && isContactClosed(c, inp, coils || {});
+        if (closed) return;
+        var aLive = dist[c.from] !== undefined;
+        var bLive = dist[c.to] !== undefined;
+        if (aLive && !bLive && !waitingMap[c.from]) {
+            waitingMap[c.from] = true;
+            waitingNodes.push({ termId: c.from, contactId: c.id });
+        } else if (bLive && !aLive && !waitingMap[c.to]) {
+            waitingMap[c.to] = true;
+            waitingNodes.push({ termId: c.to, contactId: c.id });
+        }
+    });
+
+    return {
+        powerOn: true,
+        shortCircuit: shortCircuit,
+        distances: dist,
+        wireFlows: wireFlows,
+        contactFlows: contactFlows,
+        waitingNodes: waitingNodes
+    };
+}
+
 var MOTOR_MODE_RESOLVERS = {
     dol: function (coils) {
         return { phaseShort: false, motorMode: coils.K1 ? 'RUN' : 'STOPPED' };
@@ -1324,12 +2767,63 @@ var MOTOR_MODE_RESOLVERS = {
         if (coils.K1 && coils.K2) return { phaseShort: false, motorMode: 'SEQ_BOTH' };
         if (coils.K1) return { phaseShort: false, motorMode: 'SEQ_M1' };
         return { phaseShort: false, motorMode: 'STOPPED' };
+    },
+    limit_switch: function (coils) {
+        if (coils.K1 && coils.K2) return { phaseShort: true, motorMode: 'PHASE_SHORT' };
+        if (coils.K1) return { phaseShort: false, motorMode: 'FWD' };
+        if (coils.K2) return { phaseShort: false, motorMode: 'REV' };
+        return { phaseShort: false, motorMode: 'STOPPED' };
+    },
+    manual_sequential: function (coils) {
+        if (coils.K1 && coils.K2) return { phaseShort: false, motorMode: 'SEQ_BOTH' };
+        if (coils.K1) return { phaseShort: false, motorMode: 'SEQ_M1' };
+        return { phaseShort: false, motorMode: 'STOPPED' };
+    },
+    air_compressor: function (coils) {
+        return { phaseShort: false, motorMode: coils.K1 ? 'COMP_RUN' : 'STOPPED' };
+    },
+    seq_stop: function (coils) {
+        if (coils.K1 && coils.K2) return { phaseShort: false, motorMode: 'SEQ_BOTH' };
+        if (coils.K1) return { phaseShort: false, motorMode: 'SEQ_STOP_WAIT' };
+        if (coils.K2) return { phaseShort: false, motorMode: 'SEQ_M2_ONLY' };
+        return { phaseShort: false, motorMode: 'STOPPED' };
+    },
+    auto_cyclic: function (coils) {
+        if (coils.K1 && coils.K2) return { phaseShort: true, motorMode: 'PHASE_SHORT' };
+        if (coils.K1) return { phaseShort: false, motorMode: 'FWD' };
+        if (coils.K2) return { phaseShort: false, motorMode: 'REV' };
+        return { phaseShort: false, motorMode: 'STOPPED' };
+    },
+    duty_standby: function (coils) {
+        if (coils.K1 && coils.K2) return { phaseShort: false, motorMode: 'SEQ_BOTH' };
+        if (coils.K1) return { phaseShort: false, motorMode: 'PUMP1_RUN' };
+        if (coils.K2) return { phaseShort: false, motorMode: 'PUMP2_RUN' };
+        return { phaseShort: false, motorMode: 'STOPPED' };
+    },
+    fwd_rev_pb: function (coils) {
+        if (coils.K1 && coils.K2) return { phaseShort: true, motorMode: 'PHASE_SHORT' };
+        if (coils.K1) return { phaseShort: false, motorMode: 'FWD' };
+        if (coils.K2) return { phaseShort: false, motorMode: 'REV' };
+        return { phaseShort: false, motorMode: 'STOPPED' };
+    },
+    dc_brake: function (coils) {
+        if (coils.K1 && coils.K2) return { phaseShort: true, motorMode: 'PHASE_SHORT' };
+        if (coils.K2) return { phaseShort: false, motorMode: 'BRAKING' };
+        if (coils.K1) return { phaseShort: false, motorMode: 'RUN' };
+        return { phaseShort: false, motorMode: 'STOPPED' };
+    },
+    fwd_rev_sd: function (coils) {
+        if ((coils.K1 && coils.K2) || (coils.K3 && coils.K4)) return { phaseShort: true, motorMode: 'PHASE_SHORT' };
+        if ((coils.K1 || coils.K2) && coils.K3) return { phaseShort: false, motorMode: 'STAR' };
+        if ((coils.K1 || coils.K2) && coils.K4) return { phaseShort: false, motorMode: 'DELTA' };
+        if (coils.K1 || coils.K2) return { phaseShort: false, motorMode: 'NO_WINDING' };
+        return { phaseShort: false, motorMode: 'STOPPED' };
     }
 };
 
 function resolveMotorMode(lesson, coils, inp, shortCircuit, lamps) {
     if (shortCircuit) return { phaseShort: false, motorMode: 'SHORT_CIRCUIT' };
-    if (inp.overloadTripped) return { phaseShort: false, motorMode: 'OVERLOAD' };
+    if (inp.overloadTripped && lesson.id !== 'duty_standby') return { phaseShort: false, motorMode: 'OVERLOAD' };
     var fn = MOTOR_MODE_RESOLVERS[lesson.id];
     if (fn) return fn(coils, inp, lamps);
     return { phaseShort: false, motorMode: coils.K1 ? 'RUN' : 'STOPPED' };
@@ -1344,10 +2838,11 @@ function pushPilotLampChecks(checks, lessonId, standbyState, runStates, olState)
     var h2Ok = Boolean(standbyState.lamps && standbyState.lamps.H2) && allRunH2Off;
     var h3Ok = !(standbyState.lamps && standbyState.lamps.H3) && allRunH3Off && Boolean(olState.lamps && olState.lamps.H3);
 
-    var h1Hint = lessonId === 'fwd_rev'
+    var isFwdRevLamp = lessonId === 'fwd_rev' || lessonId === 'limit_switch' || lessonId === 'fwd_rev_pb' || lessonId === 'dc_brake' || lessonId === 'fwd_rev_sd';
+    var h1Hint = isFwdRevLamp
         ? 'ต่อขนาน K1(43-44 NO) และ K2(43-44 NO) จาก F2(96) → H1(X1) และ H1(X2) → N'
         : 'ต่อ K1(A1) → H1(X1) และ H1(X2) → N เพื่อให้ไฟเขียวติดเฉพาะตอนมอเตอร์ทำงาน';
-    var h2Hint = lessonId === 'fwd_rev'
+    var h2Hint = isFwdRevLamp
         ? 'ต่ออนุกรม F2(96) → K1(31-32 NC) → K2(31-32 NC) → H2(X1) และ H2(X2) → N'
         : 'ต่อ F2(96) → K1(21-22 NC) → H2(X1) และ H2(X2) → N เพื่อให้ไฟแดงติดตอนมอเตอร์หยุด';
 
@@ -1478,6 +2973,180 @@ var LESSON_GRADERS = {
         checks.push({ label: '4. กด STOP 2 (S3) แล้วตัดวงจรหยุดมอเตอร์ได้ (อนุกรมปุ่ม STOP)', pass: s2Hold.coils.K1 === true && !s2Stop.coils.K1, detail: !s2Stop.coils.K1 ? 'ผ่าน' : 'ลืมต่อปุ่ม STOP 2 (S3: 1-2 NC) อนุกรมกับ STOP 1 (S1)' });
         checks.push({ label: '5. โอเวอร์โหลด F2 ทริปแล้วตัดวงจรทั้งหมด', pass: s2Hold.coils.K1 && !sOl.coils.K1, detail: !sOl.coils.K1 ? 'ผ่าน' : 'F2 (95-96) ไม่ได้อนุกรมหน้าวงจรควบคุม' });
         pushPilotLampChecks(checks, lesson.id, s0, [s1Hold, s2Hold], sOl);
+    },
+    limit_switch: function (lesson, wires, s0, checks) {
+        var fStart = solveCircuit(lesson, wires, { powerOn: true, startPressed: true }, s0.coils);
+        var fHold = solveCircuit(lesson, wires, { powerOn: true }, fStart.coils);
+        var fInterlock = solveCircuit(lesson, wires, { powerOn: true, revPressed: true }, fHold.coils);
+        var fLs1 = solveCircuit(lesson, wires, { powerOn: true, ls1Tripped: true }, fHold.coils);
+        var rStartWhileLs1 = solveCircuit(lesson, wires, { powerOn: true, ls1Tripped: true, revPressed: true }, fLs1.coils);
+        var rHold = solveCircuit(lesson, wires, { powerOn: true }, rStartWhileLs1.coils);
+        var rLs2 = solveCircuit(lesson, wires, { powerOn: true, ls2Tripped: true }, rHold.coils);
+        var rOl = solveCircuit(lesson, wires, { powerOn: true, overloadTripped: true }, rHold.coils);
+
+        var fwdAndInterlockOk = fHold.motorMode === 'FWD' && !fInterlock.phaseShort && fInterlock.motorMode === 'FWD';
+        var ls1Ok = fHold.motorMode === 'FWD' && !fLs1.coils.K1 && rHold.motorMode === 'REV';
+        var ls2Ok = rHold.motorMode === 'REV' && !rLs2.coils.K2 && !rLs2.coils.K1;
+
+        checks.push({ label: '2. กด FWD (S2) ล็อกค้าง (K1) และมี NC Interlock ป้องกันกด REV ชนกัน', pass: fwdAndInterlockOk, detail: fwdAndInterlockOk ? 'ผ่าน' : 'ตรวจแขนง FWD: S2 || K1(13-14) → LS1(1-2 NC) → K2(21-22 NC) → K1(A1)' });
+        checks.push({ label: '3. ชนสุดทาง FWD (LS1) ต้องตัด K1 ทันที และยังสั่งถอยกลับ REV (S3) ได้', pass: ls1Ok, detail: ls1Ok ? 'ผ่าน' : 'ต้องอนุกรม LS1(1-2 NC) เฉพาะในแขนง K1 เพื่อให้ตัดเฉพาะทางเดินหน้าแต่ยังสั่งถอยหลัง K2 ได้' });
+        checks.push({ label: '4. ชนสุดทาง REV (LS2) ต้องตัด K2 ทันที (ป้องกันชนสุดทางถอยหลัง)', pass: ls2Ok, detail: ls2Ok ? 'ผ่าน' : 'ต้องอนุกรม LS2(1-2 NC) ในแขนง K2 เพื่อตัดมอเตอร์เมื่อชนสุดทางถอยหลัง' });
+        checks.push({ label: '5. โอเวอร์โหลด F2 ทริปแล้วตัดวงจรทั้งหมด', pass: rHold.coils.K2 && !rOl.coils.K2 && !rOl.coils.K1, detail: !rOl.coils.K2 ? 'ผ่าน' : 'F2 (95-96) ไม่ได้อนุกรมหน้าวงจรควบคุม' });
+        pushPilotLampChecks(checks, lesson.id, s0, [fHold, rHold], rOl);
+    },
+    manual_sequential: function (lesson, wires, s0, checks) {
+        // ทดสอบกด M2 (S4) ก่อน M1 (K1) -> ต้องห้ามทำงาน!
+        var m2TooEarly = solveCircuit(lesson, wires, { powerOn: true, start2Pressed: true }, s0.coils);
+        var m1Start = solveCircuit(lesson, wires, { powerOn: true, startPressed: true }, s0.coils);
+        var m1Hold = solveCircuit(lesson, wires, { powerOn: true }, m1Start.coils);
+        var m2Start = solveCircuit(lesson, wires, { powerOn: true, start2Pressed: true }, m1Hold.coils);
+        var m2Hold = solveCircuit(lesson, wires, { powerOn: true }, m2Start.coils);
+        var sqStop = solveCircuit(lesson, wires, { powerOn: true, stopPressed: true }, m2Hold.coils);
+        var sqOl = solveCircuit(lesson, wires, { powerOn: true, overloadTripped: true }, m2Hold.coils);
+
+        var interlockOrderOk = !m2TooEarly.shortCircuit && !m2TooEarly.coils.K2 && !m2TooEarly.coils.K1;
+        var m1Ok = m1Hold.coils.K1 === true && m1Hold.coils.K2 === false;
+        var m2Ok = m2Hold.coils.K1 === true && m2Hold.coils.K2 === true;
+        var stopAndOlOk = !sqStop.coils.K1 && !sqStop.coils.K2 && !sqOl.coils.K1 && !sqOl.coils.K2;
+
+        checks.push({ label: '2. ล็อกลำดับสตาร์ท: กด START M2 (S4) ก่อน M1 เดิน ต้องสตาร์ทไม่ได้ (K1 43-44 NO)', pass: interlockOrderOk, detail: interlockOrderOk ? 'ผ่าน' : 'M2 สตาร์ทได้เองก่อน M1! ต้องนำหน้าสัมผัส K1(43-44 NO) มาอนุกรมก่อนเข้าปุ่ม S4' });
+        checks.push({ label: '3. กด START M1 (S2) แล้ว K1 ทำงานและล็อกค้าง (M2 ยังไม่เดิน)', pass: m1Ok, detail: m1Ok ? 'ผ่าน' : 'ตรวจแขนง M1: S1(2) → S2(3-4) ขนาน K1(13-14) → K1(A1)' });
+        checks.push({ label: '4. เมื่อ M1 เดินอยู่ กด START M2 (S4) แล้ว K2 เดินและล็อกค้างพร้อม M1', pass: m2Ok, detail: m2Ok ? 'ผ่าน' : 'ตรวจแขนง M2: K1(43-44 NO) → S4(3-4) ขนาน K2(13-14) → K2(A1)' });
+        checks.push({ label: '5. กด STOP (S1) หรือโอเวอร์โหลด F2 ทริป แล้วตัดทั้ง K1 และ K2 พร้อมกัน', pass: m2Ok && stopAndOlOk, detail: stopAndOlOk ? 'ผ่าน' : 'S1 (1-2) หรือ F2 (95-96) ไม่ได้อนุกรมหน้าสุดตัดทั้ง K1 และ K2' });
+        pushPilotLampChecks(checks, lesson.id, s0, [m1Hold, m2Hold], sqOl);
+    },
+    air_compressor: function (lesson, wires, s0, checks) {
+        // โหมด MAN: กด START ล็อกค้าง, กด STOP หยุด
+        var mStart = solveCircuit(lesson, wires, { powerOn: true, selectorMode: 'MAN', startPressed: true }, s0.coils);
+        var mHold = solveCircuit(lesson, wires, { powerOn: true, selectorMode: 'MAN' }, mStart.coils);
+        var mStop = solveCircuit(lesson, wires, { powerOn: true, selectorMode: 'MAN', stopPressed: true }, mHold.coils);
+
+        // โหมด AUTO: แรงดันต่ำ (pressureFull: false) ปั๊มเดินเอง -> แรงดันเต็ม (pressureFull: true) ปั๊มตัดเอง
+        var aLow = solveCircuit(lesson, wires, { powerOn: true, selectorMode: 'AUTO', pressureFull: false }, {});
+        var aFull = solveCircuit(lesson, wires, { powerOn: true, selectorMode: 'AUTO', pressureFull: true }, aLow.coils);
+        var aOl = solveCircuit(lesson, wires, { powerOn: true, selectorMode: 'AUTO', pressureFull: false, overloadTripped: true }, aLow.coils);
+
+        var manOk = mHold.coils.K1 === true && !mStop.coils.K1;
+        var autoLowOk = aLow.coils.K1 === true && !aLow.shortCircuit;
+        var autoFullOk = aLow.coils.K1 === true && aFull.coils.K1 === false;
+        var olOk = aLow.coils.K1 === true && aOl.coils.K1 === false;
+
+        checks.push({ label: '2. โหมด MAN: กด START (S2) ปั๊มลมทำงานล็อกค้าง และกด STOP (S1) หยุดได้', pass: manOk, detail: manOk ? 'ผ่าน' : 'ตรวจแขนง MAN: SE(MAN) → S1(1-2 NC) → S2(3-4 NO) ขนาน K1(13-14) → K1(A1)' });
+        checks.push({ label: '3. โหมด AUTO (แรงดันต่ำ): Pressure Switch PS (1-2 NC) สั่งปั๊ม K1 เดินอัตโนมัติ', pass: autoLowOk, detail: autoLowOk ? 'ผ่าน' : 'ตรวจแขนง AUTO: SE(AUTO) → PS(1-2 NC) → K1(A1)' });
+        checks.push({ label: '4. โหมด AUTO (แรงดันเต็ม): PS เปิดวงจรตัดปั๊ม K1 หยุดอัตโนมัติ', pass: autoFullOk, detail: autoFullOk ? 'ผ่าน' : 'เมื่อแรงดันเต็ม PS ต้องตัดไฟไม่ให้เข้า K1(A1) (ตรวจว่าไม่ได้ต่อข้าม PS)' });
+        checks.push({ label: '5. โอเวอร์โหลด F2 ทริปแล้วตัดวงจรได้ทั้งโหมด MAN และ AUTO', pass: olOk, detail: olOk ? 'ผ่าน' : 'F2 (95-96) ต้องต่ออนุกรมก่อนเข้าขั้ว SE(C) เพื่อป้องกันทั้งสองโหมด' });
+        pushPilotLampChecks(checks, lesson.id, s0, [mHold, aLow], aOl);
+    },
+    seq_stop: function (lesson, wires, s0, checks) {
+        var sqStart = solveCircuit(lesson, wires, { powerOn: true, startPressed: true, t1TimedOut: false }, s0.coils);
+        var sqBoth = solveCircuit(lesson, wires, { powerOn: true, t1TimedOut: false }, sqStart.coils);
+        var sqStopWait = solveCircuit(lesson, wires, { powerOn: true, stopPressed: true, t1TimedOut: false }, sqBoth.coils);
+        var sqWaitHold = solveCircuit(lesson, wires, { powerOn: true, stopPressed: false, t1TimedOut: false }, sqStopWait.coils);
+        var sqDone = solveCircuit(lesson, wires, { powerOn: true, t1TimedOut: true }, sqWaitHold.coils);
+        var sqOl = solveCircuit(lesson, wires, { powerOn: true, overloadTripped: true, t1TimedOut: false }, sqBoth.coils);
+
+        var startOk = !sqBoth.shortCircuit && sqBoth.coils.K1 === true && sqBoth.coils.K2 === true && sqBoth.coils.T1 === false;
+        var stopWaitOk = sqStopWait.coils.K2 === false && sqStopWait.coils.K1 === true && sqStopWait.coils.T1 === true &&
+            sqWaitHold.coils.K2 === false && sqWaitHold.coils.K1 === true && sqWaitHold.coils.T1 === true;
+        var doneOk = sqDone.coils.K1 === false && sqDone.coils.K2 === false && sqDone.coils.T1 === false;
+        var olOk = sqBoth.coils.K1 && sqBoth.coils.K2 && !sqOl.coils.K1 && !sqOl.coils.K2 && !sqOl.coils.T1;
+
+        checks.push({ label: '2. กด START (S2) แล้ว M1 (K1) และ M2 (K2) เดินพร้อมกันและล็อกค้าง (T1 ยังไม่นับ)', pass: startOk, detail: startOk ? 'ผ่าน' : 'ตรวจวงจร K2(13-14) และ K1 ผ่าน K2(43-44 NO) ขนาน K1(13-14) → T1(15-16 NC) → K1(A1)' });
+        checks.push({ label: '3. กด STOP (S1) แล้ว M2 (K2) หยุดทันที แต่ M1 (K1) ยังเดินพร้อม Timer T1 เริ่มนับเวลา', pass: stopWaitOk, detail: stopWaitOk ? 'ผ่าน' : 'ตรวจแขนง K1 จาก F2(96) (ไม่ผ่าน S1) และแขนง T1: F2(96) → K1(43-44 NO) → K2(21-22 NC) → T1(A1)' });
+        checks.push({ label: '4. ครบเวลา Timer T1 แล้ว M1 (K1) หยุดตามและระบบกลับสู่ STOP', pass: doneOk, detail: doneOk ? 'ผ่าน' : 'ตรวจ T1(15-16 NC) ที่อนุกรมตัดไฟคอยล์ K1(A1) เมื่อครบเวลา' });
+        checks.push({ label: '5. โอเวอร์โหลด F2 ทริปแล้วตัดทั้ง M1, M2 และ T1 ทันที', pass: olOk, detail: olOk ? 'ผ่าน' : 'F2 (95-96) ต้องต่ออนุกรมหน้าสุดตัดวงจรควบคุมทั้งหมด' });
+        pushPilotLampChecks(checks, lesson.id, s0, [sqBoth, sqWaitHold], sqOl);
+    },
+    auto_cyclic: function (lesson, wires, s0, checks) {
+        var cStart = solveCircuit(lesson, wires, { powerOn: true, startPressed: true, t1TimedOut: false, t2TimedOut: false }, s0.coils);
+        var cFwd = solveCircuit(lesson, wires, { powerOn: true, t1TimedOut: false, t2TimedOut: false }, cStart.coils);
+        var cRev = solveCircuit(lesson, wires, { powerOn: true, t1TimedOut: true, t2TimedOut: false }, cFwd.coils);
+        var cReset = solveCircuit(lesson, wires, { powerOn: true, t1TimedOut: true, t2TimedOut: true }, cRev.coils);
+        var cStop = solveCircuit(lesson, wires, { powerOn: true, stopPressed: true, t1TimedOut: false, t2TimedOut: false }, cFwd.coils);
+        var cOl = solveCircuit(lesson, wires, { powerOn: true, overloadTripped: true, t1TimedOut: false, t2TimedOut: false }, cFwd.coils);
+
+        var fwdOk = !cFwd.shortCircuit && !cFwd.phaseShort && cFwd.coils.R1 && cFwd.coils.K1 && !cFwd.coils.K2 && cFwd.coils.T1 && !cFwd.coils.T2;
+        var revOk = !cRev.shortCircuit && !cRev.phaseShort && cRev.coils.R1 && cRev.coils.K2 && !cRev.coils.K1 && cRev.coils.T2;
+        var resetOk = cReset.coils.R1 && !cReset.coils.T1;
+        var stopAndOlOk = !cStop.coils.R1 && !cStop.coils.K1 && !cStop.coils.K2 && !cStop.coils.T1 &&
+            !cOl.coils.R1 && !cOl.coils.K1 && !cOl.coils.K2;
+
+        checks.push({ label: '2. กด START แล้วล็อกรอบ R1 และหมุนเดินหน้า (K1 + T1 ทำงาน, K2 หยุด)', pass: fwdOk, detail: fwdOk ? 'ผ่าน' : 'ตรวจวงจร R1(13-14) และแขนง FWD: R1(A1) → T1(15-16 NC) → K2(21-22 NC) → K1(A1) พร้อม T1' });
+        checks.push({ label: '3. ครบเวลา T1 แล้วสลับเป็นถอยหลัง (K2 + T2 ทำงาน, K1 ตัดไม่ชนเฟส)', pass: revOk, detail: revOk ? 'ผ่าน' : 'ตรวจแขนง REV: T1(15-18 NO) → K1(21-22 NC) → K2(A1) → T2(A1)' });
+        checks.push({ label: '4. ครบเวลา T2 แล้วตัด T1 เพื่อรีเซ็ตรอบใหม่ (R1 ยังล็อกค้าง)', pass: resetOk, detail: resetOk ? 'ผ่าน' : 'ตรวจสายรีเซ็ต T1: R1(A1) → T2(15-16 NC) → T1(A1)' });
+        checks.push({ label: '5. กด STOP (S1) หรือโอเวอร์โหลด F2 ทริปแล้วตัดทั้งระบบ', pass: stopAndOlOk, detail: stopAndOlOk ? 'ผ่าน' : 'S1(1-2) และ F2(95-96) ต้องต่ออนุกรมหน้าคอยล์ R1' });
+        pushPilotLampChecks(checks, lesson.id, s0, [cFwd, cRev], cOl);
+    },
+    duty_standby: function (lesson, wires, s0, checks) {
+        var p1Normal = solveCircuit(lesson, wires, { powerOn: true, selectorMode: 'MAN', overloadTripped: false, overload2Tripped: false }, {});
+        var p1Failover = solveCircuit(lesson, wires, { powerOn: true, selectorMode: 'MAN', overloadTripped: true, overload2Tripped: false }, p1Normal.coils);
+        var p2Normal = solveCircuit(lesson, wires, { powerOn: true, selectorMode: 'AUTO', overloadTripped: false, overload2Tripped: false }, {});
+        var p2Failover = solveCircuit(lesson, wires, { powerOn: true, selectorMode: 'AUTO', overloadTripped: false, overload2Tripped: true }, p2Normal.coils);
+        var bothTrip = solveCircuit(lesson, wires, { powerOn: true, selectorMode: 'MAN', overloadTripped: true, overload2Tripped: true }, p1Failover.coils);
+
+        var dutyOk = !p1Normal.shortCircuit && p1Normal.coils.K1 && !p1Normal.coils.K2 && !p2Normal.shortCircuit && p2Normal.coils.K2 && !p2Normal.coils.K1;
+        var f1Ok = !p1Failover.coils.K1 && p1Failover.coils.K2 && p1Failover.coils.R1 && !p1Failover.coils.R2;
+        var f2Ok = p2Failover.coils.K1 && !p2Failover.coils.K2 && p2Failover.coils.R2 && !p2Failover.coils.R1;
+        var bothOffOk = !bothTrip.coils.K1 && !bothTrip.coils.K2;
+        var runStopLampsOk = !s0.lamps.H1 && s0.lamps.H2 && p1Normal.lamps.H1 && !p1Normal.lamps.H2 && p2Normal.lamps.H1 && !p2Normal.lamps.H2 && !bothTrip.lamps.H1 && bothTrip.lamps.H2;
+        var tripLampsOk = !s0.lamps.H3 && !s0.lamps.H4 && p1Failover.lamps.H3 && !p1Failover.lamps.H4 && !p2Failover.lamps.H3 && p2Failover.lamps.H4 && bothTrip.lamps.H3 && bothTrip.lamps.H4;
+
+        checks.push({ label: '2. โหมดเลือกปั๊มหลัก: SE=P1 เดิน K1 เท่านั้น, SE=P2 เดิน K2 เท่านั้น', pass: dutyOk, detail: dutyOk ? 'ผ่าน' : 'ตรวจสาย L → SE(C), SE(P1) → R1(21-22 NC) → K1(A1) และ SE(P2) → R2(21-22 NC) → K2(A1)' });
+        checks.push({ label: '3. ปั๊ม 1 ทริป (F2): ตัด K1 และสลับไปเดินปั๊ม 2 สำรอง (K2) อัตโนมัติ', pass: f1Ok, detail: f1Ok ? 'ผ่าน' : 'ตรวจ F2(97-98 NO) → R1(A1) และ SE(P1) → R1(13-14 NO) → R2(21-22 NC) → K2(A1)' });
+        checks.push({ label: '4. ปั๊ม 2 ทริป (F3): ตัด K2 และสลับไปเดินปั๊ม 1 สำรอง (K1) อัตโนมัติ', pass: f2Ok, detail: f2Ok ? 'ผ่าน' : 'ตรวจ F3(97-98 NO) → R2(A1) และ SE(P2) → R2(13-14 NO) → R1(21-22 NC) → K1(A1)' });
+        checks.push({ label: '5. โอเวอร์โหลดทริปทั้งคู่ (F2+F3) ต้องตัดปั๊มทั้ง 2 ตัว', pass: bothOffOk, detail: bothOffOk ? 'ผ่าน' : 'ต้องต่อ R1(21-22 NC) หน้าคอยล์ K1 และ R2(21-22 NC) หน้าคอยล์ K2' });
+        checks.push({ label: '6. หลอดไฟ H1 (RUN) และ H2 (STOP) แสดงสถานะถูกต้องทุกโหมด', pass: runStopLampsOk, detail: runStopLampsOk ? 'ผ่าน' : 'ขนาน K1(43-44) || K2(43-44) → H1 และอนุกรม K1(21-22) → K2(21-22) → H2' });
+        checks.push({ label: '7. หลอดไฟ H3 (OL1) และ H4 (OL2) แยกแจ้งเตือนโอเวอร์โหลดแต่ละปั๊มถูกต้อง', pass: tripLampsOk, detail: tripLampsOk ? 'ผ่าน' : 'ต่อ R1(A1) → H3(X1) และ R2(A1) → H4(X1) พร้อมรวม X2 เข้า N' });
+    },
+    fwd_rev_pb: function (lesson, wires, s0, checks) {
+        var fStart = solveCircuit(lesson, wires, { powerOn: true, startPressed: true }, s0.coils);
+        var fHold = solveCircuit(lesson, wires, { powerOn: true }, fStart.coils);
+        var rSwitch = solveCircuit(lesson, wires, { powerOn: true, revPressed: true }, fHold.coils);
+        var rHold = solveCircuit(lesson, wires, { powerOn: true }, rSwitch.coils);
+        var bothPress = solveCircuit(lesson, wires, { powerOn: true, startPressed: true, revPressed: true }, s0.coils);
+        var rOl = solveCircuit(lesson, wires, { powerOn: true, overloadTripped: true }, rHold.coils);
+
+        checks.push({ label: '2. กด FWD (S2) แล้วหมุนเดินหน้าและล็อกค้าง (K1)', pass: fHold.motorMode === 'FWD', detail: fHold.motorMode === 'FWD' ? 'ผ่าน' : 'ตรวจแขนง FWD: S1(2) → S3(1-2 NC) → S2(3-4 NO) || K1(13-14) → K2(21-22 NC) → K1(A1)' });
+        checks.push({ label: '3. ขณะหมุน FWD กด REV (S3) แล้วสลับเป็น REV ทันทีโดยไม่ลัดวงจร', pass: !rSwitch.phaseShort && rSwitch.motorMode === 'REV' && rHold.motorMode === 'REV', detail: (!rSwitch.phaseShort && rHold.motorMode === 'REV') ? 'ผ่าน' : 'ต้องต่อ S3(1-2 NC) ตัดแขนง FWD และ S2(1-2 NC) ตัดแขนง REV (Pushbutton Interlock)' });
+        checks.push({ label: '4. กด FWD+REV พร้อมกัน ต้องไม่ทำงานทั้งคู่ (ปลอดภัย 2 ชั้น)', pass: !bothPress.phaseShort && !bothPress.coils.K1 && !bothPress.coils.K2, detail: (!bothPress.coils.K1 && !bothPress.coils.K2) ? 'ผ่าน' : 'ลืมอนุกรมปุ่มกด NC (1-2) ไขว้กันระหว่าง S2 และ S3' });
+        checks.push({ label: '5. โอเวอร์โหลด F2 ทริปแล้วตัดวงจรทั้งหมด', pass: rHold.coils.K2 && !rOl.coils.K2 && !rOl.coils.K1, detail: !rOl.coils.K2 ? 'ผ่าน' : 'F2 (95-96) ไม่ได้อนุกรมหน้าวงจรควบคุม' });
+        pushPilotLampChecks(checks, lesson.id, s0, [fHold, rHold], rOl);
+    },
+    dc_brake: function (lesson, wires, s0, checks) {
+        var rStart = solveCircuit(lesson, wires, { powerOn: true, startPressed: true, t1TimedOut: false }, s0.coils);
+        var rHold = solveCircuit(lesson, wires, { powerOn: true, t1TimedOut: false }, rStart.coils);
+        var bPress = solveCircuit(lesson, wires, { powerOn: true, stopPressed: true, t1TimedOut: false }, rHold.coils);
+        var bHold = solveCircuit(lesson, wires, { powerOn: true, stopPressed: false, t1TimedOut: false }, bPress.coils);
+        var bDone = solveCircuit(lesson, wires, { powerOn: true, t1TimedOut: true }, bHold.coils);
+        var rOl = solveCircuit(lesson, wires, { powerOn: true, overloadTripped: true, t1TimedOut: false }, rHold.coils);
+
+        checks.push({ label: '2. กด START (S2) แล้วมอเตอร์ทำงานและล็อกค้าง (K1 ผ่าน K2 21-22 NC)', pass: rHold.motorMode === 'RUN' && !rHold.coils.K2, detail: rHold.motorMode === 'RUN' ? 'ผ่าน' : 'ตรวจแขนง RUN: S1(1-2 NC) → S2(3-4)||K1(13-14) → K2(21-22 NC) → K1(A1)' });
+        checks.push({ label: '3. กด STOP (S1) แล้วตัด K1 ทันที และเข้าโหมดเบรก (K2 + T1 ล็อกค้าง)', pass: !bPress.phaseShort && bHold.coils.K2 && !bHold.coils.K1 && bHold.coils.T1, detail: (bHold.coils.K2 && bHold.coils.T1) ? 'ผ่าน' : 'ตรวจแขนง BRAKE: F2(96) → S1(3-4 NO)||K2(13-14) → T1(15-16 NC) → K1(21-22 NC) → K2(A1)+T1(A1)' });
+        checks.push({ label: '4. ครบเวลา Timer T1 แล้วตัดเบรก K2 และ T1 กลับสู่ STOP', pass: !bDone.coils.K1 && !bDone.coils.K2 && !bDone.coils.T1, detail: !bDone.coils.K2 ? 'ผ่าน' : 'ต้องอนุกรม T1(15-16 NC) เพื่อตัดไฟ K2 เมื่อครบเวลาเบรก' });
+        checks.push({ label: '5. โอเวอร์โหลด F2 ทริปแล้วตัดทั้ง RUN และ BRAKE ทันที', pass: rHold.coils.K1 && !rOl.coils.K1 && !rOl.coils.K2, detail: (!rOl.coils.K1 && !rOl.coils.K2) ? 'ผ่าน' : 'F2 (95-96) ต้องอยู่หน้าทั้งแขนง RUN และ BRAKE' });
+        pushPilotLampChecks(checks, lesson.id, s0, [rHold], rOl);
+    },
+    fwd_rev_sd: function (lesson, wires, s0, checks) {
+        var fStart = solveCircuit(lesson, wires, { powerOn: true, startPressed: true, t1TimedOut: false }, s0.coils);
+        var fStar = solveCircuit(lesson, wires, { powerOn: true, t1TimedOut: false }, fStart.coils);
+        var fDelta = solveCircuit(lesson, wires, { powerOn: true, t1TimedOut: true }, fStar.coils);
+        var fInterlock = solveCircuit(lesson, wires, { powerOn: true, revPressed: true, t1TimedOut: true }, fDelta.coils);
+        var fStop = solveCircuit(lesson, wires, { powerOn: true, stopPressed: true, t1TimedOut: true }, fDelta.coils);
+        var rStart = solveCircuit(lesson, wires, { powerOn: true, revPressed: true, t1TimedOut: false }, fStop.coils);
+        var rStar = solveCircuit(lesson, wires, { powerOn: true, t1TimedOut: false }, rStart.coils);
+        var rDelta = solveCircuit(lesson, wires, { powerOn: true, t1TimedOut: true }, rStar.coils);
+        var rOl = solveCircuit(lesson, wires, { powerOn: true, overloadTripped: true, t1TimedOut: true }, rDelta.coils);
+
+        var starOk = fStar.motorMode === 'STAR' && rStar.motorMode === 'STAR' && fStar.coils.T1 && rStar.coils.T1;
+        var deltaOk = fDelta.motorMode === 'DELTA' && rDelta.motorMode === 'DELTA' && !fDelta.coils.K3 && !rDelta.coils.K3;
+        var interlockOk = !fInterlock.phaseShort && fInterlock.coils.K1 && !fInterlock.coils.K2;
+        var olOk = !rOl.coils.K1 && !rOl.coils.K2 && !rOl.coils.K3 && !rOl.coils.K4;
+
+        checks.push({ label: '2. กด FWD หรือ REV แล้วเข้าช่วง STAR (K1/K2 + T1 + K3 ทำงาน)', pass: starOk, detail: starOk ? 'ผ่าน' : 'ตรวจ K1/K2(43-44 NO) → T1(A1) และ T1(15-16 NC) → K4(21-22 NC) → K3(A1)' });
+        checks.push({ label: '3. ครบเวลา Timer T1 สลับเป็น DELTA (K4 ทำงาน, K3 ตัด) ทั้ง FWD และ REV', pass: deltaOk, detail: deltaOk ? 'ผ่าน' : 'ตรวจ T1(15-18 NO) → K3(21-22 NC) → K4(A1)' });
+        checks.push({ label: '4. ขณะหมุน FWD กด REV ต้องไม่ลัดวงจรเฟส (NC Interlock K1/K2)', pass: interlockOk, detail: interlockOk ? 'ผ่าน' : 'ต้องอนุกรม K2(21-22 NC) หน้า K1(A1) และ K1(21-22 NC) หน้า K2(A1)' });
+        checks.push({ label: '5. โอเวอร์โหลด F2 ทริปแล้วตัด K1, K2, K3, K4 ทั้งหมด', pass: olOk, detail: olOk ? 'ผ่าน' : 'F2 (95-96) ต้องอยู่หน้าวงจรควบคุมทั้งหมด' });
+        pushPilotLampChecks(checks, lesson.id, s0, [fStar, fDelta, rStar, rDelta], rOl);
     }
 };
 
@@ -1530,11 +3199,15 @@ function gradeWiring(lesson, wires, options) {
         ? { powerOn: true, selectorMode: 'OFF' }
         : { powerOn: true };
     var s0 = solveCircuit(activeLesson, activeWires, standbyInputs, {});
-    var standbyOk = !s0.shortCircuit && !s0.phaseShort && s0.motorMode === 'STOPPED';
+    // วงจรว่างเปล่าห้ามนับว่า "ปลอดภัย" โดยปริยาย (ยังไม่ได้ทำอะไรเลย)
+    var hasControlWires = activeWires.length > 0;
+    var standbyOk = hasControlWires && !s0.shortCircuit && !s0.phaseShort && s0.motorMode === 'STOPPED';
     checks.push({
         label: '1. สถานะสแตนด์บายปลอดภัย (ไม่ลัดวงจรและมอเตอร์ยังไม่หมุนเอง)',
         pass: standbyOk,
-        detail: s0.shortCircuit ? 'พบการลัดวงจร L ชน N โดยตรง!' : (standbyOk ? 'ผ่าน' : 'มอเตอร์ทำงานเองก่อนสั่งเดินเครื่อง')
+        detail: !hasControlWires
+            ? 'ยังไม่ได้ต่อสายควบคุมเลย — เริ่มต่อสายตามใบงาน (กด “ขอคำใบ้” ได้หากไม่แน่ใจ)'
+            : (s0.shortCircuit ? 'พบการลัดวงจร L ชน N โดยตรง!' : (standbyOk ? 'ผ่าน' : 'มอเตอร์ทำงานเองก่อนสั่งเดินเครื่อง'))
     });
 
     var grader = LESSON_GRADERS[lesson.id];
@@ -1545,8 +3218,32 @@ function gradeWiring(lesson, wires, options) {
         appendPowerWiringChecks(checks, lesson, opts.powerWires);
     }
 
+    normalizeGradeChecks(checks);
     var allPassed = checks.every(function (c) { return c.pass; });
     return { allPassed: allPassed, checks: checks };
+}
+
+// ข้อที่ยังไม่ผ่านแต่ข้อความอธิบายขึ้นว่า "ผ่าน" เกิดจากเงื่อนไขย่อยของข้อนั้นถูกต้อง
+// ทว่าข้อนี้ต้องพึ่งผลของขั้นก่อนหน้า (เช่น ต้องให้มอเตอร์ล็อกค้างได้ก่อนจึงทดสอบ STOP ได้)
+// จึงทำเครื่องหมาย blocked และอธิบายให้ตรงกับสถานะจริง แทนที่จะขัดแย้งกันเอง
+var GRADE_PASS_DETAIL_RE = /^ผ่าน( \(|$)/;
+
+function normalizeGradeChecks(checks) {
+    var firstRealFail = null;
+    for (var i = 0; i < checks.length; i++) {
+        var c = checks[i];
+        if (c.pass) continue;
+        if (typeof c.detail === 'string' && GRADE_PASS_DETAIL_RE.test(c.detail)) {
+            c.blocked = true;
+            c.detail = firstRealFail
+                ? 'ยังตรวจข้อนี้ไม่ได้ — ต้องแก้ข้อ ' + firstRealFail + ' ให้ผ่านก่อน (ข้อนี้ทดสอบต่อจากการทำงานของขั้นก่อนหน้า)'
+                : 'ยังตรวจข้อนี้ไม่ได้ — วงจรยังไม่ทำงานตามขั้นก่อนหน้า';
+        } else if (firstRealFail === null) {
+            var m = /^(\d+)\./.exec(String(c.label || ''));
+            if (m) firstRealFail = m[1];
+        }
+    }
+    return checks;
 }
 
 // ==============================================================
@@ -1625,7 +3322,7 @@ function getPowerSchemaForLesson(lesson) {
             { from: 'K3_T2', to: 'TB_V2', phase: 'L3' },
             { from: 'K3_T3', to: 'TB_W2', phase: 'L1' }
         ];
-    } else if (lid === 'sequential') {
+    } else if (lid === 'sequential' || lid === 'manual_sequential' || lid === 'seq_stop' || lid === 'duty_standby') {
         motorTerminals = [
             { id: 'TB_U1', comp: 'TB', label: 'U1' },
             { id: 'TB_V1', comp: 'TB', label: 'V1' },
@@ -1652,7 +3349,47 @@ function getPowerSchemaForLesson(lesson) {
             { from: 'K2_T2', to: 'TB_V2', phase: 'L2' },
             { from: 'K2_T3', to: 'TB_W2', phase: 'L3' }
         ];
-    } else if (lid === 'fwd_rev') {
+    } else if (lid === 'fwd_rev_sd') {
+        motorTerminals = [
+            { id: 'TB_U1', comp: 'TB', label: 'U1' },
+            { id: 'TB_V1', comp: 'TB', label: 'V1' },
+            { id: 'TB_W1', comp: 'TB', label: 'W1' },
+            { id: 'TB_U2', comp: 'TB', label: 'U2' },
+            { id: 'TB_V2', comp: 'TB', label: 'V2' },
+            { id: 'TB_W2', comp: 'TB', label: 'W2' }
+        ];
+        solutionPowerWires = [
+            { from: 'P_L1', to: 'K1_L1', phase: 'L1' },
+            { from: 'P_L2', to: 'K1_L2', phase: 'L2' },
+            { from: 'P_L3', to: 'K1_L3', phase: 'L3' },
+            // K2 (REV) สลับเฟส L1 <-> L3
+            { from: 'K1_L1', to: 'K2_L3', phase: 'L1' },
+            { from: 'K1_L2', to: 'K2_L2', phase: 'L2' },
+            { from: 'K1_L3', to: 'K2_L1', phase: 'L3' },
+            { from: 'K1_T1', to: 'F2_L1', phase: 'L1' },
+            { from: 'K1_T2', to: 'F2_L2', phase: 'L2' },
+            { from: 'K1_T3', to: 'F2_L3', phase: 'L3' },
+            { from: 'K2_T1', to: 'F2_L1', phase: 'L3' },
+            { from: 'K2_T2', to: 'F2_L2', phase: 'L2' },
+            { from: 'K2_T3', to: 'F2_L3', phase: 'L1' },
+            { from: 'F2_T1', to: 'TB_U1', phase: 'L1' },
+            { from: 'F2_T2', to: 'TB_V1', phase: 'L2' },
+            { from: 'F2_T3', to: 'TB_W1', phase: 'L3' },
+            // Delta (K4) ดึงไฟจากหลังจุดกลับเฟส F2_L1..L3 เพื่อให้ต่างเฟสทั้ง FWD และ REV
+            { from: 'F2_L1', to: 'K4_L1', phase: 'L1' },
+            { from: 'F2_L2', to: 'K4_L2', phase: 'L2' },
+            { from: 'F2_L3', to: 'K4_L3', phase: 'L3' },
+            { from: 'K4_T1', to: 'TB_W2', phase: 'L1' },
+            { from: 'K4_T2', to: 'TB_U2', phase: 'L2' },
+            { from: 'K4_T3', to: 'TB_V2', phase: 'L3' },
+            // Star (K3) ชอร์ตจุดร่วมด้านบน K3_L1-L2-L3 และต่อขาออกเข้า U2-V2-W2
+            { from: 'K3_L1', to: 'K3_L2', phase: 'STAR' },
+            { from: 'K3_L2', to: 'K3_L3', phase: 'STAR' },
+            { from: 'K3_T1', to: 'TB_U2', phase: 'L2' },
+            { from: 'K3_T2', to: 'TB_V2', phase: 'L3' },
+            { from: 'K3_T3', to: 'TB_W2', phase: 'L1' }
+        ];
+    } else if (lid === 'fwd_rev' || lid === 'limit_switch' || lid === 'auto_cyclic' || lid === 'fwd_rev_pb' || lid === 'dc_brake') {
         motorTerminals = [
             { id: 'TB_U', comp: 'TB', label: 'U' },
             { id: 'TB_V', comp: 'TB', label: 'V' },
@@ -1781,7 +3518,7 @@ function solvePowerCircuit(lesson, powerWires, coils, powerOn) {
     }
 
     var powerState = 'NO_POWER';
-    if (lesson.id === 'star_delta') {
+    if (lesson.id === 'star_delta' || lesson.id === 'fwd_rev_sd') {
         var u1 = motorPhases.TB_U1;
         var v1 = motorPhases.TB_V1;
         var w1 = motorPhases.TB_W1;
@@ -1803,7 +3540,7 @@ function solvePowerCircuit(lesson, powerWires, coils, powerOn) {
         } else if (u1 || v1 || w1) {
             powerState = 'PHASE_LOSS';
         }
-    } else if (lesson.id === 'sequential') {
+    } else if (lesson.id === 'sequential' || lesson.id === 'manual_sequential' || lesson.id === 'seq_stop' || lesson.id === 'duty_standby') {
         var m1Ok = getPhaseSequenceDirection(motorPhases.TB_U1, motorPhases.TB_V1, motorPhases.TB_W1);
         var m2Ok = getPhaseSequenceDirection(motorPhases.TB_U2, motorPhases.TB_V2, motorPhases.TB_W2);
         var hasM1 = m1Ok === 'FWD' || m1Ok === 'REV';
@@ -1838,7 +3575,7 @@ function appendPowerWiringChecks(checks, lesson, powerWires) {
             : (standbySafe ? 'ผ่าน' : 'มีไฟ 3 เฟสออกไปยัง Terminal Block โดยไม่ผ่าน Contactor')
     });
 
-    if (lesson.id === 'fwd_rev') {
+    if (lesson.id === 'fwd_rev' || lesson.id === 'limit_switch' || lesson.id === 'auto_cyclic' || lesson.id === 'fwd_rev_pb' || lesson.id === 'dc_brake') {
         var pFwd = solvePowerCircuit(lesson, powerWires, { K1: true, K2: false }, true);
         var pRev = solvePowerCircuit(lesson, powerWires, { K1: false, K2: true }, true);
         var fwdOk = !pFwd.phaseShort && (pFwd.powerState === 'FWD_3PHASE' || pFwd.powerState === 'REV_3PHASE');
@@ -1849,6 +3586,22 @@ function appendPowerWiringChecks(checks, lesson, powerWires) {
             detail: (fwdOk && revOk)
                 ? 'ผ่าน (K1 เดินหน้า · K2 สลับเฟสกลับทางหมุนถูกต้อง)'
                 : (!fwdOk ? 'ตรวจสาย L1-L2-L3 จาก MCCB → K1 → F2 → TB(U,V,W)' : 'K2 ยังไม่ได้สลับคู่เฟส (เช่น L1↔L3) ทำให้มอเตอร์หมุนทิศทางเดิม')
+        });
+    } else if (lesson.id === 'fwd_rev_sd') {
+        var pfStar = solvePowerCircuit(lesson, powerWires, { K1: true, K3: true }, true);
+        var pfDelta = solvePowerCircuit(lesson, powerWires, { K1: true, K4: true }, true);
+        var prStar = solvePowerCircuit(lesson, powerWires, { K2: true, K3: true }, true);
+        var prDelta = solvePowerCircuit(lesson, powerWires, { K2: true, K4: true }, true);
+        var allSdOk = !pfStar.phaseShort && pfStar.powerState === 'STAR_3PHASE' &&
+            !pfDelta.phaseShort && pfDelta.powerState === 'DELTA_3PHASE' &&
+            !prStar.phaseShort && prStar.powerState === 'STAR_3PHASE' &&
+            !prDelta.phaseShort && prDelta.powerState === 'DELTA_3PHASE';
+        checks.push({
+            label: 'P2. วงจรกำลัง 3 เฟส: สลับเฟส FWD/REV และเข้า Star (K3) / Delta (K4) ได้ถูกต้องทั้งสองทิศทาง',
+            pass: allSdOk,
+            detail: allSdOk
+                ? 'ผ่าน (FWD/REV + Star Y / Delta Δ ถูกต้องปลอดภัย)'
+                : 'ตรวจสายสลับเฟส K1/K2, จุดร่วม Star ที่ K3 และสาย Delta K4 ดึงจาก F2(L1-L3) เข้า TB(W2,U2,V2)'
         });
     } else if (lesson.id === 'star_delta') {
         var pStar = solvePowerCircuit(lesson, powerWires, { K1: true, K3: true, K2: false }, true);
@@ -1862,7 +3615,7 @@ function appendPowerWiringChecks(checks, lesson, powerWires) {
                 ? 'ผ่าน (Star Y และ Delta Δ ถูกต้องปลอดภัย)'
                 : (!starOk ? 'ตรวจสาย Star: จัมพ์ K3(L1-L2-L3) เป็นจุดร่วมและต่อ K3(T1-T2-T3) เข้า TB(U2-V2-W2)' : 'ตรวจสาย Delta: K2 ต้องจ่ายเฟสให้ U2-V2-W2 ต่างเฟสกับ U1-V1-W1 (ไม่ชอร์ตเฟสเดียวกัน)')
         });
-    } else if (lesson.id === 'sequential') {
+    } else if (lesson.id === 'sequential' || lesson.id === 'manual_sequential' || lesson.id === 'seq_stop' || lesson.id === 'duty_standby') {
         var pM1 = solvePowerCircuit(lesson, powerWires, { K1: true, K2: false }, true);
         var pBoth = solvePowerCircuit(lesson, powerWires, { K1: true, K2: true }, true);
         var m1Ok = !pM1.phaseShort && pM1.powerState === 'SEQ_M1_3PHASE';
@@ -2102,6 +3855,267 @@ var FAULT_SCENARIOS_BY_LESSON = {
             probeHint: 'สังเกตว่าทำไมกดค้างแล้วหมุนได้ทั้ง 2 จุด แต่ไม่ยอมล็อกสถานะ (Self-Holding)',
             explanation: 'หน้าสัมผัสช่วย K1 (13-14 NO) ที่ทำหน้าที่ล็อกสถานะร่วมของทั้ง 2 จุดไม่ต่อวงจร จึงไม่สามารถเดินเครื่องต่อเนื่องได้'
         }
+    ],
+    limit_switch: [
+        {
+            id: 'ls_ls1_nc_open',
+            type: 'contact_open',
+            contactId: 'c_LS1',
+            title: 'ลิมิตสวิตช์ LS1 (1-2 NC) ค้างเปิดวงจร',
+            symptom: 'กดถอยหลัง REV (S3) หมุนได้ปกติ แต่กดเดินหน้า FWD (S2) มอเตอร์ไม่ทำงานเลยแม้ไม่ได้ชนสุดทาง',
+            probeHint: 'กด FWD (S2) แล้ววัดไฟที่ขั้ว LS1_1 เทียบกับ LS1_2 (ควรมีไฟ 220V ผ่านได้เมื่อไม่ชนสุดทาง)',
+            explanation: 'หน้าสัมผัสลิมิตสวิตช์ LS1 (1-2 NC) ที่อนุกรมอยู่ในแขนงเดินหน้า K1 ค้างเปิด ทำให้สั่งเปิดประตู/เดินหน้าไม่ได้'
+        },
+        {
+            id: 'ls_ls2_nc_open',
+            type: 'contact_open',
+            contactId: 'c_LS2',
+            title: 'ลิมิตสวิตช์ LS2 (1-2 NC) ค้างเปิดวงจร',
+            symptom: 'กดเดินหน้า FWD (S2) ทำงานได้ปกติ แต่กดถอยหลัง REV (S3) มอเตอร์ไม่หมุนเลยแม้ไม่ได้ชนสุดทาง',
+            probeHint: 'กด REV (S3) แล้ววัดไฟที่ขั้ว LS2_1 เทียบกับ LS2_2 ในแขนงคอยล์ K2',
+            explanation: 'หน้าสัมผัสลิมิตสวิตช์ LS2 (1-2 NC) ที่อนุกรมในแขนงถอยหลัง K2 ค้างเปิดวงจร ทำให้ไม่สามารถสั่งปิดประตู/ถอยหลังได้'
+        },
+        {
+            id: 'ls_k2_nc_open',
+            type: 'contact_open',
+            contactId: 'c_K2_NC',
+            title: 'หน้าสัมผัส Interlock K2 (21-22 NC) ไม่ต่อวงจร',
+            symptom: 'ถอยหลัง REV (S3) ปกติ แต่เดินหน้า FWD (S2) ไม่ได้ วัดไฟที่ LS1_2 มีไฟ 220V ปกติแต่ไฟไม่ถึง K1_A1',
+            probeHint: 'ไฟผ่าน S2 และ LS1 มาถึง K2_21 แล้ว ลองวัดเทียบกับ K2_22 และ K1_A1',
+            explanation: 'หน้าสัมผัส Interlock K2 (21-22 NC) ที่อนุกรมก่อนเข้า K1 (A1) ขาดใน ทำให้ไม่สามารถสั่งเดินหน้า FWD ได้'
+        }
+    ],
+    manual_sequential: [
+        {
+            id: 'msq_k1_no2_open',
+            type: 'contact_open',
+            contactId: 'c_K1_NO2',
+            title: 'หน้าสัมผัสเงื่อนไขลำดับ K1 (43-44 NO) ไม่ต่อวงจร',
+            symptom: 'กด START M1 (S2) แล้วมอเตอร์ตัวที่ 1 (K1) เดินปกติ แต่พอกด START M2 (S4) มอเตอร์ตัวที่ 2 (K2) ไม่ยอมทำงานเลย',
+            probeHint: 'ให้ K1 เดินก่อนแล้ววัดไฟที่ขั้ว K1_43 เทียบกับ K1_44 และ S4_3',
+            explanation: 'หน้าสัมผัสช่วย K1 (43-44 NO) ที่ใช้เป็นเงื่อนไขอนุญาตให้สตาร์ท M2 ไม่ยอมปิดวงจร ทำให้ไฟไปไม่ถึงปุ่ม S4'
+        },
+        {
+            id: 'msq_k2_latch_open',
+            type: 'contact_open',
+            contactId: 'c_K2_NO',
+            title: 'หน้าสัมผัสช่วย K2 (13-14 NO) ไม่ต่อวงจร',
+            symptom: 'M1 เดินปกติ พอกด START M2 (S4) ค้างไว้ K2 ทำงาน แต่พอปล่อยมือจาก S4 มอเตอร์ตัวที่ 2 ดับทันที',
+            probeHint: 'ทดสอบกด S4 แล้วสังเกตแขนง Self-Holding ของ K2 (13-14 NO)',
+            explanation: 'หน้าสัมผัสช่วย K2 (13-14 NO) ที่ขนานกับ S4 ไม่ต่อวงจร ทำให้ K2 ไม่สามารถล็อกค้างได้เมื่อปล่อยปุ่ม'
+        },
+        {
+            id: 'msq_s4_no_open',
+            type: 'contact_open',
+            contactId: 'c_S4',
+            title: 'ปุ่มกด START M2 (S4: 3-4 NO) เสียไม่ต่อ',
+            symptom: 'M1 เดินปกติ วัดไฟที่ขั้ว S4_3 ได้ 220 VAC แล้ว แต่พอกดปุ่ม S4 มอเตอร์ตัวที่ 2 (K2) เงียบสนิท',
+            probeHint: 'เมื่อ M1 เดินแล้ว ไฟมาถึง S4_3 ปกติ แต่ทำไมกดปุ่ม S4 แล้วไฟไม่ออก S4_4?',
+            explanation: 'หน้าสัมผัสปุ่มกด S4 (3-4 NO) เสียไม่ปิดเมื่อกด ทำให้สั่งสตาร์ทมอเตอร์ตัวที่ 2 ไม่ได้'
+        }
+    ],
+    air_compressor: [
+        {
+            id: 'ac_ps_nc_open',
+            type: 'contact_open',
+            contactId: 'c_PS',
+            title: 'สวิตช์แรงดัน Pressure Switch PS (1-2 NC) ค้างเปิด',
+            symptom: 'โหมด MAN กดเดิน/หยุดปั๊มลมได้ปกติ แต่บิดไปโหมด AUTO ทั้งที่แรงดันลมต่ำ ปั๊มลมกลับไม่ยอมทำงาน',
+            probeHint: 'บิด SE ไปโหมด AUTO (แรงดันต่ำ) แล้ววัดไฟที่ขั้ว PS_1 เทียบกับ PS_2',
+            explanation: 'หน้าสัมผัส Pressure Switch PS (1-2 NC) ค้างเปิดวงจร ทำให้โหมด AUTO ไม่สามารถจ่ายไฟไปสั่งปั๊มลม K1 ได้'
+        },
+        {
+            id: 'ac_se_auto_open',
+            type: 'contact_open',
+            contactId: 'c_SE_AUTO',
+            title: 'สวิตช์เลือกโหมด SE ขั้ว AUTO ขาดใน',
+            symptom: 'โหมด MAN ทำงานปกติ แต่บิดเป็น AUTO แล้วเงียบสนิท วัดไฟที่ขั้ว PS_1 ได้ 0 VAC',
+            probeHint: 'บิด SE เป็น AUTO แล้ววัดไฟที่ขั้ว SE_C เทียบกับ SE_AUTO',
+            explanation: 'หน้าสัมผัสภายในของ Selector Switch ด้าน AUTO ไม่ต่อวงจร ทำให้ไฟจาก SE(C) ไม่จ่ายออกไปยัง Pressure Switch'
+        },
+        {
+            id: 'ac_k1_latch_open',
+            type: 'contact_open',
+            contactId: 'c_K1_NO',
+            title: 'หน้าสัมผัสช่วย K1 (13-14 NO) ไม่ต่อวงจร',
+            symptom: 'โหมด AUTO ทำงานอัตโนมัติตามแรงดันได้ปกติ แต่บิดเป็นโหมด MAN กด START แล้วปล่อยมือปั๊มลมดับทันที',
+            probeHint: 'ในโหมด MAN ต้องใช้วงจร Self-Holding ผ่านหน้าสัมผัสใดของ K1?',
+            explanation: 'หน้าสัมผัสช่วย K1 (13-14 NO) ที่ขนานกับปุ่ม S2 ไม่ต่อวงจร ทำให้โหมด MAN ไม่สามารถล็อกค้างได้'
+        }
+    ],
+    seq_stop: [
+        {
+            id: 'ss_k2_nc_open',
+            type: 'contact_open',
+            contactId: 'c_K2_NC',
+            title: 'หน้าสัมผัส K2 (21-22 NC) ไม่ต่อวงจร',
+            symptom: 'กด START เดินเครื่อง M1+M2 ปกติ แต่พอกด STOP แล้ว M2 หยุดทันที ส่วน M1 ยังเดินค้างตลอดและ Timer T1 ไม่ยอมนับเวลา',
+            probeHint: 'กด STOP แล้ววัดไฟที่ขั้ว K2_21 เทียบกับ K2_22 และ T1_A1',
+            explanation: 'หน้าสัมผัส K2 (21-22 NC) ที่จ่ายไฟเริ่มนับเวลาให้ T1 เมื่อ K2 หยุดเปิดขาดใน ทำให้ T1 ไม่ทำงานและ M1 ไม่ยอมหยุด'
+        },
+        {
+            id: 'ss_t1_coil_open',
+            type: 'coil_open',
+            coilId: 'T1',
+            title: 'คอยล์ไทเมอร์ T1 (A1-A2) ขาดใน',
+            symptom: 'กด STOP แล้ว M2 หยุด แต่วัดไฟที่ขั้ว T1_A1 ได้ 220 VAC ปกติแต่หน้าจอ Timer ไม่นับเวลาและ M1 เดินไม่หยุด',
+            probeHint: 'เมื่อมีไฟ 220V มาถึง T1_A1 แล้วแต่ T1 ไม่นับเวลา แปลว่าตัวคอยล์ของอุปกรณ์ใดเสีย?',
+            explanation: 'ขดลวดคอยล์ Timer T1 ขาดภายใน จึงไม่นับเวลาหน่วงและไม่สั่งเปิด T1(15-16 NC) เพื่อหยุด M1'
+        },
+        {
+            id: 'ss_k1_latch_open',
+            type: 'contact_open',
+            contactId: 'c_K1_NO',
+            title: 'หน้าสัมผัสช่วย K1 (13-14 NO) ไม่ต่อวงจร',
+            symptom: 'กด START แล้วเดินพร้อมกัน M1+M2 ปกติ แต่พอกด STOP ทั้ง M1 และ M2 หยุดทันทีพร้อมกันไม่รอ Timer T1',
+            probeHint: 'ตรวจแขนงล็อกค้างของ K1 ที่ขนานกับ K2(43-44 NO) ว่าต่อถึง T1_15 หรือไม่',
+            explanation: 'หน้าสัมผัส K1 (13-14 NO) ที่ล็อกค้างให้ M1 เดินต่อหลัง M2 หยุดไม่ต่อวงจร ทำให้ M1 หลุดตาม M2 ทันที'
+        }
+    ],
+    auto_cyclic: [
+        {
+            id: 'cyc_t1_no_open',
+            type: 'contact_open',
+            contactId: 'c_T1_NO',
+            title: 'หน้าสัมผัสหน่วงเวลา T1 (15-18 NO) ไม่ต่อวงจร',
+            symptom: 'กด START แล้วหมุนเดินหน้า (K1) และ T1 นับจนครบเวลา แล้ว K1 ตัดแต่ไม่ยอมสลับไปหมุนถอยหลัง (K2)',
+            probeHint: 'รอจน T1 ครบเวลาแล้ววัดไฟที่ขั้ว T1_15 เทียบกับ T1_18',
+            explanation: 'เมื่อครบเวลา T1(15-18 NO) เสียไม่ปิดวงจร ทำให้ไฟไม่จ่ายต่อไปยังแขนงหมุนถอยหลัง K2 และ T2'
+        },
+        {
+            id: 'cyc_t2_nc_open',
+            type: 'contact_open',
+            contactId: 'c_T2_NC',
+            title: 'หน้าสัมผัสหน่วงเวลา T2 (15-16 NC) ขาดใน',
+            symptom: 'กด START แล้วล็อก R1 และไฟเขียว H1 ติด แต่ T1 ไม่นับเวลาและสลับรอบไปถอยหลังไม่ได้',
+            probeHint: 'วัดไฟที่ขั้ว T2_15 เทียบกับ T2_16 และ T1_A1',
+            explanation: 'หน้าสัมผัส T2 (15-16 NC) ที่อนุกรมหน้าคอยล์ T1 เปิดค้าง ทำให้ T1 ไม่ได้รับไฟเลี้ยงตั้งแต่เริ่มรอบ'
+        },
+        {
+            id: 'cyc_k2_nc_open',
+            type: 'contact_open',
+            contactId: 'c_K2_NC',
+            title: 'หน้าสัมผัส Interlock K2 (21-22 NC) ไม่ต่อวงจร',
+            symptom: 'กด START แล้ว R1 ล็อกและ T1 นับเวลาปกติ แต่ช่วงแรกมอเตอร์ไม่หมุนเดินหน้า (K1 ไม่ดูด)',
+            probeHint: 'ตรวจไฟที่ขั้ว K2_21 เทียบกับ K2_22 และ K1_A1 ในแขนงเดินหน้า',
+            explanation: 'หน้าสัมผัส Interlock K2 (21-22 NC) ที่อนุกรมหน้าคอยล์ K1 เปิดขาดใน ทำให้ K1 ทำงานไม่ได้'
+        }
+    ],
+    duty_standby: [
+        {
+            id: 'ds_r1_no_open',
+            type: 'contact_open',
+            contactId: 'c_R1_NO',
+            title: 'หน้าสัมผัสรีเลย์สลับสำรอง R1 (13-14 NO) ไม่ต่อวงจร',
+            symptom: 'บิด SE=P1 เดินปั๊ม 1 ปกติ แต่เมื่อจำลอง F2 ทริป ปั๊ม 1 ตัดและไฟ H3 ติด แต่ปั๊ม 2 (K2) ไม่ยอมเดินสำรอง',
+            probeHint: 'ตั้ง SE=P1 และทริป F2 แล้ววัดไฟที่ขั้ว R1_13 เทียบกับ R1_14',
+            explanation: 'หน้าสัมผัส R1 (13-14 NO) ที่ใช้สลับไฟไปเดินปั๊ม 2 เมื่อ F2 ทริปไม่ยอมปิดวงจร'
+        },
+        {
+            id: 'ds_r2_no_open',
+            type: 'contact_open',
+            contactId: 'c_R2_NO',
+            title: 'หน้าสัมผัสรีเลย์สลับสำรอง R2 (13-14 NO) ไม่ต่อวงจร',
+            symptom: 'บิด SE=P2 เดินปั๊ม 2 ปกติ แต่เมื่อจำลอง F3 ทริป ปั๊ม 2 ตัดและไฟ H4 ติด แต่ปั๊ม 1 (K1) ไม่ยอมเดินสำรอง',
+            probeHint: 'ตั้ง SE=P2 และทริป F3 แล้ววัดไฟที่ขั้ว R2_13 เทียบกับ R2_14',
+            explanation: 'หน้าสัมผัส R2 (13-14 NO) ที่ใช้สลับไฟไปเดินปั๊ม 1 เมื่อ F3 ทริปไม่ยอมปิดวงจร'
+        },
+        {
+            id: 'ds_r1_coil_open',
+            type: 'coil_open',
+            coilId: 'R1',
+            title: 'คอยล์รีเลย์ R1 (ตรวจจับ F2) ขาดใน',
+            symptom: 'บิด SE=P1 เดินปั๊ม 1 แล้วจำลอง F2 ทริป ไฟเตือน H3 ติด แต่ปั๊ม 1 ไม่ตัดและไม่สลับไปปั๊ม 2',
+            probeHint: 'ไฟ H3 ติดแสดงว่าไฟมาถึง R1_A1 แล้ว แต่ทำไมหน้าสัมผัส R1 ไม่สลับ?',
+            explanation: 'ขดลวดคอยล์ R1 ขาดภายใน จึงไม่สามารถตัด R1(21-22 NC) และปิด R1(13-14 NO) เพื่อสลับไปปั๊มสำรองได้'
+        }
+    ],
+    fwd_rev_pb: [
+        {
+            id: 'frpb_s3_nc_open',
+            type: 'contact_open',
+            contactId: 'c_S3_NC',
+            title: 'หน้าสัมผัสปุ่ม REV S3 (1-2 NC) ไม่ต่อวงจร',
+            symptom: 'กด REV (S3) หมุนถอยหลังได้ปกติ แต่กด FWD (S2) แล้วมอเตอร์ไม่ยอมทำงานเลย',
+            probeHint: 'กด FWD แล้ววัดไฟที่ขั้ว S3_1 เทียบกับ S3_2 และ S2_3',
+            explanation: 'หน้าสัมผัส Pushbutton Interlock S3(1-2 NC) ที่อนุกรมในแขนงเดินหน้า FWD เปิดขาดใน ทำให้ไฟไปไม่ถึงปุ่ม S2'
+        },
+        {
+            id: 'frpb_s2_nc_open',
+            type: 'contact_open',
+            contactId: 'c_S2_NC',
+            title: 'หน้าสัมผัสปุ่ม FWD S2 (1-2 NC) ไม่ต่อวงจร',
+            symptom: 'กด FWD (S2) หมุนเดินหน้าได้ปกติ แต่กด REV (S3) แล้วมอเตอร์ไม่ยอมทำงานเลย',
+            probeHint: 'กด REV แล้ววัดไฟที่ขั้ว S2_1 เทียบกับ S2_2 และ S3_3',
+            explanation: 'หน้าสัมผัส Pushbutton Interlock S2(1-2 NC) ที่อนุกรมในแขนงถอยหลัง REV เปิดขาดใน ทำให้ไฟไปไม่ถึงปุ่ม S3'
+        },
+        {
+            id: 'frpb_k1_nc_open',
+            type: 'contact_open',
+            contactId: 'c_K1_NC',
+            title: 'หน้าสัมผัส Interlock K1 (21-22 NC) ไม่ต่อวงจร',
+            symptom: 'เดินหน้า FWD ได้ปกติ แต่วัดไฟถึง K1_21 ตอนกด REV แล้วแต่ไฟไม่ออก K1_22 ไปหา K2_A1',
+            probeHint: 'เปรียบเทียบแรงดันที่ K1_21 กับ K1_22 ขณะ K1 หยุดทำงาน',
+            explanation: 'หน้าสัมผัส Electrical Interlock K1(21-22 NC) ขาดใน ทำให้สั่งเดิน K2 (REV) ไม่ได้'
+        }
+    ],
+    dc_brake: [
+        {
+            id: 'brk_s1_no_open',
+            type: 'contact_open',
+            contactId: 'c_S1_NO',
+            title: 'หน้าสัมผัสปุ่มเบรก S1 (3-4 NO) ไม่ต่อวงจร',
+            symptom: 'กด START เดินเครื่อง K1 ปกติ แต่พอกด STOP มอเตอร์ตัด K1 แต่ไม่เข้าโหมดเบรก (K2 และ T1 ไม่ทำงาน)',
+            probeHint: 'ลองกด STOP แล้ววัดไฟที่ขั้ว S1_3 เทียบกับ S1_4',
+            explanation: 'หน้าสัมผัส S1(3-4 NO) ที่ใช้กระตุ้นคอยล์เบรก K2 และ T1 เสียไม่ปิดเมื่อกด STOP'
+        },
+        {
+            id: 'brk_t1_coil_open',
+            type: 'coil_open',
+            coilId: 'T1',
+            title: 'คอยล์ไทเมอร์ T1 (A1-A2) ขาดใน',
+            symptom: 'กด STOP แล้วเข้าโหมดเบรก K2 ค้างไม่ยอมตัด และตัวเลข Timer ไม่นับเวลาเลย',
+            probeHint: 'วัดไฟที่ T1_A1 ขณะเบรก K2 ทำงาน (ถ้ามี 220V แต่ไม่นับเวลา แสดงว่าคอยล์ T1 ขาด)',
+            explanation: 'คอยล์ Timer T1 ขาดใน จึงไม่นับเวลาหน่วงและไม่ตัดเบรก K2 อัตโนมัติ'
+        },
+        {
+            id: 'brk_k2_nc_open',
+            type: 'contact_open',
+            contactId: 'c_K2_NC',
+            title: 'หน้าสัมผัส Interlock K2 (21-22 NC) ไม่ต่อวงจร',
+            symptom: 'เปิดเบรกเกอร์แล้วไฟแดง H2 ติดปกติ แต่กด START แล้ว K1 ไม่ยอมทำงานเลย',
+            probeHint: 'วัดไฟที่ขั้ว K2_21 เทียบกับ K2_22 และ K1_A1 ขณะกด START',
+            explanation: 'หน้าสัมผัส Interlock K2(21-22 NC) ที่อนุกรมก่อนเข้า K1(A1) เปิดขาดใน ทำให้สตาร์ท K1 ไม่ได้'
+        }
+    ],
+    fwd_rev_sd: [
+        {
+            id: 'frsd_t1_no_open',
+            type: 'contact_open',
+            contactId: 'c_T1_NO',
+            title: 'หน้าสัมผัสหน่วงเวลา T1 (15-18 NO) ไม่ต่อวงจร',
+            symptom: 'สตาร์ทแบบ STAR (K3) ได้ทั้ง FWD และ REV แต่พอ T1 ครบเวลาแล้ว K3 ตัดแต่ K4 (Delta) ไม่ยอมทำงาน',
+            probeHint: 'รอครบเวลา T1 แล้ววัดไฟที่ T1_15 เทียบกับ T1_18',
+            explanation: 'หน้าสัมผัส T1(15-18 NO) เสียไม่ปิดเมื่อครบเวลา ทำให้ไฟไม่เข้าคอยล์ K4 (Delta)'
+        },
+        {
+            id: 'frsd_k3_coil_open',
+            type: 'coil_open',
+            coilId: 'K3',
+            title: 'คอยล์แมกเนติก K3 (Star) ขาดใน',
+            symptom: 'กด FWD/REV แล้ว T1 นับเวลาปกติ แต่ขึ้น K1/K2 ONLY (ไม่เข้าโหมด STAR) จนครบเวลาจึงกระโดดเข้า DELTA',
+            probeHint: 'ตรวจช่วง 5 วินาทีแรกว่าทำไม K3 ไม่ดูดทั้งที่มีไฟ 220V มาถึง K3_A1',
+            explanation: 'ขดลวดคอยล์ K3 (Star) ขาดใน จึงไม่สามารถออกตัวแบบ Star ได้'
+        },
+        {
+            id: 'frsd_k2_nc_open',
+            type: 'contact_open',
+            contactId: 'c_K2_NC',
+            title: 'หน้าสัมผัส Interlock K2 (21-22 NC) ไม่ต่อวงจร',
+            symptom: 'หมุนถอยหลัง REV (K2) พร้อม Star-Delta ได้ปกติ แต่กดเดินหน้า FWD (S2) แล้วเงียบสนิท',
+            probeHint: 'วัดไฟที่ขั้ว K2_21 เทียบกับ K2_22 ในแขนงเดินหน้า K1',
+            explanation: 'หน้าสัมผัส Interlock K2(21-22 NC) ที่อนุกรมก่อนเข้า K1(A1) ขาดใน ทำให้ไม่สามารถสั่ง FWD ได้'
+        }
     ]
 };
 
@@ -2297,6 +4311,21 @@ function renderWorkbenchSvg(lesson, wires, sim, ui) {
         ? ui.selectedWireIndex
         : null;
     var tracedWire = selectedWireIdx !== null ? wires[selectedWireIdx] : null;
+    var showFlow = Boolean(ui && ui.showCurrentFlow && sim.powerOn && !sim.shortCircuit);
+    var flow = showFlow ? (ui.currentFlow || null) : null;
+    var flowDelayStyle = (ui && ui.flowAnimDelay) ? (' style="animation-delay:' + escapeHtml(ui.flowAnimDelay) + '"') : '';
+    var contactFlowMap = {};
+    var waitingTermMap = {};
+    if (flow) {
+        (flow.contactFlows || []).forEach(function (cf) { contactFlowMap[cf.id] = cf; });
+        (flow.waitingNodes || []).forEach(function (wn) { waitingTermMap[wn.termId] = true; });
+    }
+
+    // สัญลักษณ์หัวลูกศรนิ่ง (ใช้เมื่อผู้ใช้เปิด prefers-reduced-motion หรือช่วยชี้ทิศ L -> โหลด)
+    if (showFlow) {
+        parts.push('<defs><marker id="wbFlowArrow" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="4.6" markerHeight="4.6" orient="auto">' +
+            '<path d="M 1 1 L 9 5 L 1 9 z" class="wb-flow-arrow-head"/></marker></defs>');
+    }
 
     // พื้นหลังแผงและรางสายไฟ (DIN Rail + Wire Duct แนวนอนและแนวตั้ง)
     parts.push('<rect x="8" y="8" width="1164" height="564" rx="12" class="wb-board" data-clear-selection="1"/>');
@@ -2348,7 +4377,11 @@ function renderWorkbenchSvg(lesson, wires, sim, ui) {
         var isCoilOn = isRelay
             ? Boolean(sim.powerOn && c.sensorKey && ui && ui[c.sensorKey])
             : Boolean(sim.coils && sim.coils[c.id]);
-        var isTrip = (c.id === 'F2' && ui.overloadTripped);
+        var isTrip = (c.id === 'F2' && ui.overloadTripped) ||
+            (c.id === 'F3' && ui.overload2Tripped) ||
+            (c.id === 'LS1' && ui.ls1Tripped) ||
+            (c.id === 'LS2' && ui.ls2Tripped) ||
+            (c.id === 'PS' && ui.pressureFull);
         var boxCls = 'wb-comp';
         if (isTrip) boxCls += ' is-trip';
         else if (isCoilOn) boxCls += (c.id === 'K3' || c.id === 'T1' || isRelay) ? ' is-amber' : ' is-green';
@@ -2360,6 +4393,12 @@ function renderWorkbenchSvg(lesson, wires, sim, ui) {
         if (c.kind === 'selector') {
             var modeNow = (ui && ui.selectorMode) ? ui.selectorMode : 'OFF';
             subText = c.sub + ' · [' + modeNow + ']';
+        } else if (c.id === 'LS1') {
+            subText = ui.ls1Tripped ? 'ชนสุดทาง! (เปิด)' : 'NC 1-2 ปกติ';
+        } else if (c.id === 'LS2') {
+            subText = ui.ls2Tripped ? 'ชนสุดทาง! (เปิด)' : 'NC 1-2 ปกติ';
+        } else if (c.id === 'PS') {
+            subText = ui.pressureFull ? 'แรงดันเต็ม (ตัด)' : 'ลมต่ำ (ต่อ NC)';
         }
 
         parts.push('<rect x="' + c.x + '" y="' + c.y + '" width="' + c.w + '" height="' + c.h + '" rx="8" class="' + boxCls + '"/>');
@@ -2388,6 +4427,7 @@ function renderWorkbenchSvg(lesson, wires, sim, ui) {
         var rightT = t1.x <= t2.x ? t2 : t1;
         var closed = isContactClosed(ct, {
             overloadTripped: ui.overloadTripped,
+            overload2Tripped: ui.overload2Tripped,
             stopPressed: ui.stopPressed,
             stop2Pressed: ui.stop2Pressed,
             startPressed: ui.startPressed,
@@ -2395,9 +4435,13 @@ function renderWorkbenchSvg(lesson, wires, sim, ui) {
             revPressed: ui.revPressed,
             jogPressed: ui.jogPressed,
             selectorMode: ui.selectorMode,
+            ls1Tripped: ui.ls1Tripped,
+            ls2Tripped: ui.ls2Tripped,
+            pressureFull: ui.pressureFull,
             flowActive: ui.flowActive,
             tankLow: ui.tankLow,
-            t1TimedOut: ui.t1TimedOut
+            t1TimedOut: ui.t1TimedOut,
+            t2TimedOut: ui.t2TimedOut
         }, sim.coils || {});
         var isTop = leftT.y < 200;
         var stemY = isTop ? (leftT.y - 22) : (leftT.y + 8);
@@ -2419,6 +4463,14 @@ function renderWorkbenchSvg(lesson, wires, sim, ui) {
                 parts.push('<line x1="' + x2 + '" y1="' + (cy - 5) + '" x2="' + x2 + '" y2="' + (cy + 5) + '" class="wb-contact-stem"/>');
             }
             parts.push('<line x1="' + x1 + '" y1="' + cy + '" x2="' + x2 + '" y2="' + cy + '" class="' + lineCls + '"/>');
+            var cf = contactFlowMap[ct.id];
+            if (showFlow && cf && cf.active) {
+                var fromLeft = cf.from === leftT.id;
+                var fx1 = fromLeft ? leftT.x : rightT.x;
+                var fx2 = fromLeft ? rightT.x : leftT.x;
+                var cFlowD = 'M ' + fx1 + ' ' + stemY + ' L ' + fx1 + ' ' + cy + ' L ' + fx2 + ' ' + cy + ' L ' + fx2 + ' ' + stemY;
+                parts.push('<path d="' + cFlowD + '" class="wb-contact-flow"' + flowDelayStyle + '/>');
+            }
         } else {
             parts.push('<line x1="' + x1 + '" y1="' + cy + '" x2="' + (x2 - 3) + '" y2="' + (cy - 10) + '" class="' + lineCls + '"/>');
         }
@@ -2452,6 +4504,8 @@ function renderWorkbenchSvg(lesson, wires, sim, ui) {
             (sim.powerOn && !isLive && w.color === 'neutral')
         );
         var isHiddenOnRun = Boolean(sim.powerOn && !isLive && !isNeutral && !isTraced);
+        var wf = (flow && flow.wireFlows && flow.wireFlows[idx]) ? flow.wireFlows[idx] : null;
+        var hasFlow = Boolean(showFlow && wf && wf.active && !isTraced);
         var cls = 'wb-wire';
         if (sim.shortCircuit && isLive) cls += ' is-short';
         else if (isLive) cls += ' is-live';
@@ -2460,13 +4514,20 @@ function renderWorkbenchSvg(lesson, wires, sim, ui) {
         else cls += ' color-live';
         if (isTraced) cls += ' is-traced';
         if (isDimmed) cls += ' is-dimmed';
-        if (isHiddenOnRun) cls += ' is-inactive-run';
+        if (isHiddenOnRun) cls += showFlow ? ' is-dimmed-run' : ' is-inactive-run';
 
-        // เส้นคลิกกว้าง (hit area) + เส้นแสงรอง (เมื่อเลือกไล่สาย) + เส้นสายไฟจริง
-        parts.push('<g class="wb-wire-group' + (isTraced ? ' is-traced' : '') + (isHiddenOnRun ? ' is-inactive-run' : '') + '" data-select-wire="' + idx + '">' +
+        var flowOverlay = '';
+        if (hasFlow) {
+            var flowD = wf.direction === -1 ? buildWirePath(b, a, idx, lesson) : d;
+            flowOverlay = '<path d="' + flowD + '" class="wb-wire-flow" marker-mid="url(#wbFlowArrow)"' + flowDelayStyle + '/>';
+        }
+
+        // เส้นคลิกกว้าง (hit area) + เส้นแสงรอง (เมื่อเลือกไล่สาย) + เส้นสายไฟจริง + แอนิเมชันทิศทางกระแส
+        parts.push('<g class="wb-wire-group' + (isTraced ? ' is-traced' : '') + (isHiddenOnRun ? (showFlow ? ' is-dimmed-run' : ' is-inactive-run') : '') + '" data-select-wire="' + idx + '">' +
             '<path d="' + d + '" class="wb-wire-hit"/>' +
             (isTraced ? '<path d="' + d + '" class="wb-wire-halo"/>' : '') +
             '<path d="' + d + '" class="' + cls + '"/>' +
+            flowOverlay +
             '<title>คลิกเพื่อไล่สาย ' + escapeHtml(w.from) + ' ↔ ' + escapeHtml(w.to) + '</title>' +
             '</g>');
     });
@@ -2486,13 +4547,16 @@ function renderWorkbenchSvg(lesson, wires, sim, ui) {
         else if (t.role === 'live') pinCls += ' role-live';
         else if (t.role === 'neutral') pinCls += ' role-neutral';
 
+        var isWaiting = Boolean(showFlow && waitingTermMap[t.id]);
         var labelY = t.y - 13;
         parts.push('<g class="wb-term" data-term="' + escapeHtml(t.id) + '" role="button" tabindex="0" aria-label="ขั้วต่อ ' + escapeHtml(t.id) + '">' +
             '<circle cx="' + t.x + '" cy="' + t.y + '" r="15" class="wb-pin-hit"/>' +
+            (isWaiting ? '<circle cx="' + t.x + '" cy="' + t.y + '" r="12" class="wb-pin-wait-ring"' + flowDelayStyle + '/>' : '') +
             (isSelected ? '<circle cx="' + t.x + '" cy="' + t.y + '" r="13" class="wb-pin-ring"/>' : '') +
             (isTraceEnd ? '<circle cx="' + t.x + '" cy="' + t.y + '" r="14" class="wb-pin-trace-ring"/>' : '') +
             '<circle cx="' + t.x + '" cy="' + t.y + '" r="7" class="' + pinCls + '"/>' +
             '<text x="' + t.x + '" y="' + labelY + '" text-anchor="middle" class="wb-term-label' + (isTraceEnd ? ' is-traced' : '') + '">' + escapeHtml(t.label) + '</text>' +
+            (isWaiting ? '<title>ไฟรออยู่ที่ขั้วนี้ (ติดหน้าสัมผัสเปิด)</title>' : '') +
             '</g>');
     });
 
@@ -2528,6 +4592,11 @@ function renderWorkbenchSvg(lesson, wires, sim, ui) {
         rotorCls += ' spin-fast';
         motorStatus = 'PUMP RUNNING';
         motorSub = (ui && ui.selectorMode === 'AUTO') ? 'สูบน้ำอัตโนมัติ (AUTO)' : 'สูบน้ำด้วยมือ (MAN)';
+    } else if (sim.motorMode === 'COMP_RUN') {
+        motorCls += ' is-green';
+        rotorCls += ' spin-fast';
+        motorStatus = 'COMPRESSOR RUN';
+        motorSub = (ui && ui.selectorMode === 'AUTO') ? 'อัดลมอัตโนมัติ (AUTO · ลมต่ำ)' : 'อัดลมด้วยมือ (MAN)';
     } else if (sim.motorMode === 'STAR') {
         motorCls += ' is-amber';
         rotorCls += ' spin-slow';
@@ -2548,6 +4617,31 @@ function renderWorkbenchSvg(lesson, wires, sim, ui) {
         rotorCls += ' spin-fast';
         motorStatus = 'M1 + M2 RUNNING';
         motorSub = 'สายพานทั้ง 2 ตัวทำงานครบ';
+    } else if (sim.motorMode === 'SEQ_STOP_WAIT') {
+        motorCls += ' is-amber';
+        rotorCls += ' spin-slow';
+        motorStatus = 'M2 STOP · M1 WAIT';
+        motorSub = 'กำลังรอ Timer T1 เพื่อหยุด M1';
+    } else if (sim.motorMode === 'SEQ_M2_ONLY') {
+        motorCls += ' is-amber';
+        rotorCls += ' spin-slow';
+        motorStatus = 'M2 ONLY';
+        motorSub = 'M2 ทำงาน · M1 ยังไม่เริ่ม';
+    } else if (sim.motorMode === 'PUMP1_RUN') {
+        motorCls += ' is-green';
+        rotorCls += ' spin-fast';
+        motorStatus = 'PUMP 1 RUNNING';
+        motorSub = ui && ui.overload2Tripped ? 'สำรองแทน P2 (F3 ทริป!)' : 'ปั๊มน้ำตัวที่ 1 กำลังสูบ';
+    } else if (sim.motorMode === 'PUMP2_RUN') {
+        motorCls += ' is-cyan';
+        rotorCls += ' spin-fast';
+        motorStatus = 'PUMP 2 RUNNING';
+        motorSub = ui && ui.overloadTripped ? 'สำรองแทน P1 (F2 ทริป!)' : 'ปั๊มน้ำตัวที่ 2 กำลังสูบ';
+    } else if (sim.motorMode === 'BRAKING') {
+        motorCls += ' is-amber';
+        rotorCls += ' spin-rev';
+        motorStatus = 'BRAKING (K2)';
+        motorSub = 'กำลังเบรกมอเตอร์ · รอ Timer T1 ตัด';
     } else if (sim.motorMode === 'DELTA' || sim.motorMode === 'RUN') {
         motorCls += ' is-green';
         rotorCls += ' spin-fast';
@@ -2808,31 +4902,40 @@ function buildCabinetLayout(lesson) {
         }
     }
 
-    // 2.2 Overload Relay (F2) เสียบพ่วงติดใต้ K1 โดยตรง (เข้าบนจาก K1 -> ออกล่างไป Terminal Block!)
-    if (byKind.overload.length > 0) {
-        var ol = byKind.overload[0];
-        var olX = k1Layout ? k1Layout.box.x : 46;
-        var olW = k1Layout ? Math.max(k1Layout.box.w, 168) : 188;
+    // 2.2 Overload Relay (F2, และ F3 หากมี 2 ตัว) เสียบพ่วงติดใต้ K1 / ถัดไปทางขวา
+    for (var oi = 0; oi < byKind.overload.length; oi++) {
+        var ol = byKind.overload[oi];
+        var olX = oi === 0
+            ? (k1Layout ? k1Layout.box.x : 46)
+            : ((k1Layout ? k1Layout.box.x + Math.max(k1Layout.box.w, 168) : 234) + 18);
+        var olW = oi === 0 && k1Layout ? Math.max(k1Layout.box.w, 168) : 168;
         var olBox = { x: olX, y: 472, w: olW, h: 102 };
         addComp(ol, olBox, 'backplate');
 
-        var olTopP = powerTermsOf('F2', 'top');
-        var olBotP = powerTermsOf('F2', 'bot');
-        for (var op = 0; op < olTopP.length; op++) {
-            var opx = (k1Layout && k1Layout.pXs[op]) ? k1Layout.pXs[op] : (olBox.x + 20 + op * 28);
-            addPowerTerm(olTopP[op], opx, olBox.y + 12, 'pwr-ol-top');
-            if (olBotP[op]) {
-                addPowerTerm(olBotP[op], opx, olBox.y + olBox.h - 12, 'pwr-ol-bot');
+        if (oi === 0) {
+            var olTopP = powerTermsOf('F2', 'top');
+            var olBotP = powerTermsOf('F2', 'bot');
+            for (var op = 0; op < olTopP.length; op++) {
+                var opx = (k1Layout && k1Layout.pXs[op]) ? k1Layout.pXs[op] : (olBox.x + 20 + op * 28);
+                addPowerTerm(olTopP[op], opx, olBox.y + 12, 'pwr-ol-top');
+                if (olBotP[op]) {
+                    addPowerTerm(olBotP[op], opx, olBox.y + olBox.h - 12, 'pwr-ol-bot');
+                }
             }
         }
 
-        // ขั้วช่วยควบคุม F2 (95, 97 เข้าบนขวา / 96, 98 ออกล่างขวา)
+        // ขั้วช่วยควบคุม (95, 97 เข้าบนขวา / 96, 98 ออกล่างขวา)
         var olTerms = origTermsOf(ol.id);
         var olAuxLeft = olBox.x + olBox.w - 52;
-        if (olTerms[0]) addTerm(olTerms[0], olAuxLeft, olBox.y + 12, 'backplate', 'mid-bot');      // 95
-        if (olTerms[1]) addTerm(olTerms[1], olAuxLeft, olBox.y + olBox.h - 12, 'backplate', 'mid-bot'); // 96
-        if (olTerms[2]) addTerm(olTerms[2], olAuxLeft + 34, olBox.y + 12, 'backplate', 'mid-bot'); // 97
-        if (olTerms[3]) addTerm(olTerms[3], olAuxLeft + 34, olBox.y + olBox.h - 12, 'backplate', 'mid-bot'); // 98
+        if (olTerms.length === 2) {
+            addTerm(olTerms[0], olAuxLeft + 17, olBox.y + 12, 'backplate', 'mid-bot');
+            addTerm(olTerms[1], olAuxLeft + 17, olBox.y + olBox.h - 12, 'backplate', 'mid-bot');
+        } else {
+            if (olTerms[0]) addTerm(olTerms[0], olAuxLeft, olBox.y + 12, 'backplate', 'mid-bot');      // 95
+            if (olTerms[1]) addTerm(olTerms[1], olAuxLeft, olBox.y + olBox.h - 12, 'backplate', 'mid-bot'); // 96
+            if (olTerms[2]) addTerm(olTerms[2], olAuxLeft + 34, olBox.y + 12, 'backplate', 'mid-bot'); // 97
+            if (olTerms[3]) addTerm(olTerms[3], olAuxLeft + 34, olBox.y + olBox.h - 12, 'backplate', 'mid-bot'); // 98
+        }
     }
 
     // 2.5 Terminal Block รางล่าง (ขั้วมอเตอร์ 3 เฟส TB_U..W หรือ TB_U1..W2)
@@ -3144,8 +5247,8 @@ function renderCabinetComponent(c, sim, ui) {
         for (var b = -1; b <= 1; b++) {
             out.push('<rect x="' + (cx + b * 22 - 7) + '" y="' + (y + 82) + '" width="14" height="12" rx="3" class="cab-timer-btn"/>');
         }
-        out.push('<text x="' + cx + '" y="' + (y + 112) + '" text-anchor="middle" class="cab-comp-title">' + escapeHtml(c.label) + '</text>');
-        out.push('<text x="' + cx + '" y="' + (y + 126) + '" text-anchor="middle" class="cab-comp-sub">' + (timedOut ? 'TIME UP (0.0s)' : (tOn ? 'COUNTING...' : 'STANDBY')) + '</text>');
+        out.push('<text x="' + cx + '" y="' + (y + 103) + '" text-anchor="middle" class="cab-comp-title">' + escapeHtml(c.label) + '</text>');
+        out.push('<text x="' + cx + '" y="' + (y + 118) + '" text-anchor="middle" class="cab-comp-sub">' + (timedOut ? 'TIME UP (0.0s)' : (tOn ? 'COUNTING...' : 'STANDBY')) + '</text>');
         return out.join('');
     }
 
@@ -3167,16 +5270,24 @@ function renderCabinetComponent(c, sim, ui) {
         var mainW = c.mainW || w;
         var auxW = c.auxW || 0;
         var mainCx = x + mainW / 2;
+        // หน้าตาเดียวกันทุกตัว (K1/K2/K3 ทุกบท): ตัวถังสีครีม + ฝาครอบขั้วบน/ล่าง + ช่องแกนดึงสีดำ
         out.push('<rect x="' + x + '" y="' + y + '" width="' + mainW + '" height="' + h + '" rx="6" class="cab-contactor-body' + (kOn ? ' is-on' : '') + '"/>');
+        out.push('<rect x="' + (x + 3) + '" y="' + (y + 3) + '" width="' + (mainW - 6) + '" height="26" rx="3" class="cab-contactor-cap"/>');
+        out.push('<rect x="' + (x + 3) + '" y="' + (y + h - 29) + '" width="' + (mainW - 6) + '" height="26" rx="3" class="cab-contactor-cap"/>');
         out.push('<rect x="' + (x + 6) + '" y="' + (y + 32) + '" width="' + (mainW - 12) + '" height="' + (h - 64) + '" rx="4" class="cab-contactor-face"/>');
-        out.push('<rect x="' + (mainCx - 22) + '" y="' + (y + 42) + '" width="44" height="20" rx="4" class="cab-contactor-win' + (kOn ? ' is-on' : '') + '"/>');
-        out.push('<text x="' + mainCx + '" y="' + (y + 55) + '" text-anchor="middle" class="cab-mini-label">' + (kOn ? 'ON' : 'OFF') + '</text>');
-        out.push('<text x="' + mainCx + '" y="' + (y + 84) + '" text-anchor="middle" class="cab-comp-title">' + escapeHtml(c.label) + '</text>');
-        out.push('<text x="' + mainCx + '" y="' + (y + 100) + '" text-anchor="middle" class="cab-comp-sub">3P + Coil</text>');
+        out.push('<text x="' + mainCx + '" y="' + (y + 50) + '" text-anchor="middle" class="cab-comp-title">' + escapeHtml(c.label) + '</text>');
+        // ช่องแกนดึง (armature): แกนสีดำเลื่อนลงเมื่อคอยล์ ON
+        var winW = Math.min(46, Math.max(30, mainW * 0.3));
+        var winX = mainCx - winW / 2;
+        var winY = y + 58;
+        out.push('<rect x="' + winX + '" y="' + winY + '" width="' + winW + '" height="34" rx="3" class="cab-contactor-window"/>');
+        out.push('<rect x="' + (mainCx - 6) + '" y="' + (winY + 4) + '" width="12" height="20" rx="2" class="cab-contactor-armature' + (kOn ? ' is-on' : '') + '"/>');
+        out.push('<rect x="' + (mainCx - 20) + '" y="' + (y + 98) + '" width="40" height="18" rx="4" class="cab-contactor-win' + (kOn ? ' is-on' : '') + '"/>');
+        out.push('<text x="' + mainCx + '" y="' + (y + 111) + '" text-anchor="middle" class="cab-mini-label">' + escapeHtml(kOn ? 'ON' : 'OFF') + '</text>');
         if (auxW > 0) {
             var auxX = x + mainW;
             out.push('<rect x="' + auxX + '" y="' + (y + 2) + '" width="' + auxW + '" height="' + (h - 4) + '" rx="4" class="cab-aux-block' + (kOn ? ' is-on' : '') + '"/>');
-            out.push('<text x="' + (auxX + auxW / 2) + '" y="' + (y + h / 2 + 3) + '" text-anchor="middle" class="cab-aux-label">AUX</text>');
+            out.push('<text x="' + (auxX + auxW / 2) + '" y="' + (y + h / 2 + 4) + '" text-anchor="middle" class="cab-aux-label">' + escapeHtml('AUX') + '</text>');
         }
         return out.join('');
     }
@@ -3197,12 +5308,15 @@ function renderCabinetComponent(c, sim, ui) {
         return out.join('');
     }
 
-    // 7. ด้านหลังปุ่มกดและสวิตช์บนฝาตู้ (S1, S2, S3, SE)
+    // 7. ด้านหลังปุ่มกดและสวิตช์บนฝาตู้ (S1, S2, S3, SE, LS, PS)
     var blockColorCls = c.kind === 'stop' ? 'is-nc-red' : (c.kind === 'start' ? 'is-no-green' : (c.kind === 'reverse' ? 'is-no-blue' : 'is-sel-amber'));
-    var subText = c.kind === 'selector' ? ('[' + ((ui && ui.selectorMode) || 'OFF') + ']') : c.sub;
+    var subText = c.kind === 'selector' ? ('[' + ((ui && ui.selectorMode) || 'OFF') + ']')
+        : (c.id === 'LS1' ? (ui && ui.ls1Tripped ? '[ชนสุดทาง]' : 'NC 1-2')
+        : (c.id === 'LS2' ? (ui && ui.ls2Tripped ? '[ชนสุดทาง]' : 'NC 1-2')
+        : (c.id === 'PS' ? (ui && ui.pressureFull ? '[ลมเต็ม]' : '[ลมต่ำ NC]') : c.sub)));
     out.push('<rect x="' + x + '" y="' + y + '" width="' + w + '" height="' + h + '" rx="8" class="cab-door-plate"/>');
     out.push('<text x="' + cx + '" y="' + (y + 20) + '" text-anchor="middle" class="cab-comp-title">' + escapeHtml(c.label) + '</text>');
-    out.push('<text x="' + cx + '" y="' + (y + 34) + '" text-anchor="middle" class="cab-comp-sub">' + escapeHtml(subText) + '</text>');
+    out.push('<text x="' + cx + '" y="' + (y + 36) + '" text-anchor="middle" class="cab-comp-sub">' + escapeHtml(subText) + '</text>');
     // โมดูลคอนแทคบล็อกด้านหลังปุ่มกด (แถบสีซ้าย/ขวาเหมือนของจริงในภาพ)
     out.push('<rect x="' + (cx - 26) + '" y="' + (y + 42) + '" width="52" height="44" rx="4" class="cab-pb-core"/>');
     out.push('<rect x="' + (cx - 32) + '" y="' + (y + 44) + '" width="10" height="40" rx="2" class="cab-pb-strip ' + blockColorCls + '"/>');
@@ -3210,9 +5324,17 @@ function renderCabinetComponent(c, sim, ui) {
     return out.join('');
 }
 
+function renderCabinetScrewSlot(x, y) {
+    return '<path class="cab-contactor-screw-slot" d="M ' + (x - 3) + ' ' + y + ' h 6 M ' + x + ' ' + (y - 3) + ' v 6" aria-hidden="true"/>';
+}
+
 function renderCabinetSvg(lesson, wires, sim, ui) {
     var layout = buildCabinetLayout(lesson);
     var parts = [];
+    var contactorIds = {};
+    layout.components.forEach(function (lc) {
+        if (lc.kind === 'contactor') contactorIds[lc.id] = true;
+    });
     var isAssembly = Boolean(ui && ui.labMode === 'assembly');
     var placedMap = null;
     if (isAssembly) {
@@ -3398,11 +5520,13 @@ function renderCabinetSvg(lesson, wires, sim, ui) {
 
         var lblY = pt.zone === 'pwr-tb' ? (pt.y + 24) : (pt.zone === 'pwr-ol-top' ? (pt.y + 16) : (pt.y - 10));
         var pOnDark = pt.comp === 'F2';
-        parts.push('<g class="wb-term cab-power-term" data-power-term="' + escapeHtml(pt.id) + '" role="button" tabindex="0" aria-label="ขั้วกำลัง 3 เฟส ' + escapeHtml(pt.id) + '">' +
+        var photoPowerTerm = Boolean(contactorIds[pt.comp]);
+        parts.push('<g class="wb-term cab-power-term' + (photoPowerTerm ? ' cab-contactor-terminal' : '') + '" data-power-term="' + escapeHtml(pt.id) + '" role="button" tabindex="0" aria-label="ขั้วกำลัง 3 เฟส ' + escapeHtml(pt.id) + '">' +
             '<circle cx="' + pt.x + '" cy="' + pt.y + '" r="13" class="wb-pin-hit"/>' +
             (isSel ? '<circle cx="' + pt.x + '" cy="' + pt.y + '" r="11.5" class="wb-pin-ring"/>' : '') +
             (isTraceEnd ? '<circle cx="' + pt.x + '" cy="' + pt.y + '" r="12.5" class="wb-pin-trace-ring"/>' : '') +
             '<circle cx="' + pt.x + '" cy="' + pt.y + '" r="6.8" class="' + pCls + '"/>' +
+            (photoPowerTerm ? renderCabinetScrewSlot(pt.x, pt.y) : '') +
             '<text x="' + pt.x + '" y="' + lblY + '" text-anchor="middle" class="wb-term-label cab-power-label' + (pt.zone === 'pwr-tb' ? ' is-tb' : '') + (pOnDark ? ' is-on-dark' : '') + '">' + escapeHtml(pt.label) + '</text>' +
             '</g>');
     });
@@ -3422,15 +5546,29 @@ function renderCabinetSvg(lesson, wires, sim, ui) {
         else if (t.role === 'live') pinCls += ' role-live';
         else if (t.role === 'neutral') pinCls += ' role-neutral';
 
-        var labelY = t.y - 10;
-        var shortLabel = t.zone === 'mid-top' ? String(t.label).replace(/\s*\((NO|NC|C)\)/g, '') : String(t.label);
+        var photoControlTerm = Boolean(contactorIds[t.comp]);
+        // Stagger the coil label above the adjacent power and auxiliary labels.
+        var labelY = t.y - (photoControlTerm && /_A2$/.test(t.id) ? 22 : 10);
+        var shortLabel = t.zone === 'mid-top' || photoControlTerm
+            ? String(t.label).replace(/\s*\((NO|NC|C)\)/g, '')
+            : String(t.label);
+        // ปุ่มกดบนฝาตู้: ขั้วบนอยู่ใต้ชื่อ/ป้ายย่อยของปุ่ม จึงวางเลขขั้วไว้ข้างขั้วแทนด้านบนเพื่อไม่ให้ทับตัวอักษร
+        var labelX = t.x;
+        var labelAnchor = 'middle';
+        if (t.zone === 'door-top' && !/^H\d/.test(t.comp)) {
+            labelX = t.x + 12;
+            labelY = t.y + 11;
+            labelAnchor = 'start';
+        }
         var tOnDark = t.comp === 'F2' || t.comp === 'R1' || t.comp === 'R2';
-        parts.push('<g class="wb-term" data-term="' + escapeHtml(t.id) + '" role="button" tabindex="0" aria-label="ขั้วต่อ ' + escapeHtml(t.id) + '">' +
+        parts.push('<g class="wb-term' + (photoControlTerm ? ' cab-contactor-terminal' : '') + '" data-term="' + escapeHtml(t.id) + '" role="button" tabindex="0" aria-label="ขั้วต่อ ' + escapeHtml(t.id) + '">' +
+            (photoControlTerm && shortLabel !== t.label ? '<title>' + escapeHtml(t.label) + '</title>' : '') +
             '<circle cx="' + t.x + '" cy="' + t.y + '" r="13" class="wb-pin-hit"/>' +
             (isSelected ? '<circle cx="' + t.x + '" cy="' + t.y + '" r="11" class="wb-pin-ring"/>' : '') +
             (isTraceEnd ? '<circle cx="' + t.x + '" cy="' + t.y + '" r="12" class="wb-pin-trace-ring"/>' : '') +
             '<circle cx="' + t.x + '" cy="' + t.y + '" r="6" class="' + pinCls + '"/>' +
-            '<text x="' + t.x + '" y="' + labelY + '" text-anchor="middle" class="wb-term-label cab-term-label' + (tOnDark ? ' is-on-dark' : '') + (isTraceEnd ? ' is-traced' : '') + '">' + escapeHtml(shortLabel) + '</text>' +
+            (photoControlTerm ? renderCabinetScrewSlot(t.x, t.y) : '') +
+            '<text x="' + labelX + '" y="' + labelY + '" text-anchor="' + labelAnchor + '" class="wb-term-label cab-term-label' + (tOnDark ? ' is-on-dark' : '') + (isTraceEnd ? ' is-traced' : '') + '">' + escapeHtml(shortLabel) + '</text>' +
             '</g>');
     });
 
@@ -3453,7 +5591,9 @@ function renderCabinetSvg(lesson, wires, sim, ui) {
 
     var ctrlWantsRun = sim.motorMode === 'RUN' || sim.motorMode === 'FWD' || sim.motorMode === 'REV' ||
         sim.motorMode === 'STAR' || sim.motorMode === 'DELTA' || sim.motorMode === 'PUMP_RUN' ||
-        sim.motorMode === 'JOG' || sim.motorMode === 'SEQ_M1' || sim.motorMode === 'SEQ_BOTH';
+        sim.motorMode === 'PUMP1_RUN' || sim.motorMode === 'PUMP2_RUN' || sim.motorMode === 'BRAKING' ||
+        sim.motorMode === 'COMP_RUN' || sim.motorMode === 'JOG' ||
+        sim.motorMode === 'SEQ_M1' || sim.motorMode === 'SEQ_BOTH' || sim.motorMode === 'SEQ_STOP_WAIT' || sim.motorMode === 'SEQ_M2_ONLY';
     var powerReady = powerSim.powerState === 'FWD_3PHASE' || powerSim.powerState === 'REV_3PHASE' ||
         powerSim.powerState === 'STAR_3PHASE' || powerSim.powerState === 'DELTA_3PHASE' ||
         powerSim.powerState === 'SEQ_M1_3PHASE' || powerSim.powerState === 'SEQ_BOTH_3PHASE';
@@ -3465,10 +5605,16 @@ function renderCabinetSvg(lesson, wires, sim, ui) {
     else if (sim.motorMode === 'DRY_RUN_ALARM') { motorCls += ' is-danger'; motorStatus = 'DRY-RUN ALARM!'; motorSub = 'น้ำแห้งเกินเวลา — T1 ตัดปั๊มแล้ว'; }
     else if (ctrlWantsRun && !powerReady) { motorCls += ' is-amber'; motorStatus = 'NO 3~ POWER'; motorSub = 'คอยล์ทำงานแล้ว แต่ยังไม่ได้ต่อสายกำลัง 3 เฟสครบ'; }
     else if (sim.motorMode === 'PUMP_RUN') { motorCls += ' is-green'; rotorCls += ' spin-fast'; motorStatus = 'PUMP RUNNING'; motorSub = 'ปั๊มน้ำกำลังสูบทำงาน (3~ 380V)'; }
+    else if (sim.motorMode === 'COMP_RUN') { motorCls += ' is-green'; rotorCls += ' spin-fast'; motorStatus = 'COMPRESSOR RUN'; motorSub = 'ปั๊มลมกำลังอัดลม (3~ 380V)'; }
     else if (sim.motorMode === 'STAR') { motorCls += ' is-amber'; rotorCls += ' spin-slow'; motorStatus = 'STAR (Y) START'; motorSub = 'สตาร์ทลดกระแส 1/3'; }
     else if (sim.motorMode === 'JOG') { motorCls += ' is-amber'; rotorCls += ' spin-slow'; motorStatus = 'JOGGING'; motorSub = 'หมุนชั่วคราว (ปล่อยหยุด)'; }
     else if (sim.motorMode === 'SEQ_M1') { motorCls += ' is-amber'; rotorCls += ' spin-slow'; motorStatus = 'M1 RUN · WAIT M2'; motorSub = 'สายพาน 1 เดิน · รอ Timer T1'; }
     else if (sim.motorMode === 'SEQ_BOTH') { motorCls += ' is-green'; rotorCls += ' spin-fast'; motorStatus = 'M1 + M2 RUNNING'; motorSub = 'สายพานทั้ง 2 ตัวทำงานครบ (3~ 380V)'; }
+    else if (sim.motorMode === 'SEQ_STOP_WAIT') { motorCls += ' is-amber'; rotorCls += ' spin-slow'; motorStatus = 'M2 STOP · M1 WAIT'; motorSub = 'รอ Timer T1 หยุด M1'; }
+    else if (sim.motorMode === 'SEQ_M2_ONLY') { motorCls += ' is-amber'; rotorCls += ' spin-slow'; motorStatus = 'M2 ONLY'; motorSub = 'M2 เดิน · รอ M1'; }
+    else if (sim.motorMode === 'PUMP1_RUN') { motorCls += ' is-green'; rotorCls += ' spin-fast'; motorStatus = 'PUMP 1 RUNNING'; motorSub = 'ปั๊มน้ำ 1 กำลังทำงาน (3~ 380V)'; }
+    else if (sim.motorMode === 'PUMP2_RUN') { motorCls += ' is-cyan'; rotorCls += ' spin-fast'; motorStatus = 'PUMP 2 RUNNING'; motorSub = 'ปั๊มน้ำ 2 กำลังทำงาน (3~ 380V)'; }
+    else if (sim.motorMode === 'BRAKING') { motorCls += ' is-amber'; rotorCls += ' spin-rev'; motorStatus = 'BRAKING (K2)'; motorSub = 'กำลังเบรกมอเตอร์ · รอ T1'; }
     else if (sim.motorMode === 'DELTA' || sim.motorMode === 'RUN') { motorCls += ' is-green'; rotorCls += ' spin-fast'; motorStatus = sim.motorMode === 'DELTA' ? 'DELTA (Δ) RUN' : 'RUNNING (DOL)'; motorSub = 'เดินเครื่องเต็มพิกัด (3~ 380V)'; }
     else if (sim.motorMode === 'FWD') { motorCls += ' is-green'; rotorCls += ' spin-fast'; motorStatus = 'FORWARD (CW)'; motorSub = 'หมุนเดินหน้าตามเข็ม'; }
     else if (sim.motorMode === 'REV') { motorCls += ' is-cyan'; rotorCls += ' spin-rev'; motorStatus = 'REVERSE (CCW)'; motorSub = 'หมุนถอยหลังทวนเข็ม'; }
@@ -4229,6 +6375,870 @@ function renderTwoStationDiagram() {
     return buildDiagramFrame('2-Station Start/Stop Control', power, ctrl);
 }
 
+function renderLimitSwitchDiagram() {
+    var power =
+        '<text x="165" y="76" text-anchor="middle" class="sld-rail-label is-live">3~ 380VAC 50Hz (L1, L2, L3)</text>' +
+        sldLine(165, 86, 165, 118, 'sld-power-line') +
+        sldSlash3(165, 92) +
+        sldVContactNO(165, 136, 'MCCB', 'Q1 3P') +
+        sldLine(165, 154, 165, 180, 'sld-power-line') +
+        sldDot(165, 180) +
+        sldLine(108, 180, 222, 180, 'sld-power-line') +
+        sldLine(108, 180, 108, 204, 'sld-power-line') +
+        sldLine(222, 180, 222, 204, 'sld-power-line') +
+        sldVContactNO(108, 222, 'K1', 'FWD') +
+        sldVContactNO(222, 222, 'K2', 'REV (L1↔L3)') +
+        sldLine(108, 240, 108, 266, 'sld-power-line') +
+        sldLine(222, 240, 222, 266, 'sld-power-line') +
+        sldLine(108, 266, 222, 266, 'sld-power-line') +
+        sldDot(165, 266) +
+        sldLine(165, 266, 165, 294, 'sld-power-line') +
+        sldPowerOL(165, 310, 'F2 (OL)') +
+        sldLine(165, 326, 165, 382, 'sld-power-line') +
+        sldSlash3(165, 344) +
+        sldMotor(165, 410, 'มอเตอร์ 3 เฟส', 'FWD / REV + Limit SW');
+
+    var ctrl =
+        // สายเมน F2 -> S1 (STOP)
+        sldLine(385, 72, 385, 84) +
+        sldDot(385, 72) +
+        sldVContactNC(385, 102, 'F2 (OL)', '95-96') +
+        sldLine(385, 120, 385, 134) +
+        sldDot(385, 126) +
+        sldVContactNC(385, 152, 'S1', '1-2 NC') +
+        sldLine(385, 170, 385, 186) +
+        // บัสจ่ายไฟเข้าแขนง FWD (385/465) และ REV (575/655)
+        sldDot(385, 186) +
+        sldLine(385, 186, 655, 186) +
+        // แขนง FWD: S2 || K1(13-14) -> LS1(1-2 NC) -> K2(21-22 NC) -> K1
+        sldLine(385, 186, 385, 198) +
+        sldVContactNO(385, 216, 'S2', 'FWD') +
+        sldLine(465, 186, 465, 198) +
+        sldDot(465, 186) +
+        sldVContactNO(465, 216, 'K1', '13-14') +
+        sldLine(465, 234, 465, 248) +
+        sldLine(385, 248, 465, 248) +
+        sldDot(385, 248) +
+        sldLine(385, 234, 385, 258) +
+        sldVContactNC(385, 276, 'LS1', '1-2 NC') +
+        sldLine(385, 294, 385, 310) +
+        sldVContactNC(385, 328, 'K2', '21-22') +
+        sldLine(385, 346, 385, 372) +
+        sldCoil(385, 388, 'K1', 'FWD') +
+        sldLine(385, 404, 385, 456) +
+        sldDot(385, 456) +
+        // แขนง REV: S3 || K2(13-14) -> LS2(1-2 NC) -> K1(21-22 NC) -> K2
+        sldLine(575, 186, 575, 198) +
+        sldDot(575, 186) +
+        sldVContactNO(575, 216, 'S3', 'REV') +
+        sldLine(655, 186, 655, 198) +
+        sldVContactNO(655, 216, 'K2', '13-14') +
+        sldLine(655, 234, 655, 248) +
+        sldLine(575, 248, 655, 248) +
+        sldDot(575, 248) +
+        sldLine(575, 234, 575, 258) +
+        sldVContactNC(575, 276, 'LS2', '1-2 NC') +
+        sldLine(575, 294, 575, 310) +
+        sldVContactNC(575, 328, 'K1', '21-22') +
+        sldLine(575, 346, 575, 372) +
+        sldCoil(575, 388, 'K2', 'REV') +
+        sldLine(575, 404, 575, 456) +
+        sldDot(575, 456) +
+        // Pilot Lamps: H1 (K1 43-44 || K2 43-44), H2 (K1 31-32 -> K2 31-32), H3 (F2 97-98)
+        sldLine(385, 126, 905, 126) +
+        sldDot(765, 126) +
+        sldLine(765, 126, 765, 224) +
+        sldLine(765, 210, 830, 210) +
+        sldDot(765, 210) +
+        sldLine(830, 210, 830, 224) +
+        sldVContactNO(765, 242, 'K1', '43-44') +
+        sldVContactNO(830, 242, 'K2', '43-44') +
+        sldLine(830, 260, 830, 276) +
+        sldLine(765, 276, 830, 276) +
+        sldDot(765, 276) +
+        sldLine(765, 260, 765, 372) +
+        sldLamp(765, 388, 'H1', 'green', 'RUN') +
+        sldLine(765, 404, 765, 456) +
+        sldDot(765, 456) +
+        sldLine(905, 126, 905, 224) +
+        sldVContactNC(905, 242, 'K1', '31-32') +
+        sldLine(905, 260, 905, 290) +
+        sldVContactNC(905, 308, 'K2', '31-32') +
+        sldLine(905, 326, 905, 372) +
+        sldLamp(905, 388, 'H2', 'red', 'STOP') +
+        sldLine(905, 404, 905, 456) +
+        sldDot(905, 456) +
+        sldLine(1010, 72, 1010, 240) +
+        sldDot(1010, 72) +
+        sldVContactNO(1010, 258, 'F2', '97-98') +
+        sldLine(1010, 276, 1010, 372) +
+        sldLamp(1010, 388, 'H3', 'amber', 'TRIP') +
+        sldLine(1010, 404, 1010, 456) +
+        sldDot(1010, 456);
+
+    return buildDiagramFrame('Forward / Reverse + Limit Switch', power, ctrl);
+}
+
+function renderManualSequentialDiagram() {
+    var power =
+        '<text x="165" y="76" text-anchor="middle" class="sld-rail-label is-live">3~ 380VAC 50Hz (M1 + M2)</text>' +
+        sldLine(165, 86, 165, 118, 'sld-power-line') +
+        sldSlash3(165, 92) +
+        sldVContactNO(165, 136, 'MCCB', 'Q1 3P') +
+        sldLine(165, 154, 165, 180, 'sld-power-line') +
+        sldDot(165, 180) +
+        sldLine(104, 180, 226, 180, 'sld-power-line') +
+        sldLine(104, 180, 104, 212, 'sld-power-line') +
+        sldLine(226, 180, 226, 212, 'sld-power-line') +
+        sldVContactNO(104, 230, 'K1', 'M1') +
+        sldVContactNO(226, 230, 'K2', 'M2') +
+        sldLine(104, 248, 104, 292, 'sld-power-line') +
+        sldPowerOL(104, 308, 'F2') +
+        sldLine(104, 324, 104, 380, 'sld-power-line') +
+        sldLine(226, 248, 226, 380, 'sld-power-line') +
+        sldMotor(104, 410, 'M1', 'เครื่องหลัก') +
+        sldMotor(226, 410, 'M2', 'เครื่องรอง');
+
+    var ctrl =
+        // แขนงหลัก F2 -> S1 -> S2 || K1(13-14) -> K1
+        sldLine(395, 72, 395, 88) +
+        sldDot(395, 72) +
+        sldVContactNC(395, 106, 'F2 (OL)', '95-96') +
+        sldLine(395, 124, 395, 146) +
+        sldDot(395, 134) +
+        sldVContactNC(395, 164, 'S1 (STOP)', '1-2 NC') +
+        sldLine(395, 182, 395, 228) +
+        sldDot(395, 204) +
+        sldLine(395, 204, 575, 204) +
+        sldVContactNO(395, 246, 'S2 (M1)', '3-4 NO') +
+        sldLine(485, 204, 485, 228) +
+        sldDot(485, 204) +
+        sldVContactNO(485, 246, 'K1', '13-14') +
+        sldLine(485, 264, 485, 290) +
+        sldLine(395, 290, 485, 290) +
+        sldDot(395, 290) +
+        sldLine(395, 264, 395, 368) +
+        sldCoil(395, 384, 'K1', 'M1') +
+        sldLine(395, 400, 395, 456) +
+        sldDot(395, 456) +
+        // แขนง M2: K1(43-44 NO) -> S4 || K2(13-14) -> K2
+        sldLine(575, 204, 575, 218) +
+        sldVContactNO(575, 236, 'K1', '43-44 NO') +
+        sldLine(575, 254, 575, 274) +
+        sldDot(575, 266) +
+        sldLine(575, 266, 665, 266) +
+        sldVContactNO(575, 292, 'S4 (M2)', '3-4 NO') +
+        sldLine(665, 266, 665, 274) +
+        sldVContactNO(665, 292, 'K2', '13-14') +
+        sldLine(665, 310, 665, 330) +
+        sldLine(575, 330, 665, 330) +
+        sldDot(575, 330) +
+        sldLine(575, 310, 575, 368) +
+        sldCoil(575, 384, 'K2', 'M2') +
+        sldLine(575, 400, 575, 456) +
+        sldDot(575, 456) +
+        // H1 (RUN)
+        sldLine(395, 344, 775, 344) +
+        sldDot(395, 344) +
+        sldLine(775, 344, 775, 368) +
+        sldLamp(775, 384, 'H1', 'green', 'RUN') +
+        sldLine(775, 400, 775, 456) +
+        sldDot(775, 456) +
+        // H2 (STOP)
+        sldLine(395, 134, 890, 134) +
+        sldLine(890, 134, 890, 240) +
+        sldVContactNC(890, 258, 'K1', '21-22 NC') +
+        sldLine(890, 276, 890, 368) +
+        sldLamp(890, 384, 'H2', 'red', 'STOP') +
+        sldLine(890, 400, 890, 456) +
+        sldDot(890, 456) +
+        // H3 (TRIP)
+        sldLine(1005, 72, 1005, 240) +
+        sldDot(1005, 72) +
+        sldVContactNO(1005, 258, 'F2', '97-98 NO') +
+        sldLine(1005, 276, 1005, 368) +
+        sldLamp(1005, 384, 'H3', 'amber', 'TRIP') +
+        sldLine(1005, 400, 1005, 456) +
+        sldDot(1005, 456);
+
+    return buildDiagramFrame('Manual Sequential Control (M1 → M2)', power, ctrl);
+}
+
+function renderAirCompressorDiagram() {
+    var power =
+        '<text x="165" y="76" text-anchor="middle" class="sld-rail-label is-live">3~ 380VAC 50Hz (L1, L2, L3)</text>' +
+        sldLine(165, 86, 165, 130, 'sld-power-line') +
+        sldSlash3(165, 98) +
+        sldVContactNO(165, 148, 'MCCB', 'Q1 3P') +
+        sldLine(165, 166, 165, 214, 'sld-power-line') +
+        sldVContactNO(165, 232, 'K1 (Comp)', '1-2 / 3-4 / 5-6') +
+        sldLine(165, 250, 165, 294, 'sld-power-line') +
+        sldPowerOL(165, 310, 'F2 (OL)') +
+        sldLine(165, 326, 165, 382, 'sld-power-line') +
+        sldSlash3(165, 344) +
+        sldMotor(165, 410, 'มอเตอร์ปั๊มลม 3~', 'Air Compressor');
+
+    var ctrl =
+        // สายเมน F2 -> SE (MAN / AUTO)
+        sldLine(410, 72, 410, 88) +
+        sldDot(410, 72) +
+        sldVContactNC(410, 106, 'F2 (OL)', '95-96 NC') +
+        sldLine(410, 124, 410, 146) +
+        sldDot(410, 134) +
+        sldLine(410, 146, 610, 146) +
+        sldDot(410, 146) +
+        // แขนง MAN: SE(MAN) -> S1 -> S2 || K1(13-14)
+        sldVContactNO(410, 164, 'SE', 'MAN') +
+        sldLine(410, 182, 410, 198) +
+        sldVContactNC(410, 216, 'S1', '1-2 NC') +
+        sldLine(410, 234, 410, 260) +
+        sldDot(410, 248) +
+        sldLine(410, 248, 505, 248) +
+        sldVContactNO(410, 278, 'S2', '3-4 NO') +
+        sldLine(505, 248, 505, 260) +
+        sldVContactNO(505, 278, 'K1', '13-14 NO') +
+        sldLine(505, 296, 505, 324) +
+        sldLine(410, 324, 725, 324) +
+        sldDot(410, 324) +
+        sldDot(505, 324) +
+        // แขนง AUTO: SE(AUTO) -> PS(1-2 NC) -> K1(A1)
+        sldLine(610, 146, 610, 146) +
+        sldVContactNO(610, 164, 'SE', 'AUTO') +
+        sldLine(610, 182, 610, 260) +
+        sldVContactNC(610, 278, 'PS', '1-2 NC') +
+        sldLine(610, 296, 610, 324) +
+        sldDot(610, 324) +
+        // คอยล์ K1
+        sldLine(410, 296, 410, 368) +
+        sldCoil(410, 384, 'K1', 'Comp') +
+        sldLine(410, 400, 410, 456) +
+        sldDot(410, 456) +
+        // H1 (RUN)
+        sldLine(725, 324, 725, 368) +
+        sldLamp(725, 384, 'H1', 'green', 'RUN') +
+        sldLine(725, 400, 725, 456) +
+        sldDot(725, 456) +
+        // H2 (STOP)
+        sldLine(410, 134, 860, 134) +
+        sldLine(860, 134, 860, 240) +
+        sldVContactNC(860, 258, 'K1', '21-22 NC') +
+        sldLine(860, 276, 860, 368) +
+        sldLamp(860, 384, 'H2', 'red', 'STOP') +
+        sldLine(860, 400, 860, 456) +
+        sldDot(860, 456) +
+        // H3 (TRIP)
+        sldLine(995, 72, 995, 240) +
+        sldDot(995, 72) +
+        sldVContactNO(995, 258, 'F2', '97-98 NO') +
+        sldLine(995, 276, 995, 368) +
+        sldLamp(995, 384, 'H3', 'amber', 'TRIP') +
+        sldLine(995, 400, 995, 456) +
+        sldDot(995, 456);
+
+    return buildDiagramFrame('Air Compressor (MAN / AUTO + Pressure Switch)', power, ctrl);
+}
+
+function renderSeqStopDiagram() {
+    var power =
+        '<text x="165" y="76" text-anchor="middle" class="sld-rail-label is-live">3~ 380VAC 50Hz (M1 + M2)</text>' +
+        sldLine(165, 86, 165, 118, 'sld-power-line') +
+        sldSlash3(165, 92) +
+        sldVContactNO(165, 136, 'MCCB', 'Q1 3P') +
+        sldLine(165, 154, 165, 180, 'sld-power-line') +
+        sldDot(165, 180) +
+        sldLine(104, 180, 226, 180, 'sld-power-line') +
+        sldLine(104, 180, 104, 212, 'sld-power-line') +
+        sldLine(226, 180, 226, 212, 'sld-power-line') +
+        sldVContactNO(104, 230, 'K1', 'M1 หลัก') +
+        sldVContactNO(226, 230, 'K2', 'M2 ป้อน') +
+        sldLine(104, 248, 104, 292, 'sld-power-line') +
+        sldPowerOL(104, 308, 'F2') +
+        sldLine(104, 324, 104, 380, 'sld-power-line') +
+        sldLine(226, 248, 226, 380, 'sld-power-line') +
+        sldMotor(104, 410, 'M1', 'หยุดทีหลัง') +
+        sldMotor(226, 410, 'M2', 'หยุดก่อน');
+
+    var ctrl =
+        // สายเมน F2 -> แขนง K2 (ผ่าน STOP) + แขนง K1/T1 (ตรงจาก F2_96)
+        sldLine(385, 72, 385, 86) +
+        sldDot(385, 72) +
+        sldVContactNC(385, 104, 'F2 (OL)', '95-96') +
+        sldLine(385, 122, 385, 138) +
+        sldDot(385, 130) +
+        sldLine(385, 130, 905, 130) +
+        // K2 (M2 หยุดทันที): S1 -> S2 || K2(13-14) -> K2
+        sldVContactNC(385, 156, 'S1 (STOP)', '1-2 NC') +
+        sldLine(385, 174, 385, 228) +
+        sldDot(385, 200) +
+        sldLine(385, 200, 470, 200) +
+        sldVContactNO(385, 246, 'S2 (START)', '3-4 NO') +
+        sldLine(470, 200, 470, 228) +
+        sldVContactNO(470, 246, 'K2', '13-14') +
+        sldLine(470, 264, 470, 290) +
+        sldLine(385, 290, 470, 290) +
+        sldDot(385, 290) +
+        sldLine(385, 264, 385, 368) +
+        sldCoil(385, 384, 'K2', 'M2') +
+        sldLine(385, 400, 385, 456) +
+        sldDot(385, 456) +
+        // K1 (M1 หยุดทีหลัง): K2(43-44) || K1(13-14) -> T1(15-16 NC) -> K1
+        sldDot(570, 130) +
+        sldLine(570, 130, 570, 194) +
+        sldLine(570, 172, 650, 172) +
+        sldDot(570, 172) +
+        sldLine(650, 172, 650, 194) +
+        sldVContactNO(570, 212, 'K2', '43-44') +
+        sldVContactNO(650, 212, 'K1', '13-14') +
+        sldLine(650, 230, 650, 250) +
+        sldLine(570, 250, 650, 250) +
+        sldDot(570, 250) +
+        sldLine(570, 230, 570, 274) +
+        sldVContactNC(570, 292, 'T1', '15-16 NC') +
+        sldLine(570, 310, 570, 368) +
+        sldCoil(570, 384, 'K1', 'M1') +
+        sldLine(570, 400, 570, 456) +
+        sldDot(570, 456) +
+        // T1 (นับเวลาเมื่อ K1 เดิน && K2 หยุด)
+        sldDot(765, 130) +
+        sldLine(765, 130, 765, 194) +
+        sldVContactNO(765, 212, 'K1', '43-44') +
+        sldLine(765, 230, 765, 274) +
+        sldVContactNC(765, 292, 'K2', '21-22 NC') +
+        sldLine(765, 310, 765, 368) +
+        sldTimerCoil(765, 384, 'T1', 'Delay') +
+        sldLine(765, 400, 765, 456) +
+        sldDot(765, 456) +
+        // H1 (RUN), H2 (STOP), H3 (TRIP)
+        sldLine(570, 344, 860, 344) +
+        sldDot(570, 344) +
+        sldLine(860, 344, 860, 368) +
+        sldLamp(860, 384, 'H1', 'green', 'RUN') +
+        sldLine(860, 400, 860, 456) +
+        sldDot(860, 456) +
+        sldLine(905, 130, 935, 130) +
+        sldLine(935, 130, 935, 240) +
+        sldVContactNC(935, 258, 'K1', '21-22') +
+        sldLine(935, 276, 935, 368) +
+        sldLamp(935, 384, 'H2', 'red', 'STOP') +
+        sldLine(935, 400, 935, 456) +
+        sldDot(935, 456) +
+        sldLine(1015, 72, 1015, 240) +
+        sldDot(1015, 72) +
+        sldVContactNO(1015, 258, 'F2', '97-98') +
+        sldLine(1015, 276, 1015, 368) +
+        sldLamp(1015, 384, 'H3', 'amber', 'TRIP') +
+        sldLine(1015, 400, 1015, 456) +
+        sldDot(1015, 456);
+
+    return buildDiagramFrame('LIFO Stop Sequence (K2 → T1 → K1)', power, ctrl);
+}
+
+function renderAutoCyclicDiagram() {
+    var power =
+        '<text x="165" y="76" text-anchor="middle" class="sld-rail-label is-live">3~ 380VAC 50Hz (L1, L2, L3)</text>' +
+        sldLine(165, 86, 165, 118, 'sld-power-line') +
+        sldSlash3(165, 92) +
+        sldVContactNO(165, 136, 'MCCB', 'Q1 3P') +
+        sldLine(165, 154, 165, 180, 'sld-power-line') +
+        sldDot(165, 180) +
+        sldLine(108, 180, 222, 180, 'sld-power-line') +
+        sldLine(108, 180, 108, 204, 'sld-power-line') +
+        sldLine(222, 180, 222, 204, 'sld-power-line') +
+        sldVContactNO(108, 222, 'K1', 'FWD') +
+        sldVContactNO(222, 222, 'K2', 'REV (L1↔L3)') +
+        sldLine(108, 240, 108, 266, 'sld-power-line') +
+        sldLine(222, 240, 222, 266, 'sld-power-line') +
+        sldLine(108, 266, 222, 266, 'sld-power-line') +
+        sldDot(165, 266) +
+        sldLine(165, 266, 165, 294, 'sld-power-line') +
+        sldPowerOL(165, 310, 'F2 (OL)') +
+        sldLine(165, 326, 165, 382, 'sld-power-line') +
+        sldSlash3(165, 344) +
+        sldMotor(165, 410, 'มอเตอร์ 3~ Cyclic', 'Auto FWD / REV');
+
+    var ctrl =
+        // R1 (Run Latch Relay)
+        sldLine(380, 72, 380, 86) +
+        sldDot(380, 72) +
+        sldVContactNC(380, 104, 'F2', '95-96') +
+        sldLine(380, 122, 380, 138) +
+        sldDot(380, 130) +
+        sldVContactNC(380, 156, 'S1', '1-2 NC') +
+        sldLine(380, 174, 380, 212) +
+        sldDot(380, 194) +
+        sldLine(380, 194, 456, 194) +
+        sldVContactNO(380, 230, 'S2', '3-4 NO') +
+        sldLine(456, 194, 456, 212) +
+        sldVContactNO(456, 230, 'R1', '13-14') +
+        sldLine(456, 248, 456, 270) +
+        sldLine(380, 270, 456, 270) +
+        sldDot(380, 270) +
+        sldLine(380, 248, 380, 368) +
+        sldCoil(380, 384, 'R1', 'RUN') +
+        sldLine(380, 400, 380, 456) +
+        sldDot(380, 456) +
+        // บัส R1_A1 -> T1 (รีเซ็ตด้วย T2 NC), K1 (FWD), K2+T2 (REV)
+        sldLine(380, 326, 860, 326) +
+        sldDot(380, 326) +
+        sldLine(540, 194, 800, 194) +
+        sldLine(540, 194, 540, 326) +
+        sldDot(540, 326) +
+        // T1: T2(15-16 NC) -> T1(A1)
+        sldLine(540, 194, 540, 212) +
+        sldVContactNC(540, 230, 'T2', '15-16') +
+        sldLine(540, 248, 540, 368) +
+        sldTimerCoil(540, 384, 'T1', 'FWD') +
+        sldLine(540, 400, 540, 456) +
+        sldDot(540, 456) +
+        // K1 (FWD): T1(15-16 NC) -> K2(21-22 NC) -> K1
+        sldLine(640, 194, 640, 212) +
+        sldDot(640, 194) +
+        sldVContactNC(640, 230, 'T1', '15-16') +
+        sldLine(640, 248, 640, 276) +
+        sldVContactNC(640, 294, 'K2', '21-22') +
+        sldLine(640, 312, 640, 368) +
+        sldCoil(640, 384, 'K1', 'FWD') +
+        sldLine(640, 400, 640, 456) +
+        sldDot(640, 456) +
+        // K2 (REV) + T2: T1(15-18 NO) -> K1(21-22 NC) -> K2 || T2
+        sldLine(740, 194, 740, 212) +
+        sldDot(740, 194) +
+        sldVContactNO(740, 230, 'T1', '15-18') +
+        sldLine(740, 248, 740, 276) +
+        sldVContactNC(740, 294, 'K1', '21-22') +
+        sldLine(740, 312, 740, 368) +
+        sldCoil(740, 384, 'K2', 'REV') +
+        sldLine(740, 400, 740, 456) +
+        sldDot(740, 456) +
+        sldLine(740, 344, 825, 344) +
+        sldDot(740, 344) +
+        sldLine(825, 344, 825, 368) +
+        sldTimerCoil(825, 384, 'T2', 'REV') +
+        sldLine(825, 400, 825, 456) +
+        sldDot(825, 456) +
+        // H1 (RUN), H2 (STOP), H3 (TRIP)
+        sldLine(860, 326, 905, 326) +
+        sldLine(905, 326, 905, 368) +
+        sldLamp(905, 384, 'H1', 'green', 'RUN') +
+        sldLine(905, 400, 905, 456) +
+        sldDot(905, 456) +
+        sldLine(380, 130, 975, 130) +
+        sldLine(975, 130, 975, 240) +
+        sldVContactNC(975, 258, 'R1', '21-22') +
+        sldLine(975, 276, 975, 368) +
+        sldLamp(975, 384, 'H2', 'red', 'STOP') +
+        sldLine(975, 400, 975, 456) +
+        sldDot(975, 456) +
+        sldLine(1035, 72, 1035, 240) +
+        sldDot(1035, 72) +
+        sldVContactNO(1035, 258, 'F2', '97-98') +
+        sldLine(1035, 276, 1035, 368) +
+        sldLamp(1035, 384, 'H3', 'amber', 'TRIP') +
+        sldLine(1035, 400, 1035, 456) +
+        sldDot(1035, 456);
+
+    return buildDiagramFrame('Auto FWD/REV Cyclic (T1 & T2)', power, ctrl);
+}
+
+function renderDutyStandbyDiagram() {
+    var power =
+        '<text x="165" y="76" text-anchor="middle" class="sld-rail-label is-live">3~ 380VAC 50Hz (Pump 1 + 2)</text>' +
+        sldLine(165, 86, 165, 118, 'sld-power-line') +
+        sldSlash3(165, 92) +
+        sldVContactNO(165, 136, 'MCCB', 'Q1 3P') +
+        sldLine(165, 154, 165, 180, 'sld-power-line') +
+        sldDot(165, 180) +
+        sldLine(104, 180, 226, 180, 'sld-power-line') +
+        sldLine(104, 180, 104, 212, 'sld-power-line') +
+        sldLine(226, 180, 226, 212, 'sld-power-line') +
+        sldVContactNO(104, 230, 'K1', 'Pump 1') +
+        sldVContactNO(226, 230, 'K2', 'Pump 2') +
+        sldLine(104, 248, 104, 292, 'sld-power-line') +
+        sldPowerOL(104, 308, 'F2') +
+        sldLine(104, 324, 104, 380, 'sld-power-line') +
+        sldLine(226, 248, 226, 292, 'sld-power-line') +
+        sldPowerOL(226, 308, 'F3') +
+        sldLine(226, 324, 226, 380, 'sld-power-line') +
+        sldMotor(104, 410, 'P1', 'Pump 1') +
+        sldMotor(226, 410, 'P2', 'Pump 2');
+
+    var ctrl =
+        // R1 (F2 Trip) & R2 (F3 Trip)
+        sldLine(380, 72, 380, 174) +
+        sldDot(380, 72) +
+        sldVContactNO(380, 192, 'F2', '97-98') +
+        sldLine(380, 210, 380, 368) +
+        sldCoil(380, 384, 'R1', 'OL1') +
+        sldLine(380, 400, 380, 456) +
+        sldDot(380, 456) +
+        sldLine(465, 72, 465, 174) +
+        sldDot(465, 72) +
+        sldVContactNO(465, 192, 'F3', '97-98') +
+        sldLine(465, 210, 465, 368) +
+        sldCoil(465, 384, 'R2', 'OL2') +
+        sldLine(465, 400, 465, 456) +
+        sldDot(465, 456) +
+        // Duty / Standby Selector SE (P1 / OFF / P2)
+        sldLine(565, 72, 565, 140) +
+        sldDot(565, 72) +
+        sldLine(565, 140, 705, 140) +
+        sldVContactNO(565, 160, 'SE', 'P1') +
+        sldVContactNO(705, 160, 'SE', 'P2') +
+        // Cross failover R2(13-14 NO) -> R1(21-22 NC) -> K1
+        sldLine(565, 178, 565, 274) +
+        sldVContactNC(565, 292, 'R1', '21-22') +
+        sldLine(565, 310, 565, 368) +
+        sldCoil(565, 384, 'K1', 'Pump 1') +
+        sldLine(565, 400, 565, 456) +
+        sldDot(565, 456) +
+        // Cross failover R1(13-14 NO) -> R2(21-22 NC) -> K2
+        sldLine(705, 178, 705, 274) +
+        sldVContactNC(705, 292, 'R2', '21-22') +
+        sldLine(705, 310, 705, 368) +
+        sldCoil(705, 384, 'K2', 'Pump 2') +
+        sldLine(705, 400, 705, 456) +
+        sldDot(705, 456) +
+        // Failover diagonals (simplified orthogonals)
+        sldLine(565, 210, 645, 210) +
+        sldDot(565, 210) +
+        sldVContactNO(645, 228, 'R1', '13-14') +
+        sldLine(645, 246, 705, 246) +
+        sldDot(705, 246) +
+        // Lamps: H1 (RUN), H2 (STOP), H3 (OL1), H4 (OL2)
+        sldLine(825, 72, 825, 240) +
+        sldDot(825, 72) +
+        sldVContactNO(825, 258, 'K1||K2', '43-44') +
+        sldLine(825, 276, 825, 368) +
+        sldLamp(825, 384, 'H1', 'green', 'RUN') +
+        sldLine(825, 400, 825, 456) +
+        sldDot(825, 456) +
+        sldLine(910, 72, 910, 240) +
+        sldDot(910, 72) +
+        sldVContactNC(910, 258, 'K1+K2', '21-22') +
+        sldLine(910, 276, 910, 368) +
+        sldLamp(910, 384, 'H2', 'red', 'STOP') +
+        sldLine(910, 400, 910, 456) +
+        sldDot(910, 456) +
+        sldLine(995, 72, 995, 240) +
+        sldDot(995, 72) +
+        sldVContactNO(995, 258, 'R1/R2', 'OL1/2') +
+        sldLine(995, 276, 995, 368) +
+        sldLamp(995, 384, 'H3/H4', 'amber', 'TRIP') +
+        sldLine(995, 400, 995, 456) +
+        sldDot(995, 456);
+
+    return buildDiagramFrame('Duty / Standby Pump (Auto Failover)', power, ctrl);
+}
+
+function renderFwdRevPbDiagram() {
+    var power =
+        '<text x="165" y="76" text-anchor="middle" class="sld-rail-label is-live">3~ 380VAC 50Hz (L1, L2, L3)</text>' +
+        sldLine(165, 86, 165, 118, 'sld-power-line') +
+        sldSlash3(165, 92) +
+        sldVContactNO(165, 136, 'MCCB', 'Q1 3P') +
+        sldLine(165, 154, 165, 180, 'sld-power-line') +
+        sldDot(165, 180) +
+        sldLine(108, 180, 222, 180, 'sld-power-line') +
+        sldLine(108, 180, 108, 204, 'sld-power-line') +
+        sldLine(222, 180, 222, 204, 'sld-power-line') +
+        sldVContactNO(108, 222, 'K1', 'FWD') +
+        sldVContactNO(222, 222, 'K2', 'REV (L1↔L3)') +
+        sldLine(108, 240, 108, 266, 'sld-power-line') +
+        sldLine(222, 240, 222, 266, 'sld-power-line') +
+        sldLine(108, 266, 222, 266, 'sld-power-line') +
+        sldDot(165, 266) +
+        sldLine(165, 266, 165, 294, 'sld-power-line') +
+        sldPowerOL(165, 310, 'F2 (OL)') +
+        sldLine(165, 326, 165, 382, 'sld-power-line') +
+        sldSlash3(165, 344) +
+        sldMotor(165, 410, 'มอเตอร์ 3 เฟส', 'PB + Elec Interlock');
+
+    var ctrl =
+        sldLine(385, 72, 385, 84) +
+        sldDot(385, 72) +
+        sldVContactNC(385, 102, 'F2 (OL)', '95-96') +
+        sldLine(385, 120, 385, 134) +
+        sldDot(385, 126) +
+        sldVContactNC(385, 152, 'S1 (STOP)', '1-2 NC') +
+        sldLine(385, 170, 385, 186) +
+        sldDot(385, 186) +
+        sldLine(385, 186, 575, 186) +
+        // FWD: S3(1-2 NC) -> S2(3-4 NO)||K1(13-14) -> K2(21-22 NC) -> K1
+        sldVContactNC(385, 208, 'S3', '1-2 NC') +
+        sldLine(385, 226, 385, 240) +
+        sldDot(385, 234) +
+        sldLine(385, 234, 465, 234) +
+        sldVContactNO(385, 258, 'S2', '3-4 NO') +
+        sldLine(465, 234, 465, 240) +
+        sldVContactNO(465, 258, 'K1', '13-14') +
+        sldLine(465, 276, 465, 290) +
+        sldLine(385, 290, 465, 290) +
+        sldDot(385, 290) +
+        sldLine(385, 276, 385, 310) +
+        sldVContactNC(385, 328, 'K2', '21-22') +
+        sldLine(385, 346, 385, 372) +
+        sldCoil(385, 388, 'K1', 'FWD') +
+        sldLine(385, 404, 385, 456) +
+        sldDot(385, 456) +
+        // REV: S2(1-2 NC) -> S3(3-4 NO)||K2(13-14) -> K1(21-22 NC) -> K2
+        sldVContactNC(575, 208, 'S2', '1-2 NC') +
+        sldLine(575, 226, 575, 240) +
+        sldDot(575, 234) +
+        sldLine(575, 234, 655, 234) +
+        sldVContactNO(575, 258, 'S3', '3-4 NO') +
+        sldLine(655, 234, 655, 240) +
+        sldVContactNO(655, 258, 'K2', '13-14') +
+        sldLine(655, 276, 655, 290) +
+        sldLine(575, 290, 655, 290) +
+        sldDot(575, 290) +
+        sldLine(575, 276, 575, 310) +
+        sldVContactNC(575, 328, 'K1', '21-22') +
+        sldLine(575, 346, 575, 372) +
+        sldCoil(575, 388, 'K2', 'REV') +
+        sldLine(575, 404, 575, 456) +
+        sldDot(575, 456) +
+        // H1, H2, H3
+        sldLine(385, 126, 905, 126) +
+        sldDot(765, 126) +
+        sldLine(765, 126, 765, 224) +
+        sldLine(765, 210, 830, 210) +
+        sldDot(765, 210) +
+        sldLine(830, 210, 830, 224) +
+        sldVContactNO(765, 242, 'K1', '43-44') +
+        sldVContactNO(830, 242, 'K2', '43-44') +
+        sldLine(830, 260, 830, 276) +
+        sldLine(765, 276, 830, 276) +
+        sldDot(765, 276) +
+        sldLine(765, 260, 765, 372) +
+        sldLamp(765, 388, 'H1', 'green', 'RUN') +
+        sldLine(765, 404, 765, 456) +
+        sldDot(765, 456) +
+        sldLine(905, 126, 905, 224) +
+        sldVContactNC(905, 242, 'K1', '31-32') +
+        sldLine(905, 260, 905, 290) +
+        sldVContactNC(905, 308, 'K2', '31-32') +
+        sldLine(905, 326, 905, 372) +
+        sldLamp(905, 388, 'H2', 'red', 'STOP') +
+        sldLine(905, 404, 905, 456) +
+        sldDot(905, 456) +
+        sldLine(1010, 72, 1010, 240) +
+        sldDot(1010, 72) +
+        sldVContactNO(1010, 258, 'F2', '97-98') +
+        sldLine(1010, 276, 1010, 372) +
+        sldLamp(1010, 388, 'H3', 'amber', 'TRIP') +
+        sldLine(1010, 404, 1010, 456) +
+        sldDot(1010, 456);
+
+    return buildDiagramFrame('Pushbutton + Electrical Interlock FWD/REV', power, ctrl);
+}
+
+function renderDcBrakeDiagram() {
+    var power =
+        '<text x="165" y="76" text-anchor="middle" class="sld-rail-label is-live">3~ 380VAC 50Hz (L1, L2, L3)</text>' +
+        sldLine(165, 86, 165, 118, 'sld-power-line') +
+        sldSlash3(165, 92) +
+        sldVContactNO(165, 136, 'MCCB', 'Q1 3P') +
+        sldLine(165, 154, 165, 180, 'sld-power-line') +
+        sldDot(165, 180) +
+        sldLine(108, 180, 222, 180, 'sld-power-line') +
+        sldLine(108, 180, 108, 204, 'sld-power-line') +
+        sldLine(222, 180, 222, 204, 'sld-power-line') +
+        sldVContactNO(108, 222, 'K1', 'RUN') +
+        sldVContactNO(222, 222, 'K2', 'BRAKE') +
+        sldLine(108, 240, 108, 266, 'sld-power-line') +
+        sldLine(222, 240, 222, 266, 'sld-power-line') +
+        sldLine(108, 266, 222, 266, 'sld-power-line') +
+        sldDot(165, 266) +
+        sldLine(165, 266, 165, 294, 'sld-power-line') +
+        sldPowerOL(165, 310, 'F2 (OL)') +
+        sldLine(165, 326, 165, 382, 'sld-power-line') +
+        sldSlash3(165, 344) +
+        sldMotor(165, 410, 'มอเตอร์ 3~ + เบรก', 'Timed Braking');
+
+    var ctrl =
+        sldLine(385, 72, 385, 86) +
+        sldDot(385, 72) +
+        sldVContactNC(385, 104, 'F2 (OL)', '95-96') +
+        sldLine(385, 122, 385, 138) +
+        sldDot(385, 130) +
+        sldLine(385, 130, 905, 130) +
+        // K1 RUN branch
+        sldVContactNC(385, 156, 'S1 (STOP)', '1-2 NC') +
+        sldLine(385, 174, 385, 212) +
+        sldDot(385, 194) +
+        sldLine(385, 194, 465, 194) +
+        sldVContactNO(385, 230, 'S2', '3-4 NO') +
+        sldLine(465, 194, 465, 212) +
+        sldVContactNO(465, 230, 'K1', '13-14') +
+        sldLine(465, 248, 465, 270) +
+        sldLine(385, 270, 465, 270) +
+        sldDot(385, 270) +
+        sldLine(385, 248, 385, 300) +
+        sldVContactNC(385, 318, 'K2', '21-22') +
+        sldLine(385, 336, 385, 368) +
+        sldCoil(385, 384, 'K1', 'RUN') +
+        sldLine(385, 400, 385, 456) +
+        sldDot(385, 456) +
+        // K2 BRAKE + T1 branch
+        sldDot(575, 130) +
+        sldLine(575, 130, 575, 194) +
+        sldDot(575, 194) +
+        sldLine(575, 194, 655, 194) +
+        sldVContactNO(575, 212, 'S1 (BRK)', '3-4 NO') +
+        sldVContactNO(655, 212, 'K2', '13-14') +
+        sldLine(655, 230, 655, 248) +
+        sldLine(575, 248, 655, 248) +
+        sldDot(575, 248) +
+        sldLine(575, 230, 575, 256) +
+        sldVContactNC(575, 274, 'T1', '15-16') +
+        sldLine(575, 292, 575, 300) +
+        sldVContactNC(575, 318, 'K1', '21-22') +
+        sldLine(575, 336, 575, 368) +
+        sldCoil(575, 384, 'K2', 'BRK') +
+        sldLine(575, 400, 575, 456) +
+        sldDot(575, 456) +
+        sldLine(575, 348, 685, 348) +
+        sldDot(575, 348) +
+        sldLine(685, 348, 685, 368) +
+        sldTimerCoil(685, 384, 'T1', 'Brake') +
+        sldLine(685, 400, 685, 456) +
+        sldDot(685, 456) +
+        // H1, H2, H3
+        sldLine(385, 352, 805, 352) +
+        sldDot(385, 352) +
+        sldLine(805, 352, 805, 368) +
+        sldLamp(805, 384, 'H1', 'green', 'RUN') +
+        sldLine(805, 400, 805, 456) +
+        sldDot(805, 456) +
+        sldLine(905, 130, 905, 224) +
+        sldVContactNC(905, 242, 'K1', '31-32') +
+        sldLine(905, 260, 905, 290) +
+        sldVContactNC(905, 308, 'K2', '31-32') +
+        sldLine(905, 326, 905, 368) +
+        sldLamp(905, 384, 'H2', 'red', 'STOP') +
+        sldLine(905, 400, 905, 456) +
+        sldDot(905, 456) +
+        sldLine(1010, 72, 1010, 240) +
+        sldDot(1010, 72) +
+        sldVContactNO(1010, 258, 'F2', '97-98') +
+        sldLine(1010, 276, 1010, 368) +
+        sldLamp(1010, 384, 'H3', 'amber', 'TRIP') +
+        sldLine(1010, 400, 1010, 456) +
+        sldDot(1010, 456);
+
+    return buildDiagramFrame('Motor Braking (Timer-Controlled)', power, ctrl);
+}
+
+function renderFwdRevSdDiagram() {
+    var power =
+        '<text x="165" y="76" text-anchor="middle" class="sld-rail-label is-live">3~ 380VAC (FWD/REV + Y-Δ)</text>' +
+        sldLine(165, 86, 165, 118, 'sld-power-line') +
+        sldSlash3(165, 92) +
+        sldVContactNO(165, 136, 'MCCB', 'Q1 3P') +
+        sldLine(165, 154, 165, 178, 'sld-power-line') +
+        sldDot(165, 178) +
+        sldLine(108, 178, 222, 178, 'sld-power-line') +
+        sldVContactNO(108, 206, 'K1', 'FWD') +
+        sldVContactNO(222, 206, 'K2', 'REV') +
+        sldLine(108, 224, 108, 246, 'sld-power-line') +
+        sldLine(222, 224, 222, 246, 'sld-power-line') +
+        sldLine(108, 246, 222, 246, 'sld-power-line') +
+        sldDot(165, 246) +
+        sldLine(165, 246, 165, 272, 'sld-power-line') +
+        sldPowerOL(165, 288, 'F2') +
+        sldLine(165, 304, 165, 382, 'sld-power-line') +
+        sldLine(165, 336, 232, 336, 'sld-power-line') +
+        sldVContactNO(232, 358, 'K4/K3', 'Δ / Y') +
+        sldMotor(165, 410, 'มอเตอร์ 6 ขั้ว', 'FWD/REV + Y-Δ');
+
+    var ctrl =
+        // K1/K2 FWD/REV with NC Interlock
+        sldLine(380, 72, 380, 84) +
+        sldDot(380, 72) +
+        sldVContactNC(380, 102, 'F2', '95-96') +
+        sldLine(380, 120, 380, 134) +
+        sldDot(380, 126) +
+        sldLine(380, 126, 940, 126) +
+        sldVContactNC(380, 152, 'S1', '1-2 NC') +
+        sldLine(380, 170, 380, 186) +
+        sldDot(380, 186) +
+        sldLine(380, 186, 560, 186) +
+        sldVContactNO(380, 220, 'S2', 'FWD') +
+        sldLine(445, 186, 445, 202) +
+        sldVContactNO(445, 220, 'K1', '13-14') +
+        sldLine(445, 238, 445, 254) +
+        sldLine(380, 254, 445, 254) +
+        sldDot(380, 254) +
+        sldLine(380, 238, 380, 300) +
+        sldVContactNC(380, 318, 'K2', '21-22') +
+        sldLine(380, 336, 380, 368) +
+        sldCoil(380, 384, 'K1', 'FWD') +
+        sldLine(380, 400, 380, 456) +
+        sldDot(380, 456) +
+        sldVContactNO(505, 220, 'S3', 'REV') +
+        sldLine(560, 186, 560, 202) +
+        sldVContactNO(560, 220, 'K2', '13-14') +
+        sldLine(560, 238, 560, 254) +
+        sldLine(505, 254, 560, 254) +
+        sldDot(505, 254) +
+        sldLine(505, 186, 505, 202) +
+        sldLine(505, 238, 505, 300) +
+        sldVContactNC(505, 318, 'K1', '21-22') +
+        sldLine(505, 336, 505, 368) +
+        sldCoil(505, 384, 'K2', 'REV') +
+        sldLine(505, 400, 505, 456) +
+        sldDot(505, 456) +
+        // K1(43-44)||K2(43-44) -> T1 + K3 (Star) + K4 (Delta)
+        sldDot(645, 126) +
+        sldLine(645, 126, 645, 162) +
+        sldVContactNO(645, 180, 'K1||K2', '43-44') +
+        sldLine(645, 198, 645, 368) +
+        sldTimerCoil(645, 384, 'T1', 'Y→Δ') +
+        sldLine(645, 400, 645, 456) +
+        sldDot(645, 456) +
+        sldLine(645, 214, 830, 214) +
+        sldDot(645, 214) +
+        sldLine(740, 214, 740, 240) +
+        sldDot(740, 214) +
+        sldVContactNC(740, 258, 'T1', '15-16') +
+        sldLine(740, 276, 740, 296) +
+        sldVContactNC(740, 314, 'K4', '21-22') +
+        sldLine(740, 332, 740, 368) +
+        sldCoil(740, 384, 'K3', 'Y') +
+        sldLine(740, 400, 740, 456) +
+        sldDot(740, 456) +
+        sldLine(830, 214, 830, 240) +
+        sldVContactNO(830, 258, 'T1', '15-18') +
+        sldLine(830, 276, 830, 296) +
+        sldVContactNC(830, 314, 'K3', '21-22') +
+        sldLine(830, 332, 830, 368) +
+        sldCoil(830, 384, 'K4', 'Δ') +
+        sldLine(830, 400, 830, 456) +
+        sldDot(830, 456) +
+        // H1, H2, H3
+        sldLine(830, 214, 900, 214) +
+        sldLine(900, 214, 900, 368) +
+        sldLamp(900, 384, 'H1', 'green', 'RUN') +
+        sldLine(900, 400, 900, 456) +
+        sldDot(900, 456) +
+        sldLine(940, 126, 965, 126) +
+        sldLine(965, 126, 965, 296) +
+        sldVContactNC(965, 314, 'K1+K2', '31-32') +
+        sldLine(965, 332, 965, 368) +
+        sldLamp(965, 384, 'H2', 'red', 'STOP') +
+        sldLine(965, 400, 965, 456) +
+        sldDot(965, 456) +
+        sldLine(1035, 72, 1035, 296) +
+        sldDot(1035, 72) +
+        sldVContactNO(1035, 314, 'F2', '97-98') +
+        sldLine(1035, 332, 1035, 368) +
+        sldLamp(1035, 384, 'H3', 'amber', 'TRIP') +
+        sldLine(1035, 400, 1035, 456) +
+        sldDot(1035, 456);
+
+    return buildDiagramFrame('FWD/REV + Star-Delta (Y-Δ)', power, ctrl);
+}
+
 function renderSingleLineDiagramSvg(lesson) {
     if (!lesson) return '';
     if (lesson.id === 'fwd_rev') return renderFwdRevDiagram();
@@ -4237,6 +7247,15 @@ function renderSingleLineDiagramSvg(lesson) {
     if (lesson.id === 'jogging') return renderJoggingDiagram();
     if (lesson.id === 'sequential') return renderSequentialDiagram();
     if (lesson.id === 'two_station') return renderTwoStationDiagram();
+    if (lesson.id === 'limit_switch') return renderLimitSwitchDiagram();
+    if (lesson.id === 'manual_sequential') return renderManualSequentialDiagram();
+    if (lesson.id === 'air_compressor') return renderAirCompressorDiagram();
+    if (lesson.id === 'seq_stop') return renderSeqStopDiagram();
+    if (lesson.id === 'auto_cyclic') return renderAutoCyclicDiagram();
+    if (lesson.id === 'duty_standby') return renderDutyStandbyDiagram();
+    if (lesson.id === 'fwd_rev_pb') return renderFwdRevPbDiagram();
+    if (lesson.id === 'dc_brake') return renderDcBrakeDiagram();
+    if (lesson.id === 'fwd_rev_sd') return renderFwdRevSdDiagram();
     return renderDolDiagram();
 }
 
@@ -4248,6 +7267,10 @@ function renderSingleLineDiagramSvg(lesson) {
 // ==============================================================
 
 var STORAGE_KEY = 'motor_control_sim_state_v1';
+
+// ค่าเริ่มต้นโหมดครู: ช่วงทดลองใช้ (ครูคนเดียว) เปิดไว้ก่อน
+// เมื่อให้นักเรียนใช้งานจริง ให้เปลี่ยนเป็น false (ผู้ที่เคยกดสลับเองแล้วจะใช้ค่าที่เก็บไว้ในเครื่อง)
+var TEACHER_MODE_DEFAULT = true;
 
 function createEmptyWiresMap() {
     var map = {};
@@ -4323,6 +7346,8 @@ function serializePersistedState() {
         cartByLesson: appState.cartByLesson,
         requisitionApprovedByLesson: appState.requisitionApprovedByLesson,
         passedLessons: appState.passedLessons,
+        usedSolutionByLesson: appState.usedSolutionByLesson,
+        teacherMode: appState.teacherMode,
         wireColor: appState.wireColor,
         selectorMode: appState.selectorMode,
         presetSeconds: appState.presetSeconds,
@@ -4365,13 +7390,14 @@ function applyPersistedStateJson(rawJson) {
         if (typeof data.hintStep === 'number' && data.hintStep >= 0) {
             appState.hintStep = data.hintStep;
         }
+        if (typeof data.teacherMode === 'boolean') {
+            appState.teacherMode = data.teacherMode;
+        }
         if (data.passedLessons && typeof data.passedLessons === 'object') {
-            var nextPassed = {};
-            for (var i = 0; i < LESSONS.length; i++) {
-                var lid = LESSONS[i].id;
-                if (data.passedLessons[lid]) nextPassed[lid] = true;
-            }
-            appState.passedLessons = nextPassed;
+            appState.passedLessons = sanitizePassedMap(LESSONS, data.passedLessons);
+        }
+        if (data.usedSolutionByLesson && typeof data.usedSolutionByLesson === 'object') {
+            appState.usedSolutionByLesson = sanitizeFlagMap(LESSONS, data.usedSolutionByLesson);
         }
         if (data.wiresByLesson && typeof data.wiresByLesson === 'object') {
             var nextWires = createEmptyWiresMap();
@@ -4450,7 +7476,11 @@ var appState = {
     cartByLesson: createEmptyCartMap(),
     requisitionApprovedByLesson: {},
     requisitionFeedback: null,
-    passedLessons: {},
+    passedLessons: {}, // true = ผ่านด้วยตนเอง, 'assisted' = ผ่านโดยใช้เฉลยช่วย
+    usedSolutionByLesson: {}, // บทที่ผู้เรียนกดเฉลยไปแล้ว (รีเซ็ตเมื่อล้างสายทั้งหมด)
+    teacherMode: TEACHER_MODE_DEFAULT,
+    backupNotice: null, // { type: 'ok' | 'error', text }
+    editNotice: null, // ข้อความสถานะการแก้ไขสาย (ล้าง/เลิกทำ/ทำซ้ำ)
     wireColor: 'live', // 'live' | 'neutral'
     cabinetLayer: 'all', // 'all' | 'power' | 'control'
     selectedTerminal: null,
@@ -4459,6 +7489,7 @@ var appState = {
     selectedPowerWireIndex: null,
     draggingCompId: null,
     showDiagram: false,
+    showCurrentFlow: false,
     faultIndexByLesson: {},
     faultRepaired: false,
     selectedDiagnosisId: null,
@@ -4473,12 +7504,17 @@ var appState = {
     stopPressed: false,
     stop2Pressed: false,
     overloadTripped: false,
+    overload2Tripped: false,
     selectorMode: 'OFF', // 'MAN' | 'OFF' | 'AUTO'
+    ls1Tripped: false,   // Limit Switch 1 (สุดทาง FWD)
+    ls2Tripped: false,   // Limit Switch 2 (สุดทาง REV)
+    pressureFull: false, // Pressure Switch (false = แรงดันต่ำ/ต่อ NC, true = แรงดันเต็ม/เปิด)
     tankLow: false,      // s1 (Float_SW -> R2)
     flowActive: false,   // s0 (Flow_SW -> R1)
     presetSeconds: 5,
     elapsedSeconds: 0,
     t1TimedOut: false,
+    t2TimedOut: false,
     coils: {},
     hintStep: 0,
     gradeResult: null,
@@ -4490,6 +7526,15 @@ function currentLesson() {
     return getLessonById(appState.lessonId);
 }
 
+// ผ่านโดยใช้เฉลยช่วย: กดเฉลยสาย/ใบเบิกไปแล้ว หรือกำลังอยู่ในโหมดซ่อมบำรุงที่โหลดสายเฉลยให้
+function isAssistedAttempt(lessonId) {
+    return Boolean(appState.usedSolutionByLesson[lessonId]) || appState.labMode === 'troubleshoot';
+}
+
+function markSolutionUsed(lessonId) {
+    appState.usedSolutionByLesson[lessonId] = true;
+}
+
 function currentWires() {
     if (appState.labMode === 'troubleshoot') {
         return currentLesson().solutionWires || [];
@@ -4497,7 +7542,74 @@ function currentWires() {
     return appState.wiresByLesson[appState.lessonId] || [];
 }
 
+// ---------- เลิกทำ / ทำซ้ำ การเดินสาย (เก็บในหน่วยความจำ ไม่บันทึกลง localStorage) ----------
+var wiringHistory = createEditHistory();
+var undoTxnId = 0;
+var lastRecordedTxnId = -1;
+
+// เหตุการณ์ผู้ใช้ 1 ครั้ง (คลิก/กดแป้น) = 1 ธุรกรรม เพื่อให้การล้างสายควบคุม+กำลังพร้อมกันเลิกทำได้ในครั้งเดียว
+function beginUndoTxn() {
+    undoTxnId++;
+    appState.editNotice = null;
+}
+
+function currentWiringSnapshot() {
+    var id = appState.lessonId;
+    return makeWiringSnapshot(appState.wiresByLesson[id], appState.powerWiresByLesson[id], appState.usedSolutionByLesson[id]);
+}
+
+function recordUndoSnapshot() {
+    if (appState.labMode === 'troubleshoot') return;
+    if (lastRecordedTxnId === undoTxnId) return;
+    lastRecordedTxnId = undoTxnId;
+    historyPush(wiringHistory, appState.lessonId, currentWiringSnapshot());
+}
+
+function applyWiringSnapshot(snap) {
+    var id = appState.lessonId;
+    appState.wiresByLesson[id] = sanitizeWiresForLesson(getLessonById(id), snap.wires);
+    appState.powerWiresByLesson[id] = sanitizePowerWiresForLesson(getLessonById(id), snap.powerWires);
+    if (snap.usedSolution) appState.usedSolutionByLesson[id] = true;
+    else delete appState.usedSolutionByLesson[id];
+    appState.selectedTerminal = null;
+    appState.selectedWireIndex = null;
+    appState.selectedPowerTerminal = null;
+    appState.selectedPowerWireIndex = null;
+    appState.coils = {};
+    appState.elapsedSeconds = 0;
+    appState.t1TimedOut = false;
+    appState.gradeResult = null;
+}
+
+function undoWiring() {
+    if (appState.labMode === 'troubleshoot') return false;
+    var snap = historyUndo(wiringHistory, appState.lessonId, currentWiringSnapshot());
+    if (!snap) return false;
+    applyWiringSnapshot(snap);
+    appState.editNotice = 'เลิกทำแล้ว';
+    return true;
+}
+
+function redoWiring() {
+    if (appState.labMode === 'troubleshoot') return false;
+    var snap = historyRedo(wiringHistory, appState.lessonId, currentWiringSnapshot());
+    if (!snap) return false;
+    applyWiringSnapshot(snap);
+    appState.editNotice = 'ทำซ้ำแล้ว';
+    return true;
+}
+
+function confirmAction(message) {
+    if (typeof window === 'undefined' || typeof window.confirm !== 'function') return true;
+    return window.confirm(message);
+}
+
+function countCurrentWireEdits() {
+    return currentWires().length + currentPowerWires().length;
+}
+
 function setCurrentWires(nextWires) {
+    recordUndoSnapshot();
     appState.wiresByLesson[appState.lessonId] = nextWires;
 }
 
@@ -4509,6 +7621,7 @@ function currentPowerWires() {
 }
 
 function setCurrentPowerWires(nextPowerWires) {
+    recordUndoSnapshot();
     appState.powerWiresByLesson[appState.lessonId] = nextPowerWires;
 }
 
@@ -4790,22 +7903,29 @@ function evaluateNow() {
         stopPressed: appState.stopPressed,
         stop2Pressed: appState.stop2Pressed,
         overloadTripped: appState.overloadTripped,
+        overload2Tripped: appState.overload2Tripped,
         selectorMode: appState.selectorMode,
+        ls1Tripped: appState.ls1Tripped,
+        ls2Tripped: appState.ls2Tripped,
+        pressureFull: appState.pressureFull,
         tankLow: appState.tankLow,
         flowActive: appState.flowActive,
-        t1TimedOut: appState.t1TimedOut
+        t1TimedOut: appState.t1TimedOut,
+        t2TimedOut: appState.t2TimedOut
     }, appState.coils, placedArg, activeFault);
 
     appState.coils = sim.coils;
 
-    // จัดการ Timer T1 สำหรับ Star-Delta
-    if (lesson.hasTimer && sim.powerOn && !sim.shortCircuit && sim.coils.T1) {
+    // จัดการ Timer T1 (และ T2 สำหรับวงจรกลับทางหมุนอัตโนมัติ Cyclic)
+    var timerRunning = lesson.hasTimer && sim.powerOn && !sim.shortCircuit && (sim.coils.T1 || (lesson.hasCyclicTimers && sim.coils.T2));
+    if (timerRunning) {
         startTimerLoop();
     } else {
         stopTimerLoop();
-        if (!sim.coils.T1) {
+        if (!sim.coils.T1 && !(lesson.hasCyclicTimers && sim.coils.T2)) {
             appState.elapsedSeconds = 0;
             appState.t1TimedOut = false;
+            appState.t2TimedOut = false;
         }
     }
     return sim;
@@ -4826,17 +7946,33 @@ function stopTimerLoop() {
 }
 
 function tickTimer(now) {
-    if (!appState.powerOn || !appState.coils.T1) {
+    var lesson = currentLesson();
+    var anyTimer = appState.coils.T1 || (lesson.hasCyclicTimers && appState.coils.T2);
+    if (!appState.powerOn || !anyTimer) {
         stopTimerLoop();
         return;
     }
     var dt = (now - (appState.lastTick || now)) / 1000;
     appState.lastTick = now;
 
-    if (!appState.t1TimedOut) {
+    if (!appState.t1TimedOut && appState.coils.T1) {
         appState.elapsedSeconds = Math.min(appState.presetSeconds, appState.elapsedSeconds + dt);
         if (appState.elapsedSeconds >= appState.presetSeconds) {
             appState.t1TimedOut = true;
+            if (lesson.hasCyclicTimers) {
+                appState.elapsedSeconds = 0;
+            }
+            renderApp();
+            return;
+        }
+        updateTimerDomOnly();
+        appState.rafId = requestAnimationFrame(tickTimer);
+    } else if (lesson.hasCyclicTimers && appState.t1TimedOut && appState.coils.T2) {
+        appState.elapsedSeconds = Math.min(appState.presetSeconds, appState.elapsedSeconds + dt);
+        if (appState.elapsedSeconds >= appState.presetSeconds) {
+            appState.t1TimedOut = false;
+            appState.t2TimedOut = false;
+            appState.elapsedSeconds = 0;
             renderApp();
             return;
         }
@@ -4921,12 +8057,38 @@ function renderBanner(sim) {
             text = appState.selectorMode === 'AUTO'
                 ? (sim.coils.T1 ? 'ปั๊มน้ำเริ่มสูบ (AUTO) — T1 กำลังจับเวลารอน้ำไหลเข้า Flow_SW' : 'ปั๊มน้ำกำลังสูบปกติ (AUTO · มีน้ำไหลผ่าน Flow_SW)')
                 : 'ปั๊มน้ำกำลังทำงานปกติ (โหมด MAN)';
+        } else if (sim.motorMode === 'COMP_RUN') {
+            stateAttr = 'RUN';
+            text = appState.selectorMode === 'AUTO'
+                ? 'ปั๊มลมกำลังอัดลมอัตโนมัติ (AUTO · แรงดันต่ำกว่าเกณฑ์ PS ปิด)'
+                : 'ปั๊มลมกำลังทำงานปกติ (โหมด MAN)';
         } else if (sim.motorMode === 'SEQ_M1') {
             stateAttr = 'STAR';
-            text = 'มอเตอร์ตัวที่ 1 (M1) กำลังเดิน — Timer T1 กำลังนับถอยหลังเตรียมสตาร์ท M2';
+            text = currentLesson().hasTimer
+                ? 'มอเตอร์ตัวที่ 1 (M1) กำลังเดิน — Timer T1 กำลังนับถอยหลังเตรียมสตาร์ท M2'
+                : 'มอเตอร์ตัวที่ 1 (M1) กำลังเดิน — อนุญาตให้กด START M2 (S4) ได้แล้ว';
         } else if (sim.motorMode === 'SEQ_BOTH') {
             stateAttr = 'RUN';
             text = 'มอเตอร์ M1 + M2 ทำงานเรียงลำดับครบทั้ง 2 ตัวแล้ว';
+        } else if (sim.motorMode === 'SEQ_STOP_WAIT') {
+            stateAttr = 'STAR';
+            text = 'M2 หยุดแล้ว — M1 กำลังเดินเคลียร์ของและรอ Timer T1 ตัดหยุดตาม';
+        } else if (sim.motorMode === 'SEQ_M2_ONLY') {
+            stateAttr = 'STAR';
+            text = 'มอเตอร์ตัวที่ 2 (M2) กำลังทำงาน';
+        } else if (sim.motorMode === 'PUMP1_RUN') {
+            stateAttr = 'RUN';
+            text = appState.overload2Tripped
+                ? 'ปั๊ม 2 ทริป (F3)! ระบบสลับมาเดินปั๊ม 1 (K1) สำรองอัตโนมัติ'
+                : 'ปั๊มน้ำตัวที่ 1 (K1) กำลังทำงานปกติ';
+        } else if (sim.motorMode === 'PUMP2_RUN') {
+            stateAttr = 'RUN';
+            text = appState.overloadTripped
+                ? 'ปั๊ม 1 ทริป (F2)! ระบบสลับมาเดินปั๊ม 2 (K2) สำรองอัตโนมัติ'
+                : 'ปั๊มน้ำตัวที่ 2 (K2) กำลังทำงานปกติ';
+        } else if (sim.motorMode === 'BRAKING') {
+            stateAttr = 'STAR';
+            text = 'กำลังเบรกมอเตอร์ (K2) — Timer T1 กำลังนับถอยหลังเพื่อตัดเบรกอัตโนมัติ';
         } else if (sim.motorMode === 'JOG') {
             stateAttr = 'STAR';
             text = 'กำลังเดินเครื่องชั่วคราว (JOG / INCHING) — ปล่อยปุ่มเพื่อหยุดทันที';
@@ -4946,6 +8108,14 @@ function renderDiagramToggleBtn() {
     var active = Boolean(appState.showDiagram);
     return '<button type="button" class="diagram-toggle-btn' + (active ? ' is-active' : '') + '" data-toggle-diagram="1" aria-pressed="' + active + '">' +
         (active ? '← กลับไปหน้าปฏิบัติการ' : 'ดูแบบวงจร (Single Line)') +
+    '</button>';
+}
+
+function renderCurrentFlowToggleBtn() {
+    if (appState.showDiagram || appState.boardStyle === 'cabinet') return '';
+    var active = Boolean(appState.showCurrentFlow);
+    return '<button type="button" class="diagram-toggle-btn flow-toggle-btn' + (active ? ' is-active' : '') + '" data-toggle-flow="1" aria-pressed="' + active + '">' +
+        (active ? 'กำลังแสดงทิศทางกระแส' : 'แสดงทิศทางกระแส') +
     '</button>';
 }
 
@@ -5060,7 +8230,7 @@ function renderCabinetLayerBar(lesson, powerWires) {
                 '<button type="button" class="mode-btn" data-cabinet-layer="power" aria-pressed="' + (layer === 'power') + '">เน้นกำลัง 3~</button>' +
                 '<button type="button" class="mode-btn" data-cabinet-layer="control" aria-pressed="' + (layer === 'control') + '">เน้นควบคุม</button>' +
             '</div>' +
-            '<button type="button" class="mini-btn" data-action="autowire-power">เฉลยสายกำลัง 3~</button>' +
+            (appState.teacherMode ? '<button type="button" class="mini-btn" data-action="autowire-power">เฉลยสายกำลัง 3~</button>' : '') +
         '</div>' +
     '</div>';
 }
@@ -5111,7 +8281,7 @@ function renderApprovedRequisitionBar(lesson) {
 
     var chipsHtml = placeable.map(function (c) {
         var isPlaced = Boolean(placedMap[c.id]);
-        var isDoor = c.kind === 'lamp' || c.kind === 'stop' || c.kind === 'start' || c.kind === 'reverse' || c.kind === 'jog' || c.kind === 'selector';
+        var isDoor = c.kind === 'lamp' || c.kind === 'stop' || c.kind === 'start' || c.kind === 'reverse' || c.kind === 'jog' || c.kind === 'selector' || c.kind === 'limit' || c.kind === 'pressure';
         var zoneTag = isDoor ? 'ฝาตู้' : 'ราง DIN';
         var draggableAttr = (!locked && !isPlaced) ? ' draggable="true"' : '';
         var statusText = isPlaced ? 'ติดตั้งแล้ว · คลิกถอด' : ('คลิกหรือลากลง' + zoneTag);
@@ -5245,7 +8415,9 @@ function renderToolRoomHtml(lesson) {
                     '<button type="button" class="primary-btn" data-action="submit-requisition">ยืนยันใบเบิกและนำอุปกรณ์ลงแผง →</button>' +
                     '<div class="cart-sub-actions">' +
                         '<button type="button" class="mini-btn danger" data-action="clear-cart"' + (totalInCart === 0 ? ' disabled' : '') + '>ล้างตะกร้า</button>' +
-                        '<button type="button" class="mini-btn" data-action="teacher-requisition">เฉลยใบเบิก (สำหรับครู)</button>' +
+                        (appState.teacherMode
+                            ? '<button type="button" class="mini-btn" data-action="teacher-requisition">เฉลยใบเบิก (สำหรับครู)</button>'
+                            : '') +
                     '</div>' +
                 '</div>' +
             '</aside>' +
@@ -5260,9 +8432,38 @@ function renderThemeToggleBtn() {
     '</button>';
 }
 
+function renderTeacherToggleBtn() {
+    var on = Boolean(appState.teacherMode);
+    return '<button type="button" class="theme-toggle-btn teacher-toggle-btn' + (on ? ' is-on' : '') + '" data-toggle-teacher="1" aria-pressed="' + on + '" ' +
+        'title="โหมดครู: แสดงปุ่มเฉลยสายและเฉลยใบเบิก (ปิดไว้เมื่อให้นักเรียนใช้งาน)">' +
+        (on ? '🎓 โหมดครู: เปิด' : '🎓 โหมดครู: ปิด') +
+    '</button>';
+}
+
+function renderBackupPanel() {
+    var notice = appState.backupNotice;
+    var noticeHtml = notice
+        ? '<p class="backup-notice ' + (notice.type === 'ok' ? 'is-ok' : 'is-error') + '" role="status">' + escapeHtml(notice.text) + '</p>'
+        : '';
+    return '<section class="home-backup" aria-label="สำรองและนำเข้าความก้าวหน้า">' +
+        '<div class="backup-text">' +
+            '<h3>สำรองความก้าวหน้า</h3>' +
+            '<p>ความก้าวหน้าถูกเก็บในเบราว์เซอร์เครื่องนี้เท่านั้น ส่งออกเป็นไฟล์ .json เพื่อสำรองหรือย้ายไปเครื่องอื่น แล้วนำเข้ากลับเมื่อต้องการ</p>' +
+            noticeHtml +
+        '</div>' +
+        '<div class="backup-actions">' +
+            '<button type="button" class="tool-btn" data-action="export-progress">⬇ ส่งออกความก้าวหน้า (.json)</button>' +
+            '<button type="button" class="tool-btn" data-action="import-progress">⬆ นำเข้าจากไฟล์…</button>' +
+            '<input type="file" id="importProgressInput" class="visually-hidden" accept=".json,application/json" tabindex="-1" aria-hidden="true" data-import-file="1">' +
+        '</div>' +
+    '</section>';
+}
+
 function renderHomeHtml() {
     var categories = getLessonCategories();
-    var passedCount = LESSONS.filter(function (l) { return Boolean(appState.passedLessons[l.id]); }).length;
+    var passCounts = countPassStates(LESSONS, appState.passedLessons);
+    var passedCount = passCounts.own;
+    var assistedNote = passCounts.assisted > 0 ? ' + ใช้เฉลย ' + passCounts.assisted : '';
     var progressPct = LESSONS.length > 0 ? Math.round((passedCount / LESSONS.length) * 100) : 0;
     var visibleLessons = LESSONS.filter(function (l) {
         return appState.categoryFilter === 'ALL' || l.category === appState.categoryFilter;
@@ -5277,13 +8478,16 @@ function renderHomeHtml() {
         }).join('');
 
     var cardsHtml = visibleLessons.map(function (l) {
-        var passed = Boolean(appState.passedLessons[l.id]);
+        var passState = getPassState(appState.passedLessons, l.id);
+        var passed = passState === 'own';
         var wireCount = (appState.wiresByLesson[l.id] || []).length;
         var targetCount = (l.solutionWires || []).length;
         var diffCls = l.difficulty === 'ขั้นสูง' ? 'diff-hard' : (l.difficulty === 'กลาง' ? 'diff-mid' : 'diff-easy');
         var statusBadge = passed
-            ? '<span class="home-status is-pass">✓ ผ่านการตรวจแล้ว</span>'
-            : (wireCount > 0
+            ? '<span class="home-status is-pass">✓ ผ่านด้วยตนเอง</span>'
+            : (passState === 'assisted'
+                ? '<span class="home-status is-assisted" title="วงจรผ่านการตรวจ แต่ใช้เฉลยช่วย ล้างสายแล้วต่อเองเพื่อให้นับเป็นผ่านด้วยตนเอง">◐ ผ่านโดยใช้เฉลยช่วย</span>'
+                : wireCount > 0
                 ? '<span class="home-status is-wip">กำลังต่อสาย (' + wireCount + ' เส้น)</span>'
                 : '<span class="home-status">พร้อมฝึกปฏิบัติ</span>');
 
@@ -5329,9 +8533,10 @@ function renderHomeHtml() {
                     '<p class="subtitle">เลือกใบงานบทเรียนเพื่อเข้าสู่แผงฝึกต่อสายจำลอง 220VAC พร้อมระบบไล่สายไฟ ตรวจลัดวงจร และตรวจให้คะแนนอัตโนมัติ</p>' +
                 '</div>' +
                 '<div class="home-hero-actions">' +
+                    renderTeacherToggleBtn() +
                     renderThemeToggleBtn() +
                     '<div class="home-progress-card">' +
-                        '<div class="home-progress-head"><span>ความก้าวหน้าการฝึก</span><strong class="mono">' + passedCount + ' / ' + LESSONS.length + ' บทเรียน (' + progressPct + '%)</strong></div>' +
+                        '<div class="home-progress-head"><span>ความก้าวหน้าการฝึก</span><strong class="mono">ผ่านเอง ' + passedCount + ' / ' + LESSONS.length + ' บทเรียน (' + progressPct + '%)' + escapeHtml(assistedNote) + '</strong></div>' +
                         '<progress class="timer-progress" max="100" value="' + progressPct + '"></progress>' +
                     '</div>' +
                     '<button type="button" class="primary-btn" data-open-lesson="' + escapeHtml(activeLesson.id) + '">เข้าบทเรียนล่าสุด (' + escapeHtml(activeLesson.shortTitle) + ') →</button>' +
@@ -5347,6 +8552,7 @@ function renderHomeHtml() {
                 '<div class="cat-filter-row" role="group" aria-label="กรองหมวดหมู่บทเรียน">' + categoryPills + '</div>' +
             '</section>' +
             '<section class="home-grid" aria-label="รายการบทเรียน">' + cardsHtml + '</section>' +
+            renderBackupPanel() +
             '<section class="home-guide-strip">' +
                 '<div class="guide-step"><strong>1. ต่อสายและไล่สายง่าย</strong><span>คลิกขั้วต้นทาง → ขั้วปลายทางเพื่อเดินสาย หรือคลิกที่เส้นสายไฟเพื่อไฮไลต์ไล่ดูต้นทาง–ปลายทาง</span></div>' +
                 '<div class="guide-step"><strong>2. จำลองไฟจริง 220VAC &amp; 24VAC</strong><span>เปิดเบรกเกอร์เพื่อกดปุ่ม START/STOP, บิดสวิตช์ MAN/AUTO, จำลองลูกลอย/Flow Switch และโอเวอร์โหลด</span></div>' +
@@ -5362,7 +8568,8 @@ function renderLabHtml() {
     var controls = lesson.controls || {};
 
     var categories = getLessonCategories();
-    var passedCount = LESSONS.filter(function (l) { return Boolean(appState.passedLessons[l.id]); }).length;
+    var labPassCounts = countPassStates(LESSONS, appState.passedLessons);
+    var passedCount = labPassCounts.own;
     var visibleLessons = LESSONS.filter(function (l) {
         return appState.categoryFilter === 'ALL' || l.category === appState.categoryFilter;
     });
@@ -5375,11 +8582,16 @@ function renderLabHtml() {
         }).join('');
 
     var lessonTabs = visibleLessons.map(function (l) {
-        var passed = Boolean(appState.passedLessons[l.id]);
+        var tabPass = getPassState(appState.passedLessons, l.id);
+        var passed = tabPass === 'own';
         return '<button type="button" class="lesson-tab' + (passed ? ' is-passed' : '') + '" data-lesson="' + escapeHtml(l.id) + '" aria-pressed="' + (l.id === lesson.id) + '">' +
             '<span class="lesson-num">' + escapeHtml(l.number || '') + '</span>' +
             '<span class="lesson-name">' + escapeHtml(l.shortTitle) + '</span>' +
-            (passed ? '<span class="lesson-pass-mark" title="ผ่านแล้ว">✓</span>' : '<span class="lesson-diff">' + escapeHtml(l.difficulty || '') + '</span>') +
+            (passed
+                ? '<span class="lesson-pass-mark" title="ผ่านด้วยตนเอง">✓</span>'
+                : (tabPass === 'assisted'
+                    ? '<span class="lesson-pass-mark is-assisted" title="ผ่านโดยใช้เฉลยช่วย">◐</span>'
+                    : '<span class="lesson-diff">' + escapeHtml(l.difficulty || '') + '</span>')) +
             '</button>';
     }).join('');
 
@@ -5389,10 +8601,12 @@ function renderLabHtml() {
 
     var selectorHtml = controls.selector
         ? '<div class="sub-box selector-box">' +
-            '<div class="sub-box-head"><span>สวิตช์เลือกโหมด SE (I-II-III)</span><span class="mono">' + escapeHtml(appState.selectorMode) + '</span></div>' +
+            '<div class="sub-box-head"><span>' + escapeHtml(controls.dutySelectorLabels ? 'สวิตช์เลือกปั๊มหลัก SE (P1 / OFF / P2)' : 'สวิตช์เลือกโหมด SE (I-II-III)') + '</span><span class="mono">' +
+                escapeHtml(controls.dutySelectorLabels ? (appState.selectorMode === 'MAN' ? 'P1' : (appState.selectorMode === 'AUTO' ? 'P2' : 'OFF')) : appState.selectorMode) + '</span></div>' +
             '<div class="selector-row">' +
                 ['MAN', 'OFF', 'AUTO'].map(function (m) {
-                    return '<button type="button" class="sel-btn" data-selector="' + m + '" aria-pressed="' + (appState.selectorMode === m) + '">' + m + '</button>';
+                    var label = controls.dutySelectorLabels ? (m === 'MAN' ? 'P1' : (m === 'AUTO' ? 'P2' : 'OFF')) : m;
+                    return '<button type="button" class="sel-btn" data-selector="' + m + '" aria-pressed="' + (appState.selectorMode === m) + '">' + escapeHtml(label) + '</button>';
                 }).join('') +
             '</div>' +
           '</div>'
@@ -5412,7 +8626,31 @@ function renderLabHtml() {
                 '</button>' +
             '</div>' +
           '</div>'
-        : '';
+        : (controls.limitSwitches
+            ? '<div class="sub-box sensor-box">' +
+                '<div class="sub-box-head"><span>จำลองลิมิตสวิตช์ตัดสุดทาง (Limit Switch)</span><span class="mono">NC 1-2</span></div>' +
+                '<div class="sensor-grid">' +
+                    '<button type="button" class="sensor-btn ' + (appState.ls1Tripped ? 'is-active' : '') + '" data-sensor="ls1Tripped" aria-pressed="' + appState.ls1Tripped + '">' +
+                        '<span>LS1 สุดทาง FWD</span>' +
+                        '<span class="ctrl-sub">' + (appState.ls1Tripped ? 'ชนสุดทาง! (เปิดตัด K1)' : 'ปกติ (ปิดต่อ NC)') + '</span>' +
+                    '</button>' +
+                    '<button type="button" class="sensor-btn ' + (appState.ls2Tripped ? 'is-active' : '') + '" data-sensor="ls2Tripped" aria-pressed="' + appState.ls2Tripped + '">' +
+                        '<span>LS2 สุดทาง REV</span>' +
+                        '<span class="ctrl-sub">' + (appState.ls2Tripped ? 'ชนสุดทาง! (เปิดตัด K2)' : 'ปกติ (ปิดต่อ NC)') + '</span>' +
+                    '</button>' +
+                '</div>' +
+              '</div>'
+            : (controls.pressureSwitch
+                ? '<div class="sub-box sensor-box">' +
+                    '<div class="sub-box-head"><span>จำลองสวิตช์แรงดันถังลม (Pressure Switch)</span><span class="mono">PS · NC 1-2</span></div>' +
+                    '<div class="sensor-grid">' +
+                        '<button type="button" class="sensor-btn ' + (appState.pressureFull ? 'is-active' : '') + '" data-sensor="pressureFull" aria-pressed="' + appState.pressureFull + '">' +
+                            '<span>PS (แรงดันถังลม)</span>' +
+                            '<span class="ctrl-sub">' + (appState.pressureFull ? 'แรงดันเต็ม 8 Bar (เปิดตัดปั๊ม)' : 'แรงดันต่ำ < 5 Bar (ปิดต่อ NC)') + '</span>' +
+                        '</button>' +
+                    '</div>' +
+                  '</div>'
+                : ''));
 
     var timerHtml = (controls.timer || lesson.hasTimer)
         ? '<div class="sub-box">' +
@@ -5432,15 +8670,22 @@ function renderLabHtml() {
             : (controls.twoStation
                 ? '<button type="button" class="ctrl-btn btn-start" data-ctrl="start2"' + (!appState.powerOn || appState.overloadTripped ? ' disabled' : '') + '>START 2 (S4)<span class="ctrl-sub">NO จุดที่ 2</span></button>' +
                   '<button type="button" class="ctrl-btn btn-stop" data-ctrl="stop2"' + (!appState.powerOn ? ' disabled' : '') + '>STOP 2 (S3)<span class="ctrl-sub">NC จุดที่ 2</span></button>'
-                : ''));
+                : (controls.startM2
+                    ? '<button type="button" class="ctrl-btn btn-start" data-ctrl="start2"' + (!appState.powerOn || appState.overloadTripped ? ' disabled' : '') + '>START M2 (S4)<span class="ctrl-sub">NO เครื่องที่ 2</span></button>'
+                    : '')));
 
     var gradeHtml = '';
     if (appState.gradeResult) {
         var g = appState.gradeResult;
         gradeHtml = '<section class="grade-box ' + (g.allPassed ? 'is-pass' : 'is-fail') + '">' +
             '<h3>' + (g.allPassed ? 'ผ่านครบทุกเงื่อนไข! วงจรทำงานถูกต้องปลอดภัย' : 'ผลการตรวจวงจร (ยังมีจุดที่ต้องแก้ไข)') + '</h3>' +
+            (g.allPassed && isAssistedAttempt(lesson.id)
+                ? '<p class="grade-assist-note">บทนี้ใช้เฉลยช่วย จึงยังไม่นับเป็น “ผ่านด้วยตนเอง” — กด “ล้างสายทั้งหมด” แล้วต่อสายเองอีกครั้งเพื่อรับการนับ</p>'
+                : '') +
             '<ul class="grade-list">' + g.checks.map(function (c) {
-                return '<li class="' + (c.pass ? 'pass' : 'fail') + '"><strong>' + (c.pass ? '[ผ่าน] ' : '[แก้] ') + escapeHtml(c.label) + '</strong><span>' + escapeHtml(c.detail) + '</span></li>';
+                var liCls = c.pass ? 'pass' : (c.blocked ? 'blocked' : 'fail');
+                var liTag = c.pass ? '[ผ่าน] ' : (c.blocked ? '[รอ] ' : '[แก้] ');
+                return '<li class="' + liCls + '"><strong>' + liTag + escapeHtml(c.label) + '</strong><span>' + escapeHtml(c.detail) + '</span></li>';
             }).join('') + '</ul></section>';
     }
 
@@ -5453,6 +8698,7 @@ function renderLabHtml() {
         }).join('') +
         '</div>';
 
+    var historyInfo = historyCounts(wiringHistory, lesson.id);
     var wireInspectorHtml = renderWireInspector(lesson, wires, sim);
     var isToolRoomPhase = appState.labMode === 'assembly' && !isRequisitionApproved(lesson);
     var boardBodyHtml = '';
@@ -5467,16 +8713,45 @@ function renderLabHtml() {
         var powerSim = solvePowerCircuit(lesson, powerWires, sim.coils || {}, sim.powerOn);
         var cabinetBarHtml = renderCabinetLayerBar(lesson, powerWires);
         var powerInspectorHtml = appState.boardStyle === 'cabinet' ? renderPowerWireInspector(powerWires, powerSim) : '';
+        var placedForFlow = appState.labMode === 'assembly' ? currentPlacedIds(lesson) : null;
+        var currentFlow = (appState.showCurrentFlow && appState.boardStyle !== 'cabinet')
+            ? computeCurrentFlow(lesson, wires, {
+                powerOn: appState.powerOn,
+                startPressed: appState.startPressed,
+                start2Pressed: appState.start2Pressed,
+                revPressed: appState.revPressed,
+                jogPressed: appState.jogPressed,
+                jogReleasing: appState.jogReleasing,
+                stopPressed: appState.stopPressed,
+                stop2Pressed: appState.stop2Pressed,
+                overloadTripped: appState.overloadTripped,
+                overload2Tripped: appState.overload2Tripped,
+                selectorMode: appState.selectorMode,
+                ls1Tripped: appState.ls1Tripped,
+                ls2Tripped: appState.ls2Tripped,
+                pressureFull: appState.pressureFull,
+                tankLow: appState.tankLow,
+                flowActive: appState.flowActive,
+                t1TimedOut: appState.t1TimedOut,
+                t2TimedOut: appState.t2TimedOut
+            }, sim.coils || {}, placedForFlow, currentActiveFault(lesson))
+            : null;
+        var flowAnimDelay = '-' + ((Date.now() % 1200) / 1000).toFixed(3) + 's';
+        var flowNoteHtml = (appState.showCurrentFlow && appState.boardStyle !== 'cabinet')
+            ? '<div class="flow-note" role="note">หมายเหตุ: ไฟ AC สลับทิศจริง แต่สมมติทิศ <strong>L → โหลด</strong> เพื่อช่วยในการไล่วงจร (วงส้มกะพริบ = ไฟมารอหน้าสัมผัสเปิด · ไม่แสดงแอนิเมชันสาย N)</div>'
+            : '';
         var svgUi = Object.assign({}, appState, {
             selectedTerminal: appState.labMode === 'troubleshoot' ? appState.probedTerminal : appState.selectedTerminal,
             placedComponentIds: currentPlacedIds(lesson),
             powerWires: powerWires,
-            powerSim: powerSim
+            powerSim: powerSim,
+            currentFlow: currentFlow,
+            flowAnimDelay: flowAnimDelay
         });
         var svgHtml = appState.boardStyle === 'cabinet'
             ? renderCabinetSvg(lesson, wires, sim, svgUi)
             : renderWorkbenchSvg(lesson, wires, sim, svgUi);
-        boardBodyHtml = approvedBarHtml + troubleshootHtml + cabinetBarHtml + powerInspectorHtml + wireInspectorHtml + '<div class="svg-wrap">' + svgHtml + '</div>';
+        boardBodyHtml = approvedBarHtml + troubleshootHtml + cabinetBarHtml + powerInspectorHtml + flowNoteHtml + wireInspectorHtml + '<div class="svg-wrap">' + svgHtml + '</div>';
     }
 
     return '<header class="top-bar">' +
@@ -5488,12 +8763,14 @@ function renderLabHtml() {
                 '</div>' +
                 '<div class="lab-header-right">' +
                     renderBanner(sim) +
+                    renderTeacherToggleBtn() +
                     renderThemeToggleBtn() +
                 '</div>' +
             '</div>' +
             '<div class="catalog-bar">' +
                 '<div class="cat-filter-row" role="group" aria-label="หมวดหมู่บทเรียน">' + categoryPills + '</div>' +
-                '<div class="progress-pill">ความก้าวหน้า: <strong class="mono">' + passedCount + ' / ' + LESSONS.length + '</strong> บทเรียน</div>' +
+                '<div class="progress-pill">ผ่านเอง: <strong class="mono">' + passedCount + ' / ' + LESSONS.length + '</strong> บทเรียน' +
+                    (labPassCounts.assisted > 0 ? ' <span class="mono">(+ ใช้เฉลย ' + labPassCounts.assisted + ')</span>' : '') + '</div>' +
             '</div>' +
             '<nav class="lesson-nav" aria-label="เลือกบทเรียน">' + lessonTabs + '</nav>' +
         '</header>' +
@@ -5507,12 +8784,18 @@ function renderLabHtml() {
                     pilotStripHtml +
                     selectorHtml +
                     '<div class="ctrl-grid">' +
-                        '<button type="button" class="ctrl-btn btn-start" data-ctrl="start"' + (!appState.powerOn || appState.overloadTripped ? ' disabled' : '') + '>' +
-                            (lesson.hasReverse ? 'FWD (S2)' : 'START (S2)') + '<span class="ctrl-sub">NO เดินเครื่อง</span></button>' +
+                        (controls.start === false ? '' :
+                            '<button type="button" class="ctrl-btn btn-start" data-ctrl="start"' + (!appState.powerOn || appState.overloadTripped ? ' disabled' : '') + '>' +
+                                (lesson.hasReverse ? 'FWD (S2)' : (controls.startM2 ? 'START M1 (S2)' : 'START (S2)')) + '<span class="ctrl-sub">NO เดินเครื่อง</span></button>') +
                         revBtn +
-                        '<button type="button" class="ctrl-btn btn-stop" data-ctrl="stop"' + (!appState.powerOn ? ' disabled' : '') + '>STOP (S1)<span class="ctrl-sub">NC หยุดเครื่อง</span></button>' +
+                        (controls.stop === false ? '' :
+                            '<button type="button" class="ctrl-btn btn-stop" data-ctrl="stop"' + (!appState.powerOn ? ' disabled' : '') + '>STOP (S1)<span class="ctrl-sub">NC หยุดเครื่อง</span></button>') +
                         '<button type="button" class="ctrl-btn btn-ol ' + (appState.overloadTripped ? 'is-trip' : '') + '" data-ctrl="overload">' +
-                            (appState.overloadTripped ? 'RESET F2' : 'OVERLOAD F2') + '<span class="ctrl-sub">' + (appState.overloadTripped ? 'ทริป! กดรีเซ็ต' : 'ปกติ 95-96') + '</span></button>' +
+                            (appState.overloadTripped ? 'RESET F2' : 'OVERLOAD F2') + '<span class="ctrl-sub">' + (appState.overloadTripped ? 'ทริป! กดรีเซ็ต' : (controls.overload2 ? 'ปั๊ม 1 ปกติ' : 'ปกติ 95-96')) + '</span></button>' +
+                        (controls.overload2
+                            ? '<button type="button" class="ctrl-btn btn-ol ' + (appState.overload2Tripped ? 'is-trip' : '') + '" data-ctrl="overload2">' +
+                                (appState.overload2Tripped ? 'RESET F3' : 'OVERLOAD F3') + '<span class="ctrl-sub">' + (appState.overload2Tripped ? 'ทริป! กดรีเซ็ต' : 'ปั๊ม 2 ปกติ') + '</span></button>'
+                            : '') +
                     '</div>' +
                     sensorsHtml +
                     timerHtml +
@@ -5523,10 +8806,18 @@ function renderLabHtml() {
                         '<span class="leg-item"><span class="swatch sw-cable-live"></span>สายไฟ (L) เปลี่ยนสีอัตโนมัติ</span>' +
                         '<span class="leg-item"><span class="swatch sw-cable-neutral"></span>สายนิวทรัล (N / A2 / X2)</span>' +
                     '</div>' +
+                    (appState.labMode === 'troubleshoot' ? '' :
+                    '<div class="undo-row" role="group" aria-label="เลิกทำและทำซ้ำการเดินสาย">' +
+                        '<button type="button" class="mini-btn" data-action="undo-wiring"' + (historyInfo.undo === 0 ? ' disabled' : '') + ' title="เลิกทำ (Ctrl+Z)">↶ เลิกทำ' + (historyInfo.undo > 0 ? ' (' + historyInfo.undo + ')' : '') + '</button>' +
+                        '<button type="button" class="mini-btn" data-action="redo-wiring"' + (historyInfo.redo === 0 ? ' disabled' : '') + ' title="ทำซ้ำ (Ctrl+Y)">↷ ทำซ้ำ' + (historyInfo.redo > 0 ? ' (' + historyInfo.redo + ')' : '') + '</button>' +
+                    '</div>') +
+                    (appState.editNotice ? '<p class="edit-notice" role="status">' + escapeHtml(appState.editNotice) + '</p>' : '') +
                     '<div class="action-stack">' +
                         '<button type="button" class="primary-btn" data-action="grade">ตรวจวงจรอัตโนมัติ (Grade)</button>' +
                         '<button type="button" class="tool-btn" data-action="hint">ขอคำใบ้ทีละขั้น (' + appState.hintStep + '/' + lesson.hints.length + ')</button>' +
-                        '<button type="button" class="tool-btn" data-action="autowire">เฉลยสายทั้งหมด (Auto-Wire)</button>' +
+                        (appState.teacherMode
+                            ? '<button type="button" class="tool-btn" data-action="autowire" title="โหมดครู: ใส่สายเฉลย (บทนี้จะไม่นับเป็นผ่านด้วยตนเอง)">เฉลยสายทั้งหมด (Auto-Wire)</button>'
+                            : '') +
                         '<button type="button" class="tool-btn danger-outline" data-action="clear">ล้างสายทั้งหมด</button>' +
                     '</div>' +
                     '<div class="hint-box"><strong>คำแนะนำครูช่างไฟฟ้า:</strong><p>' + escapeHtml(hintText) + '</p></div>' +
@@ -5546,6 +8837,7 @@ function renderLabHtml() {
                             renderModeSwitcher() +
                             (appState.showDiagram || isToolRoomPhase ? '' : renderBoardStyleSwitcher()) +
                             renderDiagramToggleBtn() +
+                            (isToolRoomPhase ? '' : renderCurrentFlowToggleBtn()) +
                         '</div>' +
                         (appState.showDiagram || isToolRoomPhase ? '' :
                         '<div class="legend">' +
@@ -5660,16 +8952,22 @@ function deleteSelectedPowerWire() {
 function switchLesson(nextLessonId) {
     appState.lessonId = nextLessonId;
     appState.view = 'lab';
+    appState.backupNotice = null;
     appState.selectedTerminal = null;
     appState.selectedWireIndex = null;
     appState.powerOn = false;
     appState.overloadTripped = false;
+    appState.overload2Tripped = false;
     appState.selectorMode = 'OFF';
+    appState.ls1Tripped = false;
+    appState.ls2Tripped = false;
+    appState.pressureFull = false;
     appState.tankLow = false;
     appState.flowActive = false;
     appState.coils = {};
     appState.elapsedSeconds = 0;
     appState.t1TimedOut = false;
+    appState.t2TimedOut = false;
     appState.hintStep = 0;
     appState.gradeResult = null;
     appState.requisitionFeedback = null;
@@ -5680,9 +8978,94 @@ function switchLesson(nextLessonId) {
     stopTimerLoop();
 }
 
+function exportProgress() {
+    var nowIso = new Date().toISOString();
+    var fileName = formatExportFileName(nowIso);
+    try {
+        var payload = buildProgressExport(JSON.parse(serializePersistedState()), nowIso);
+        var blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+        var url = URL.createObjectURL(blob);
+        var link = document.createElement('a');
+        link.href = url;
+        link.download = fileName;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+        appState.backupNotice = { type: 'ok', text: 'ส่งออกไฟล์ ' + fileName + ' แล้ว (ตรวจในโฟลเดอร์ดาวน์โหลดของเบราว์เซอร์)' };
+    } catch (e) {
+        appState.backupNotice = { type: 'error', text: 'ส่งออกไม่สำเร็จ: เบราว์เซอร์ไม่อนุญาตให้สร้างไฟล์' };
+    }
+}
+
+function resetProgressState() {
+    wiringHistory = createEditHistory();
+    appState.wiresByLesson = createEmptyWiresMap();
+    appState.powerWiresByLesson = createEmptyWiresMap();
+    appState.placedByLesson = createDefaultPlacedMap();
+    appState.cartByLesson = createEmptyCartMap();
+    appState.requisitionApprovedByLesson = {};
+    appState.passedLessons = {};
+    appState.usedSolutionByLesson = {};
+    appState.gradeResult = null;
+    appState.selectedTerminal = null;
+    appState.selectedWireIndex = null;
+    appState.selectedPowerTerminal = null;
+    appState.selectedPowerWireIndex = null;
+    appState.powerOn = false;
+    appState.coils = {};
+}
+
+function importProgressFromText(text, fileName) {
+    var parsed = parseProgressImport(text);
+    if (!parsed.ok) {
+        appState.backupNotice = { type: 'error', text: 'นำเข้าไม่สำเร็จ: ' + parsed.error };
+        return;
+    }
+    var when = parsed.exportedAt ? ' (ส่งออกเมื่อ ' + parsed.exportedAt.slice(0, 10) + ')' : '';
+    if (typeof window !== 'undefined' && typeof window.confirm === 'function' &&
+        !window.confirm('นำเข้าไฟล์ ' + fileName + when + '\nความก้าวหน้าและสายที่ต่อไว้ในเครื่องนี้จะถูกแทนที่ทั้งหมด ดำเนินการต่อหรือไม่?')) {
+        appState.backupNotice = { type: 'error', text: 'ยกเลิกการนำเข้า ข้อมูลเดิมไม่เปลี่ยนแปลง' };
+        return;
+    }
+    var snapshot = serializePersistedState();
+    resetProgressState();
+    if (!applyPersistedStateJson(JSON.stringify(parsed.state))) {
+        applyPersistedStateJson(snapshot);
+        appState.backupNotice = { type: 'error', text: 'นำเข้าไม่สำเร็จ: ข้อมูลในไฟล์ไม่ถูกต้อง (ข้อมูลเดิมยังอยู่ครบ)' };
+        return;
+    }
+    appState.view = 'home';
+    var counts = countPassStates(LESSONS, appState.passedLessons);
+    appState.backupNotice = { type: 'ok', text: 'นำเข้าสำเร็จ: ผ่านเอง ' + counts.own + ' บท, ใช้เฉลย ' + counts.assisted + ' บท' };
+}
+
+function onDocChange(event) {
+    var input = event.target;
+    if (!input || typeof input.matches !== 'function' || !input.matches('[data-import-file]')) return;
+    var file = input.files && input.files[0];
+    if (!file) return;
+    if (file.size > PROGRESS_MAX_IMPORT_CHARS) {
+        appState.backupNotice = { type: 'error', text: 'นำเข้าไม่สำเร็จ: ไฟล์ใหญ่เกินไป (สูงสุดประมาณ 2 MB)' };
+        renderApp();
+        return;
+    }
+    var reader = new FileReader();
+    reader.onload = function () {
+        importProgressFromText(String(reader.result || ''), file.name);
+        renderApp();
+    };
+    reader.onerror = function () {
+        appState.backupNotice = { type: 'error', text: 'นำเข้าไม่สำเร็จ: อ่านไฟล์ไม่ได้' };
+        renderApp();
+    };
+    reader.readAsText(file);
+}
+
 function onDocClick(event) {
     var target = event.target;
     if (!target || !target.closest) return;
+    beginUndoTxn();
 
     if (target.closest('[data-toggle-theme]')) {
         appState.theme = appState.theme === 'light' ? 'dark' : 'light';
@@ -5690,8 +9073,32 @@ function onDocClick(event) {
         return;
     }
 
+    if (target.closest('[data-toggle-teacher]')) {
+        appState.teacherMode = !appState.teacherMode;
+        renderApp();
+        return;
+    }
+
+    var backupBtn = target.closest('[data-action="export-progress"], [data-action="import-progress"]');
+    if (backupBtn) {
+        if (backupBtn.getAttribute('data-action') === 'export-progress') {
+            exportProgress();
+            renderApp();
+        } else {
+            var fileInput = document.getElementById('importProgressInput');
+            if (fileInput) fileInput.click();
+        }
+        return;
+    }
+
     if (target.closest('[data-toggle-diagram]')) {
         appState.showDiagram = !appState.showDiagram;
+        renderApp();
+        return;
+    }
+
+    if (target.closest('[data-toggle-flow]')) {
+        appState.showCurrentFlow = !appState.showCurrentFlow;
         renderApp();
         return;
     }
@@ -5811,6 +9218,9 @@ function onDocClick(event) {
         var key = sensorBtn.getAttribute('data-sensor');
         if (key === 'tankLow') appState.tankLow = !appState.tankLow;
         else if (key === 'flowActive') appState.flowActive = !appState.flowActive;
+        else if (key === 'ls1Tripped') appState.ls1Tripped = !appState.ls1Tripped;
+        else if (key === 'ls2Tripped') appState.ls2Tripped = !appState.ls2Tripped;
+        else if (key === 'pressureFull') appState.pressureFull = !appState.pressureFull;
         renderApp();
         return;
     }
@@ -5839,9 +9249,28 @@ function onDocClick(event) {
     if (actBtn) {
         var act = actBtn.getAttribute('data-action');
         var lesson = currentLesson();
-        if (act === 'clear') {
+        if ((act === 'autowire' || act === 'autowire-power' || act === 'teacher-requisition') && !appState.teacherMode) {
+            return;
+        }
+        if ((act === 'clear' || act === 'clear-board') && countCurrentWireEdits() > 0 &&
+            !confirmAction('ล้างสายที่ต่อไว้ทั้งหมด ' + countCurrentWireEdits() + ' เส้นในบทนี้?\n(เลิกทำได้ด้วยปุ่ม “เลิกทำ” หรือ Ctrl+Z)')) {
+            return;
+        }
+        if (act === 'autowire' || act === 'autowire-power') {
+            recordUndoSnapshot(); // บันทึกก่อนตั้งธง "ใช้เฉลย" เพื่อให้เลิกทำคืนธงได้ด้วย
+        }
+        if (act === 'undo-wiring') {
+            undoWiring();
+        } else if (act === 'redo-wiring') {
+            redoWiring();
+        } else if (act === 'clear') {
+            var clearedCount = countCurrentWireEdits();
             setCurrentWires([]);
             setCurrentPowerWires([]);
+            delete appState.usedSolutionByLesson[lesson.id];
+            if (clearedCount > 0) {
+                appState.editNotice = 'ล้างสาย ' + clearedCount + ' เส้นแล้ว — กด “เลิกทำ” (Ctrl+Z) เพื่อกู้คืน';
+            }
             appState.selectedTerminal = null;
             appState.selectedWireIndex = null;
             appState.selectedPowerTerminal = null;
@@ -5849,6 +9278,7 @@ function onDocClick(event) {
             appState.coils = {};
             appState.gradeResult = null;
         } else if (act === 'autowire') {
+            markSolutionUsed(lesson.id);
             if (appState.labMode === 'assembly') {
                 applyTeacherRequisitionSolution();
             }
@@ -5863,6 +9293,7 @@ function onDocClick(event) {
             appState.selectedPowerWireIndex = null;
             appState.gradeResult = null;
         } else if (act === 'autowire-power') {
+            markSolutionUsed(lesson.id);
             var pSch = getPowerSchemaForLesson(lesson);
             setCurrentPowerWires(pSch.solutionPowerWires.map(function (w) { return Object.assign({}, w); }));
             appState.selectedPowerTerminal = null;
@@ -5879,6 +9310,7 @@ function onDocClick(event) {
         } else if (act === 'clear-cart') {
             clearCart();
         } else if (act === 'teacher-requisition') {
+            markSolutionUsed(lesson.id);
             applyTeacherRequisitionSolution();
         } else if (act === 'reopen-toolroom') {
             reopenToolRoom();
@@ -5899,7 +9331,7 @@ function onDocClick(event) {
                 powerWires: currentPowerWires()
             });
             if (appState.gradeResult.allPassed) {
-                appState.passedLessons[lesson.id] = true;
+                appState.passedLessons[lesson.id] = resolvePassOutcome(appState.passedLessons[lesson.id], isAssistedAttempt(lesson.id));
             }
         } else if (act === 'delete-selected-wire') {
             deleteSelectedWire();
@@ -5921,6 +9353,9 @@ function onDocClick(event) {
         var ctrl = ctrlBtn.getAttribute('data-ctrl');
         if (ctrl === 'overload') {
             appState.overloadTripped = !appState.overloadTripped;
+            renderApp();
+        } else if (ctrl === 'overload2') {
+            appState.overload2Tripped = !appState.overload2Tripped;
             renderApp();
         } else if (ctrl === 'start' && appState.powerOn && !appState.overloadTripped) {
             appState.startPressed = true;
@@ -6007,6 +9442,15 @@ function onDocClick(event) {
 
 function onDocKeyDown(event) {
     if (event.target && (event.target.tagName === 'INPUT' || event.target.tagName === 'TEXTAREA')) return;
+    beginUndoTxn();
+    var lowerKey = typeof event.key === 'string' ? event.key.toLowerCase() : '';
+    if ((event.ctrlKey || event.metaKey) && !event.altKey && appState.view === 'lab' &&
+        (lowerKey === 'z' || lowerKey === 'y')) {
+        event.preventDefault();
+        var changed = (lowerKey === 'y' || event.shiftKey) ? redoWiring() : undoWiring();
+        if (changed) renderApp();
+        return;
+    }
     if (event.key === 'Escape') {
         if (appState.showDiagram) {
             appState.showDiagram = false;
@@ -6107,6 +9551,7 @@ if (typeof document !== 'undefined') {
     document.addEventListener('click', onDocClick);
     document.addEventListener('keydown', onDocKeyDown);
     document.addEventListener('input', onDocInput);
+    document.addEventListener('change', onDocChange);
     document.addEventListener('dragstart', onDocDragStart);
     document.addEventListener('dragover', onDocDragOver);
     document.addEventListener('drop', onDocDrop);

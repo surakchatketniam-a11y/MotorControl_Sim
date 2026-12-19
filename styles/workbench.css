@@ -257,6 +257,58 @@ body {
     background: rgba(56, 189, 248, 0.16);
     color: var(--cyan);
 }
+.home-status.is-assisted {
+    background: rgba(245, 158, 11, 0.18);
+    color: var(--amber);
+}
+.lesson-pass-mark.is-assisted {
+    background: rgba(245, 158, 11, 0.22);
+    color: var(--amber);
+}
+.grade-assist-note {
+    margin: 0 0 8px;
+    padding: 6px 10px;
+    border-radius: 6px;
+    background: rgba(245, 158, 11, 0.16);
+    color: var(--amber);
+    font-size: 12.5px;
+    font-weight: 600;
+}
+
+/* โหมดครู + แผงสำรองความก้าวหน้า */
+.teacher-toggle-btn.is-on {
+    border-color: var(--amber);
+    color: var(--amber);
+}
+.visually-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+}
+.home-backup {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    margin-top: 18px;
+    padding: 16px 20px;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+}
+.home-backup h3 { margin: 0 0 4px; font-size: 15px; color: var(--ink); }
+.home-backup p { margin: 0; font-size: 13px; color: var(--muted); max-width: 70ch; }
+.backup-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.backup-notice { margin-top: 8px !important; font-weight: 600; }
+.backup-notice.is-ok { color: var(--accent) !important; }
+.backup-notice.is-error { color: var(--red) !important; }
 .home-card-title {
     margin: 0 0 8px;
     font-size: 17px;
@@ -723,6 +775,19 @@ body {
 .grade-list li { display: flex; flex-direction: column; padding: 6px 8px; border-radius: 6px; background: var(--surface-2); }
 .grade-list li.pass strong { color: var(--accent); }
 .grade-list li.fail strong { color: var(--red); }
+.grade-list li.blocked strong { color: var(--amber); }
+.undo-row { display: flex; gap: 8px; margin-bottom: 8px; }
+.undo-row .mini-btn { flex: 1; }
+.undo-row .mini-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.edit-notice {
+    margin: 0 0 8px;
+    padding: 6px 10px;
+    border-radius: 6px;
+    background: rgba(56, 189, 248, 0.14);
+    color: var(--cyan);
+    font-size: 12.5px;
+    font-weight: 600;
+}
 .grade-list li span { color: var(--muted); font-size: 12px; }
 
 .board-head {
@@ -1361,14 +1426,39 @@ body {
 .cab-ol-test { fill: #b91c1c; stroke: #fca5a5; stroke-width: 1.2; }
 .cab-ol-test.is-trip { fill: #ef4444; }
 
-.cab-contactor-body { fill: #f8fafc; stroke: #475569; stroke-width: 2; }
+.cab-contactor-body { fill: #e9e2cc; stroke: #6b6347; stroke-width: 2; }
 .cab-contactor-body.is-on { stroke: #10b981; stroke-width: 2.6; }
-.cab-contactor-face { fill: #ffffff; stroke: #cbd5e1; stroke-width: 1.2; }
+.cab-contactor-cap { fill: #d8cfb2; stroke: #a89f80; stroke-width: 1; }
+.cab-contactor-face { fill: #f3eedc; stroke: #c4bb9b; stroke-width: 1.2; }
+.cab-contactor-window { fill: #fbf8ee; stroke: #2b2718; stroke-width: 2; }
+.cab-contactor-armature { fill: #1c1917; stroke: #000000; stroke-width: 1; }
+@media (prefers-reduced-motion: no-preference) {
+    .cab-contactor-armature { transition: transform 0.18s ease-out; }
+}
+.cab-contactor-armature.is-on { transform: translateY(8px); }
 .cab-contactor-win { fill: #334155; stroke: #64748b; stroke-width: 1.2; }
 .cab-contactor-win.is-on { fill: #10b981; stroke: #047857; }
+.cab-contactor-screw-slot {
+    fill: none;
+    stroke: #0f172a;
+    stroke-opacity: 0.65;
+    stroke-width: 1.4;
+    stroke-linecap: round;
+    pointer-events: none;
+}
+.cab-contactor-terminal .wb-term-label {
+    fill: #0f172a;
+    font-size: 11px;
+    font-weight: 700;
+    stroke: #f8fafc;
+    stroke-width: 2px;
+    stroke-linejoin: round;
+    paint-order: stroke;
+}
+.cab-contactor-terminal .wb-term-label.is-traced { fill: #155e75; }
 .cab-aux-block { fill: #e2e8f0; stroke: #475569; stroke-width: 1.6; }
 .cab-aux-block.is-on { fill: #d1fae5; stroke: #10b981; }
-.cab-aux-label { fill: #475569; font-family: var(--font-mono); font-size: 9px; font-weight: 700; pointer-events: none; }
+.cab-aux-label { fill: #475569; font-family: var(--font-mono); font-size: 11px; font-weight: 700; pointer-events: none; }
 
 .cab-relay-socket { fill: #1e293b; stroke: #0f172a; stroke-width: 2; }
 .cab-relay-cover { fill: rgba(148, 163, 184, 0.35); stroke: #cbd5e1; stroke-width: 1.5; }
@@ -1398,18 +1488,18 @@ body {
 .cab-pb-strip.is-no-blue { fill: #2563eb; }
 .cab-pb-strip.is-sel-amber { fill: #d97706; }
 
-.cab-comp-title { fill: #0f172a; font-size: 11.5px; font-weight: 700; pointer-events: none; }
+.cab-comp-title { fill: #0f172a; font-size: 13px; font-weight: 700; pointer-events: none; }
 .cab-comp-title.is-light { fill: #f8fafc; }
-.cab-comp-sub { fill: #475569; font-size: 9.5px; pointer-events: none; }
+.cab-comp-sub { fill: #475569; font-size: 11px; pointer-events: none; }
 .cab-comp-sub.is-light { fill: #cbd5e1; }
-.cab-mini-label { fill: #ffffff; font-family: var(--font-mono); font-size: 9px; font-weight: 700; pointer-events: none; }
+.cab-mini-label { fill: #ffffff; font-family: var(--font-mono); font-size: 11px; font-weight: 700; pointer-events: none; }
 
 .cab-ctrl-wire.color-live { stroke: #ea580c; stroke-width: 2.6; }
 .cab-ctrl-wire.color-neutral { stroke: #0284c7; stroke-width: 2.6; }
 .cab-ctrl-wire.is-live { stroke: #f59e0b; stroke-width: 3.4; }
 .cab-ctrl-wire.is-neutral { stroke: #0ea5e9; stroke-width: 3.2; }
 .cab-screw-pin { fill: #e2e8f0; stroke: #475569; stroke-width: 1.8; }
-.cab-term-label { fill: #0f172a; font-size: 9.5px; font-weight: 700; }
+.cab-term-label { fill: #0f172a; font-size: 11px; font-weight: 700; }
 .cab-term-label.is-on-dark { fill: #f8fafc; }
 .cab-rotor { transform-box: view-box; }
 
@@ -1480,15 +1570,16 @@ body {
 .cab-power-pin.is-short { fill: #ef4444; stroke: #7f1d1d; }
 .cab-power-label {
     fill: #78350f;
-    font-size: 9px;
+    font-size: 11px;
     font-weight: 700;
 }
 .cab-power-label.is-tb {
     fill: #fef3c7;
-    font-size: 10px;
+    font-size: 11.5px;
 }
 .cab-power-label.is-on-dark {
     fill: #fef08a;
+    font-size: 9.5px; /* F2 มีขั้วชิดกัน (~24px) จึงคงขนาดเล็กกว่าอุปกรณ์อื่น */
 }
 .cab-pwr-status {
     fill: var(--amber);
@@ -1879,6 +1970,40 @@ body {
 .wb-wire.is-short { stroke: var(--red); stroke-width: 5; }
 .wb-wire.is-dimmed { opacity: 0.18; }
 .wb-wire-group.is-inactive-run { display: none; }
+.wb-wire-group.is-dimmed-run { opacity: 0.28; }
+.wb-wire-flow, .wb-contact-flow {
+    fill: none;
+    stroke: #fef08a;
+    stroke-width: 2.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    stroke-dasharray: 8 16;
+    pointer-events: none;
+}
+.wb-contact-flow { stroke-width: 2.4; stroke-dasharray: 5 10; }
+.wb-flow-arrow-head { fill: #fef08a; stroke: #92400e; stroke-width: 0.7; }
+.wb-pin-wait-ring {
+    fill: rgba(245, 158, 11, 0.22);
+    stroke: #f59e0b;
+    stroke-width: 2.6;
+    stroke-dasharray: 4 3;
+    pointer-events: none;
+}
+.flow-note {
+    margin: 6px 0 8px;
+    padding: 7px 12px;
+    border-radius: 8px;
+    border: 1px solid rgba(245, 158, 11, 0.45);
+    background: rgba(245, 158, 11, 0.1);
+    color: var(--ink);
+    font-size: 0.85rem;
+    line-height: 1.45;
+}
+.flow-toggle-btn.is-active {
+    border-color: #f59e0b;
+    background: rgba(245, 158, 11, 0.18);
+    color: var(--ink);
+}
 .wb-wire.is-traced { stroke: var(--wb-traced-wire); stroke-width: 5; }
 .wb-wire-group:hover .wb-wire { stroke-width: 5; }
 
@@ -1911,10 +2036,21 @@ body {
 @keyframes spinCW { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
 @keyframes spinCCW { from { transform: rotate(360deg); } to { transform: rotate(0deg); } }
 @keyframes tracePulse { 0%, 100% { stroke-opacity: 1; } 50% { stroke-opacity: 0.45; } }
+@keyframes flowDash { from { stroke-dashoffset: 24; } to { stroke-dashoffset: 0; } }
+@keyframes flowDashShort { from { stroke-dashoffset: 15; } to { stroke-dashoffset: 0; } }
+@keyframes waitPulse { 0%, 100% { stroke-opacity: 1; transform: scale(1); } 50% { stroke-opacity: 0.4; } }
 
 @media (prefers-reduced-motion: no-preference) {
     .spin-slow { animation: spinCW 2.4s linear infinite; }
     .spin-fast { animation: spinCW 0.65s linear infinite; }
     .spin-rev { animation: spinCCW 0.65s linear infinite; }
     .wb-pin-trace-ring { animation: tracePulse 1.2s ease-in-out infinite; }
+    .wb-wire-flow { animation: flowDash 1.2s linear infinite; }
+    .wb-contact-flow { animation: flowDashShort 1.2s linear infinite; }
+    .wb-pin-wait-ring { animation: waitPulse 1.2s ease-in-out infinite; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .wb-wire-flow { stroke-dasharray: none; stroke-opacity: 0.55; }
+    .wb-contact-flow { stroke-dasharray: none; stroke-opacity: 0.7; }
 }

@@ -135,6 +135,21 @@ function renderWorkbenchSvg(lesson, wires, sim, ui) {
         ? ui.selectedWireIndex
         : null;
     var tracedWire = selectedWireIdx !== null ? wires[selectedWireIdx] : null;
+    var showFlow = Boolean(ui && ui.showCurrentFlow && sim.powerOn && !sim.shortCircuit);
+    var flow = showFlow ? (ui.currentFlow || null) : null;
+    var flowDelayStyle = (ui && ui.flowAnimDelay) ? (' style="animation-delay:' + escapeHtml(ui.flowAnimDelay) + '"') : '';
+    var contactFlowMap = {};
+    var waitingTermMap = {};
+    if (flow) {
+        (flow.contactFlows || []).forEach(function (cf) { contactFlowMap[cf.id] = cf; });
+        (flow.waitingNodes || []).forEach(function (wn) { waitingTermMap[wn.termId] = true; });
+    }
+
+    // สัญลักษณ์หัวลูกศรนิ่ง (ใช้เมื่อผู้ใช้เปิด prefers-reduced-motion หรือช่วยชี้ทิศ L -> โหลด)
+    if (showFlow) {
+        parts.push('<defs><marker id="wbFlowArrow" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="4.6" markerHeight="4.6" orient="auto">' +
+            '<path d="M 1 1 L 9 5 L 1 9 z" class="wb-flow-arrow-head"/></marker></defs>');
+    }
 
     // พื้นหลังแผงและรางสายไฟ (DIN Rail + Wire Duct แนวนอนและแนวตั้ง)
     parts.push('<rect x="8" y="8" width="1164" height="564" rx="12" class="wb-board" data-clear-selection="1"/>');
@@ -186,7 +201,11 @@ function renderWorkbenchSvg(lesson, wires, sim, ui) {
         var isCoilOn = isRelay
             ? Boolean(sim.powerOn && c.sensorKey && ui && ui[c.sensorKey])
             : Boolean(sim.coils && sim.coils[c.id]);
-        var isTrip = (c.id === 'F2' && ui.overloadTripped);
+        var isTrip = (c.id === 'F2' && ui.overloadTripped) ||
+            (c.id === 'F3' && ui.overload2Tripped) ||
+            (c.id === 'LS1' && ui.ls1Tripped) ||
+            (c.id === 'LS2' && ui.ls2Tripped) ||
+            (c.id === 'PS' && ui.pressureFull);
         var boxCls = 'wb-comp';
         if (isTrip) boxCls += ' is-trip';
         else if (isCoilOn) boxCls += (c.id === 'K3' || c.id === 'T1' || isRelay) ? ' is-amber' : ' is-green';
@@ -198,6 +217,12 @@ function renderWorkbenchSvg(lesson, wires, sim, ui) {
         if (c.kind === 'selector') {
             var modeNow = (ui && ui.selectorMode) ? ui.selectorMode : 'OFF';
             subText = c.sub + ' · [' + modeNow + ']';
+        } else if (c.id === 'LS1') {
+            subText = ui.ls1Tripped ? 'ชนสุดทาง! (เปิด)' : 'NC 1-2 ปกติ';
+        } else if (c.id === 'LS2') {
+            subText = ui.ls2Tripped ? 'ชนสุดทาง! (เปิด)' : 'NC 1-2 ปกติ';
+        } else if (c.id === 'PS') {
+            subText = ui.pressureFull ? 'แรงดันเต็ม (ตัด)' : 'ลมต่ำ (ต่อ NC)';
         }
 
         parts.push('<rect x="' + c.x + '" y="' + c.y + '" width="' + c.w + '" height="' + c.h + '" rx="8" class="' + boxCls + '"/>');
@@ -226,6 +251,7 @@ function renderWorkbenchSvg(lesson, wires, sim, ui) {
         var rightT = t1.x <= t2.x ? t2 : t1;
         var closed = isContactClosed(ct, {
             overloadTripped: ui.overloadTripped,
+            overload2Tripped: ui.overload2Tripped,
             stopPressed: ui.stopPressed,
             stop2Pressed: ui.stop2Pressed,
             startPressed: ui.startPressed,
@@ -233,9 +259,13 @@ function renderWorkbenchSvg(lesson, wires, sim, ui) {
             revPressed: ui.revPressed,
             jogPressed: ui.jogPressed,
             selectorMode: ui.selectorMode,
+            ls1Tripped: ui.ls1Tripped,
+            ls2Tripped: ui.ls2Tripped,
+            pressureFull: ui.pressureFull,
             flowActive: ui.flowActive,
             tankLow: ui.tankLow,
-            t1TimedOut: ui.t1TimedOut
+            t1TimedOut: ui.t1TimedOut,
+            t2TimedOut: ui.t2TimedOut
         }, sim.coils || {});
         var isTop = leftT.y < 200;
         var stemY = isTop ? (leftT.y - 22) : (leftT.y + 8);
@@ -257,6 +287,14 @@ function renderWorkbenchSvg(lesson, wires, sim, ui) {
                 parts.push('<line x1="' + x2 + '" y1="' + (cy - 5) + '" x2="' + x2 + '" y2="' + (cy + 5) + '" class="wb-contact-stem"/>');
             }
             parts.push('<line x1="' + x1 + '" y1="' + cy + '" x2="' + x2 + '" y2="' + cy + '" class="' + lineCls + '"/>');
+            var cf = contactFlowMap[ct.id];
+            if (showFlow && cf && cf.active) {
+                var fromLeft = cf.from === leftT.id;
+                var fx1 = fromLeft ? leftT.x : rightT.x;
+                var fx2 = fromLeft ? rightT.x : leftT.x;
+                var cFlowD = 'M ' + fx1 + ' ' + stemY + ' L ' + fx1 + ' ' + cy + ' L ' + fx2 + ' ' + cy + ' L ' + fx2 + ' ' + stemY;
+                parts.push('<path d="' + cFlowD + '" class="wb-contact-flow"' + flowDelayStyle + '/>');
+            }
         } else {
             parts.push('<line x1="' + x1 + '" y1="' + cy + '" x2="' + (x2 - 3) + '" y2="' + (cy - 10) + '" class="' + lineCls + '"/>');
         }
@@ -290,6 +328,8 @@ function renderWorkbenchSvg(lesson, wires, sim, ui) {
             (sim.powerOn && !isLive && w.color === 'neutral')
         );
         var isHiddenOnRun = Boolean(sim.powerOn && !isLive && !isNeutral && !isTraced);
+        var wf = (flow && flow.wireFlows && flow.wireFlows[idx]) ? flow.wireFlows[idx] : null;
+        var hasFlow = Boolean(showFlow && wf && wf.active && !isTraced);
         var cls = 'wb-wire';
         if (sim.shortCircuit && isLive) cls += ' is-short';
         else if (isLive) cls += ' is-live';
@@ -298,13 +338,20 @@ function renderWorkbenchSvg(lesson, wires, sim, ui) {
         else cls += ' color-live';
         if (isTraced) cls += ' is-traced';
         if (isDimmed) cls += ' is-dimmed';
-        if (isHiddenOnRun) cls += ' is-inactive-run';
+        if (isHiddenOnRun) cls += showFlow ? ' is-dimmed-run' : ' is-inactive-run';
 
-        // เส้นคลิกกว้าง (hit area) + เส้นแสงรอง (เมื่อเลือกไล่สาย) + เส้นสายไฟจริง
-        parts.push('<g class="wb-wire-group' + (isTraced ? ' is-traced' : '') + (isHiddenOnRun ? ' is-inactive-run' : '') + '" data-select-wire="' + idx + '">' +
+        var flowOverlay = '';
+        if (hasFlow) {
+            var flowD = wf.direction === -1 ? buildWirePath(b, a, idx, lesson) : d;
+            flowOverlay = '<path d="' + flowD + '" class="wb-wire-flow" marker-mid="url(#wbFlowArrow)"' + flowDelayStyle + '/>';
+        }
+
+        // เส้นคลิกกว้าง (hit area) + เส้นแสงรอง (เมื่อเลือกไล่สาย) + เส้นสายไฟจริง + แอนิเมชันทิศทางกระแส
+        parts.push('<g class="wb-wire-group' + (isTraced ? ' is-traced' : '') + (isHiddenOnRun ? (showFlow ? ' is-dimmed-run' : ' is-inactive-run') : '') + '" data-select-wire="' + idx + '">' +
             '<path d="' + d + '" class="wb-wire-hit"/>' +
             (isTraced ? '<path d="' + d + '" class="wb-wire-halo"/>' : '') +
             '<path d="' + d + '" class="' + cls + '"/>' +
+            flowOverlay +
             '<title>คลิกเพื่อไล่สาย ' + escapeHtml(w.from) + ' ↔ ' + escapeHtml(w.to) + '</title>' +
             '</g>');
     });
@@ -324,13 +371,16 @@ function renderWorkbenchSvg(lesson, wires, sim, ui) {
         else if (t.role === 'live') pinCls += ' role-live';
         else if (t.role === 'neutral') pinCls += ' role-neutral';
 
+        var isWaiting = Boolean(showFlow && waitingTermMap[t.id]);
         var labelY = t.y - 13;
         parts.push('<g class="wb-term" data-term="' + escapeHtml(t.id) + '" role="button" tabindex="0" aria-label="ขั้วต่อ ' + escapeHtml(t.id) + '">' +
             '<circle cx="' + t.x + '" cy="' + t.y + '" r="15" class="wb-pin-hit"/>' +
+            (isWaiting ? '<circle cx="' + t.x + '" cy="' + t.y + '" r="12" class="wb-pin-wait-ring"' + flowDelayStyle + '/>' : '') +
             (isSelected ? '<circle cx="' + t.x + '" cy="' + t.y + '" r="13" class="wb-pin-ring"/>' : '') +
             (isTraceEnd ? '<circle cx="' + t.x + '" cy="' + t.y + '" r="14" class="wb-pin-trace-ring"/>' : '') +
             '<circle cx="' + t.x + '" cy="' + t.y + '" r="7" class="' + pinCls + '"/>' +
             '<text x="' + t.x + '" y="' + labelY + '" text-anchor="middle" class="wb-term-label' + (isTraceEnd ? ' is-traced' : '') + '">' + escapeHtml(t.label) + '</text>' +
+            (isWaiting ? '<title>ไฟรออยู่ที่ขั้วนี้ (ติดหน้าสัมผัสเปิด)</title>' : '') +
             '</g>');
     });
 
@@ -366,6 +416,11 @@ function renderWorkbenchSvg(lesson, wires, sim, ui) {
         rotorCls += ' spin-fast';
         motorStatus = 'PUMP RUNNING';
         motorSub = (ui && ui.selectorMode === 'AUTO') ? 'สูบน้ำอัตโนมัติ (AUTO)' : 'สูบน้ำด้วยมือ (MAN)';
+    } else if (sim.motorMode === 'COMP_RUN') {
+        motorCls += ' is-green';
+        rotorCls += ' spin-fast';
+        motorStatus = 'COMPRESSOR RUN';
+        motorSub = (ui && ui.selectorMode === 'AUTO') ? 'อัดลมอัตโนมัติ (AUTO · ลมต่ำ)' : 'อัดลมด้วยมือ (MAN)';
     } else if (sim.motorMode === 'STAR') {
         motorCls += ' is-amber';
         rotorCls += ' spin-slow';
@@ -386,6 +441,31 @@ function renderWorkbenchSvg(lesson, wires, sim, ui) {
         rotorCls += ' spin-fast';
         motorStatus = 'M1 + M2 RUNNING';
         motorSub = 'สายพานทั้ง 2 ตัวทำงานครบ';
+    } else if (sim.motorMode === 'SEQ_STOP_WAIT') {
+        motorCls += ' is-amber';
+        rotorCls += ' spin-slow';
+        motorStatus = 'M2 STOP · M1 WAIT';
+        motorSub = 'กำลังรอ Timer T1 เพื่อหยุด M1';
+    } else if (sim.motorMode === 'SEQ_M2_ONLY') {
+        motorCls += ' is-amber';
+        rotorCls += ' spin-slow';
+        motorStatus = 'M2 ONLY';
+        motorSub = 'M2 ทำงาน · M1 ยังไม่เริ่ม';
+    } else if (sim.motorMode === 'PUMP1_RUN') {
+        motorCls += ' is-green';
+        rotorCls += ' spin-fast';
+        motorStatus = 'PUMP 1 RUNNING';
+        motorSub = ui && ui.overload2Tripped ? 'สำรองแทน P2 (F3 ทริป!)' : 'ปั๊มน้ำตัวที่ 1 กำลังสูบ';
+    } else if (sim.motorMode === 'PUMP2_RUN') {
+        motorCls += ' is-cyan';
+        rotorCls += ' spin-fast';
+        motorStatus = 'PUMP 2 RUNNING';
+        motorSub = ui && ui.overloadTripped ? 'สำรองแทน P1 (F2 ทริป!)' : 'ปั๊มน้ำตัวที่ 2 กำลังสูบ';
+    } else if (sim.motorMode === 'BRAKING') {
+        motorCls += ' is-amber';
+        rotorCls += ' spin-rev';
+        motorStatus = 'BRAKING (K2)';
+        motorSub = 'กำลังเบรกมอเตอร์ · รอ Timer T1 ตัด';
     } else if (sim.motorMode === 'DELTA' || sim.motorMode === 'RUN') {
         motorCls += ' is-green';
         rotorCls += ' spin-fast';

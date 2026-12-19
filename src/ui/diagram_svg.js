@@ -734,6 +734,870 @@ function renderTwoStationDiagram() {
     return buildDiagramFrame('2-Station Start/Stop Control', power, ctrl);
 }
 
+function renderLimitSwitchDiagram() {
+    var power =
+        '<text x="165" y="76" text-anchor="middle" class="sld-rail-label is-live">3~ 380VAC 50Hz (L1, L2, L3)</text>' +
+        sldLine(165, 86, 165, 118, 'sld-power-line') +
+        sldSlash3(165, 92) +
+        sldVContactNO(165, 136, 'MCCB', 'Q1 3P') +
+        sldLine(165, 154, 165, 180, 'sld-power-line') +
+        sldDot(165, 180) +
+        sldLine(108, 180, 222, 180, 'sld-power-line') +
+        sldLine(108, 180, 108, 204, 'sld-power-line') +
+        sldLine(222, 180, 222, 204, 'sld-power-line') +
+        sldVContactNO(108, 222, 'K1', 'FWD') +
+        sldVContactNO(222, 222, 'K2', 'REV (L1↔L3)') +
+        sldLine(108, 240, 108, 266, 'sld-power-line') +
+        sldLine(222, 240, 222, 266, 'sld-power-line') +
+        sldLine(108, 266, 222, 266, 'sld-power-line') +
+        sldDot(165, 266) +
+        sldLine(165, 266, 165, 294, 'sld-power-line') +
+        sldPowerOL(165, 310, 'F2 (OL)') +
+        sldLine(165, 326, 165, 382, 'sld-power-line') +
+        sldSlash3(165, 344) +
+        sldMotor(165, 410, 'มอเตอร์ 3 เฟส', 'FWD / REV + Limit SW');
+
+    var ctrl =
+        // สายเมน F2 -> S1 (STOP)
+        sldLine(385, 72, 385, 84) +
+        sldDot(385, 72) +
+        sldVContactNC(385, 102, 'F2 (OL)', '95-96') +
+        sldLine(385, 120, 385, 134) +
+        sldDot(385, 126) +
+        sldVContactNC(385, 152, 'S1', '1-2 NC') +
+        sldLine(385, 170, 385, 186) +
+        // บัสจ่ายไฟเข้าแขนง FWD (385/465) และ REV (575/655)
+        sldDot(385, 186) +
+        sldLine(385, 186, 655, 186) +
+        // แขนง FWD: S2 || K1(13-14) -> LS1(1-2 NC) -> K2(21-22 NC) -> K1
+        sldLine(385, 186, 385, 198) +
+        sldVContactNO(385, 216, 'S2', 'FWD') +
+        sldLine(465, 186, 465, 198) +
+        sldDot(465, 186) +
+        sldVContactNO(465, 216, 'K1', '13-14') +
+        sldLine(465, 234, 465, 248) +
+        sldLine(385, 248, 465, 248) +
+        sldDot(385, 248) +
+        sldLine(385, 234, 385, 258) +
+        sldVContactNC(385, 276, 'LS1', '1-2 NC') +
+        sldLine(385, 294, 385, 310) +
+        sldVContactNC(385, 328, 'K2', '21-22') +
+        sldLine(385, 346, 385, 372) +
+        sldCoil(385, 388, 'K1', 'FWD') +
+        sldLine(385, 404, 385, 456) +
+        sldDot(385, 456) +
+        // แขนง REV: S3 || K2(13-14) -> LS2(1-2 NC) -> K1(21-22 NC) -> K2
+        sldLine(575, 186, 575, 198) +
+        sldDot(575, 186) +
+        sldVContactNO(575, 216, 'S3', 'REV') +
+        sldLine(655, 186, 655, 198) +
+        sldVContactNO(655, 216, 'K2', '13-14') +
+        sldLine(655, 234, 655, 248) +
+        sldLine(575, 248, 655, 248) +
+        sldDot(575, 248) +
+        sldLine(575, 234, 575, 258) +
+        sldVContactNC(575, 276, 'LS2', '1-2 NC') +
+        sldLine(575, 294, 575, 310) +
+        sldVContactNC(575, 328, 'K1', '21-22') +
+        sldLine(575, 346, 575, 372) +
+        sldCoil(575, 388, 'K2', 'REV') +
+        sldLine(575, 404, 575, 456) +
+        sldDot(575, 456) +
+        // Pilot Lamps: H1 (K1 43-44 || K2 43-44), H2 (K1 31-32 -> K2 31-32), H3 (F2 97-98)
+        sldLine(385, 126, 905, 126) +
+        sldDot(765, 126) +
+        sldLine(765, 126, 765, 224) +
+        sldLine(765, 210, 830, 210) +
+        sldDot(765, 210) +
+        sldLine(830, 210, 830, 224) +
+        sldVContactNO(765, 242, 'K1', '43-44') +
+        sldVContactNO(830, 242, 'K2', '43-44') +
+        sldLine(830, 260, 830, 276) +
+        sldLine(765, 276, 830, 276) +
+        sldDot(765, 276) +
+        sldLine(765, 260, 765, 372) +
+        sldLamp(765, 388, 'H1', 'green', 'RUN') +
+        sldLine(765, 404, 765, 456) +
+        sldDot(765, 456) +
+        sldLine(905, 126, 905, 224) +
+        sldVContactNC(905, 242, 'K1', '31-32') +
+        sldLine(905, 260, 905, 290) +
+        sldVContactNC(905, 308, 'K2', '31-32') +
+        sldLine(905, 326, 905, 372) +
+        sldLamp(905, 388, 'H2', 'red', 'STOP') +
+        sldLine(905, 404, 905, 456) +
+        sldDot(905, 456) +
+        sldLine(1010, 72, 1010, 240) +
+        sldDot(1010, 72) +
+        sldVContactNO(1010, 258, 'F2', '97-98') +
+        sldLine(1010, 276, 1010, 372) +
+        sldLamp(1010, 388, 'H3', 'amber', 'TRIP') +
+        sldLine(1010, 404, 1010, 456) +
+        sldDot(1010, 456);
+
+    return buildDiagramFrame('Forward / Reverse + Limit Switch', power, ctrl);
+}
+
+function renderManualSequentialDiagram() {
+    var power =
+        '<text x="165" y="76" text-anchor="middle" class="sld-rail-label is-live">3~ 380VAC 50Hz (M1 + M2)</text>' +
+        sldLine(165, 86, 165, 118, 'sld-power-line') +
+        sldSlash3(165, 92) +
+        sldVContactNO(165, 136, 'MCCB', 'Q1 3P') +
+        sldLine(165, 154, 165, 180, 'sld-power-line') +
+        sldDot(165, 180) +
+        sldLine(104, 180, 226, 180, 'sld-power-line') +
+        sldLine(104, 180, 104, 212, 'sld-power-line') +
+        sldLine(226, 180, 226, 212, 'sld-power-line') +
+        sldVContactNO(104, 230, 'K1', 'M1') +
+        sldVContactNO(226, 230, 'K2', 'M2') +
+        sldLine(104, 248, 104, 292, 'sld-power-line') +
+        sldPowerOL(104, 308, 'F2') +
+        sldLine(104, 324, 104, 380, 'sld-power-line') +
+        sldLine(226, 248, 226, 380, 'sld-power-line') +
+        sldMotor(104, 410, 'M1', 'เครื่องหลัก') +
+        sldMotor(226, 410, 'M2', 'เครื่องรอง');
+
+    var ctrl =
+        // แขนงหลัก F2 -> S1 -> S2 || K1(13-14) -> K1
+        sldLine(395, 72, 395, 88) +
+        sldDot(395, 72) +
+        sldVContactNC(395, 106, 'F2 (OL)', '95-96') +
+        sldLine(395, 124, 395, 146) +
+        sldDot(395, 134) +
+        sldVContactNC(395, 164, 'S1 (STOP)', '1-2 NC') +
+        sldLine(395, 182, 395, 228) +
+        sldDot(395, 204) +
+        sldLine(395, 204, 575, 204) +
+        sldVContactNO(395, 246, 'S2 (M1)', '3-4 NO') +
+        sldLine(485, 204, 485, 228) +
+        sldDot(485, 204) +
+        sldVContactNO(485, 246, 'K1', '13-14') +
+        sldLine(485, 264, 485, 290) +
+        sldLine(395, 290, 485, 290) +
+        sldDot(395, 290) +
+        sldLine(395, 264, 395, 368) +
+        sldCoil(395, 384, 'K1', 'M1') +
+        sldLine(395, 400, 395, 456) +
+        sldDot(395, 456) +
+        // แขนง M2: K1(43-44 NO) -> S4 || K2(13-14) -> K2
+        sldLine(575, 204, 575, 218) +
+        sldVContactNO(575, 236, 'K1', '43-44 NO') +
+        sldLine(575, 254, 575, 274) +
+        sldDot(575, 266) +
+        sldLine(575, 266, 665, 266) +
+        sldVContactNO(575, 292, 'S4 (M2)', '3-4 NO') +
+        sldLine(665, 266, 665, 274) +
+        sldVContactNO(665, 292, 'K2', '13-14') +
+        sldLine(665, 310, 665, 330) +
+        sldLine(575, 330, 665, 330) +
+        sldDot(575, 330) +
+        sldLine(575, 310, 575, 368) +
+        sldCoil(575, 384, 'K2', 'M2') +
+        sldLine(575, 400, 575, 456) +
+        sldDot(575, 456) +
+        // H1 (RUN)
+        sldLine(395, 344, 775, 344) +
+        sldDot(395, 344) +
+        sldLine(775, 344, 775, 368) +
+        sldLamp(775, 384, 'H1', 'green', 'RUN') +
+        sldLine(775, 400, 775, 456) +
+        sldDot(775, 456) +
+        // H2 (STOP)
+        sldLine(395, 134, 890, 134) +
+        sldLine(890, 134, 890, 240) +
+        sldVContactNC(890, 258, 'K1', '21-22 NC') +
+        sldLine(890, 276, 890, 368) +
+        sldLamp(890, 384, 'H2', 'red', 'STOP') +
+        sldLine(890, 400, 890, 456) +
+        sldDot(890, 456) +
+        // H3 (TRIP)
+        sldLine(1005, 72, 1005, 240) +
+        sldDot(1005, 72) +
+        sldVContactNO(1005, 258, 'F2', '97-98 NO') +
+        sldLine(1005, 276, 1005, 368) +
+        sldLamp(1005, 384, 'H3', 'amber', 'TRIP') +
+        sldLine(1005, 400, 1005, 456) +
+        sldDot(1005, 456);
+
+    return buildDiagramFrame('Manual Sequential Control (M1 → M2)', power, ctrl);
+}
+
+function renderAirCompressorDiagram() {
+    var power =
+        '<text x="165" y="76" text-anchor="middle" class="sld-rail-label is-live">3~ 380VAC 50Hz (L1, L2, L3)</text>' +
+        sldLine(165, 86, 165, 130, 'sld-power-line') +
+        sldSlash3(165, 98) +
+        sldVContactNO(165, 148, 'MCCB', 'Q1 3P') +
+        sldLine(165, 166, 165, 214, 'sld-power-line') +
+        sldVContactNO(165, 232, 'K1 (Comp)', '1-2 / 3-4 / 5-6') +
+        sldLine(165, 250, 165, 294, 'sld-power-line') +
+        sldPowerOL(165, 310, 'F2 (OL)') +
+        sldLine(165, 326, 165, 382, 'sld-power-line') +
+        sldSlash3(165, 344) +
+        sldMotor(165, 410, 'มอเตอร์ปั๊มลม 3~', 'Air Compressor');
+
+    var ctrl =
+        // สายเมน F2 -> SE (MAN / AUTO)
+        sldLine(410, 72, 410, 88) +
+        sldDot(410, 72) +
+        sldVContactNC(410, 106, 'F2 (OL)', '95-96 NC') +
+        sldLine(410, 124, 410, 146) +
+        sldDot(410, 134) +
+        sldLine(410, 146, 610, 146) +
+        sldDot(410, 146) +
+        // แขนง MAN: SE(MAN) -> S1 -> S2 || K1(13-14)
+        sldVContactNO(410, 164, 'SE', 'MAN') +
+        sldLine(410, 182, 410, 198) +
+        sldVContactNC(410, 216, 'S1', '1-2 NC') +
+        sldLine(410, 234, 410, 260) +
+        sldDot(410, 248) +
+        sldLine(410, 248, 505, 248) +
+        sldVContactNO(410, 278, 'S2', '3-4 NO') +
+        sldLine(505, 248, 505, 260) +
+        sldVContactNO(505, 278, 'K1', '13-14 NO') +
+        sldLine(505, 296, 505, 324) +
+        sldLine(410, 324, 725, 324) +
+        sldDot(410, 324) +
+        sldDot(505, 324) +
+        // แขนง AUTO: SE(AUTO) -> PS(1-2 NC) -> K1(A1)
+        sldLine(610, 146, 610, 146) +
+        sldVContactNO(610, 164, 'SE', 'AUTO') +
+        sldLine(610, 182, 610, 260) +
+        sldVContactNC(610, 278, 'PS', '1-2 NC') +
+        sldLine(610, 296, 610, 324) +
+        sldDot(610, 324) +
+        // คอยล์ K1
+        sldLine(410, 296, 410, 368) +
+        sldCoil(410, 384, 'K1', 'Comp') +
+        sldLine(410, 400, 410, 456) +
+        sldDot(410, 456) +
+        // H1 (RUN)
+        sldLine(725, 324, 725, 368) +
+        sldLamp(725, 384, 'H1', 'green', 'RUN') +
+        sldLine(725, 400, 725, 456) +
+        sldDot(725, 456) +
+        // H2 (STOP)
+        sldLine(410, 134, 860, 134) +
+        sldLine(860, 134, 860, 240) +
+        sldVContactNC(860, 258, 'K1', '21-22 NC') +
+        sldLine(860, 276, 860, 368) +
+        sldLamp(860, 384, 'H2', 'red', 'STOP') +
+        sldLine(860, 400, 860, 456) +
+        sldDot(860, 456) +
+        // H3 (TRIP)
+        sldLine(995, 72, 995, 240) +
+        sldDot(995, 72) +
+        sldVContactNO(995, 258, 'F2', '97-98 NO') +
+        sldLine(995, 276, 995, 368) +
+        sldLamp(995, 384, 'H3', 'amber', 'TRIP') +
+        sldLine(995, 400, 995, 456) +
+        sldDot(995, 456);
+
+    return buildDiagramFrame('Air Compressor (MAN / AUTO + Pressure Switch)', power, ctrl);
+}
+
+function renderSeqStopDiagram() {
+    var power =
+        '<text x="165" y="76" text-anchor="middle" class="sld-rail-label is-live">3~ 380VAC 50Hz (M1 + M2)</text>' +
+        sldLine(165, 86, 165, 118, 'sld-power-line') +
+        sldSlash3(165, 92) +
+        sldVContactNO(165, 136, 'MCCB', 'Q1 3P') +
+        sldLine(165, 154, 165, 180, 'sld-power-line') +
+        sldDot(165, 180) +
+        sldLine(104, 180, 226, 180, 'sld-power-line') +
+        sldLine(104, 180, 104, 212, 'sld-power-line') +
+        sldLine(226, 180, 226, 212, 'sld-power-line') +
+        sldVContactNO(104, 230, 'K1', 'M1 หลัก') +
+        sldVContactNO(226, 230, 'K2', 'M2 ป้อน') +
+        sldLine(104, 248, 104, 292, 'sld-power-line') +
+        sldPowerOL(104, 308, 'F2') +
+        sldLine(104, 324, 104, 380, 'sld-power-line') +
+        sldLine(226, 248, 226, 380, 'sld-power-line') +
+        sldMotor(104, 410, 'M1', 'หยุดทีหลัง') +
+        sldMotor(226, 410, 'M2', 'หยุดก่อน');
+
+    var ctrl =
+        // สายเมน F2 -> แขนง K2 (ผ่าน STOP) + แขนง K1/T1 (ตรงจาก F2_96)
+        sldLine(385, 72, 385, 86) +
+        sldDot(385, 72) +
+        sldVContactNC(385, 104, 'F2 (OL)', '95-96') +
+        sldLine(385, 122, 385, 138) +
+        sldDot(385, 130) +
+        sldLine(385, 130, 905, 130) +
+        // K2 (M2 หยุดทันที): S1 -> S2 || K2(13-14) -> K2
+        sldVContactNC(385, 156, 'S1 (STOP)', '1-2 NC') +
+        sldLine(385, 174, 385, 228) +
+        sldDot(385, 200) +
+        sldLine(385, 200, 470, 200) +
+        sldVContactNO(385, 246, 'S2 (START)', '3-4 NO') +
+        sldLine(470, 200, 470, 228) +
+        sldVContactNO(470, 246, 'K2', '13-14') +
+        sldLine(470, 264, 470, 290) +
+        sldLine(385, 290, 470, 290) +
+        sldDot(385, 290) +
+        sldLine(385, 264, 385, 368) +
+        sldCoil(385, 384, 'K2', 'M2') +
+        sldLine(385, 400, 385, 456) +
+        sldDot(385, 456) +
+        // K1 (M1 หยุดทีหลัง): K2(43-44) || K1(13-14) -> T1(15-16 NC) -> K1
+        sldDot(570, 130) +
+        sldLine(570, 130, 570, 194) +
+        sldLine(570, 172, 650, 172) +
+        sldDot(570, 172) +
+        sldLine(650, 172, 650, 194) +
+        sldVContactNO(570, 212, 'K2', '43-44') +
+        sldVContactNO(650, 212, 'K1', '13-14') +
+        sldLine(650, 230, 650, 250) +
+        sldLine(570, 250, 650, 250) +
+        sldDot(570, 250) +
+        sldLine(570, 230, 570, 274) +
+        sldVContactNC(570, 292, 'T1', '15-16 NC') +
+        sldLine(570, 310, 570, 368) +
+        sldCoil(570, 384, 'K1', 'M1') +
+        sldLine(570, 400, 570, 456) +
+        sldDot(570, 456) +
+        // T1 (นับเวลาเมื่อ K1 เดิน && K2 หยุด)
+        sldDot(765, 130) +
+        sldLine(765, 130, 765, 194) +
+        sldVContactNO(765, 212, 'K1', '43-44') +
+        sldLine(765, 230, 765, 274) +
+        sldVContactNC(765, 292, 'K2', '21-22 NC') +
+        sldLine(765, 310, 765, 368) +
+        sldTimerCoil(765, 384, 'T1', 'Delay') +
+        sldLine(765, 400, 765, 456) +
+        sldDot(765, 456) +
+        // H1 (RUN), H2 (STOP), H3 (TRIP)
+        sldLine(570, 344, 860, 344) +
+        sldDot(570, 344) +
+        sldLine(860, 344, 860, 368) +
+        sldLamp(860, 384, 'H1', 'green', 'RUN') +
+        sldLine(860, 400, 860, 456) +
+        sldDot(860, 456) +
+        sldLine(905, 130, 935, 130) +
+        sldLine(935, 130, 935, 240) +
+        sldVContactNC(935, 258, 'K1', '21-22') +
+        sldLine(935, 276, 935, 368) +
+        sldLamp(935, 384, 'H2', 'red', 'STOP') +
+        sldLine(935, 400, 935, 456) +
+        sldDot(935, 456) +
+        sldLine(1015, 72, 1015, 240) +
+        sldDot(1015, 72) +
+        sldVContactNO(1015, 258, 'F2', '97-98') +
+        sldLine(1015, 276, 1015, 368) +
+        sldLamp(1015, 384, 'H3', 'amber', 'TRIP') +
+        sldLine(1015, 400, 1015, 456) +
+        sldDot(1015, 456);
+
+    return buildDiagramFrame('LIFO Stop Sequence (K2 → T1 → K1)', power, ctrl);
+}
+
+function renderAutoCyclicDiagram() {
+    var power =
+        '<text x="165" y="76" text-anchor="middle" class="sld-rail-label is-live">3~ 380VAC 50Hz (L1, L2, L3)</text>' +
+        sldLine(165, 86, 165, 118, 'sld-power-line') +
+        sldSlash3(165, 92) +
+        sldVContactNO(165, 136, 'MCCB', 'Q1 3P') +
+        sldLine(165, 154, 165, 180, 'sld-power-line') +
+        sldDot(165, 180) +
+        sldLine(108, 180, 222, 180, 'sld-power-line') +
+        sldLine(108, 180, 108, 204, 'sld-power-line') +
+        sldLine(222, 180, 222, 204, 'sld-power-line') +
+        sldVContactNO(108, 222, 'K1', 'FWD') +
+        sldVContactNO(222, 222, 'K2', 'REV (L1↔L3)') +
+        sldLine(108, 240, 108, 266, 'sld-power-line') +
+        sldLine(222, 240, 222, 266, 'sld-power-line') +
+        sldLine(108, 266, 222, 266, 'sld-power-line') +
+        sldDot(165, 266) +
+        sldLine(165, 266, 165, 294, 'sld-power-line') +
+        sldPowerOL(165, 310, 'F2 (OL)') +
+        sldLine(165, 326, 165, 382, 'sld-power-line') +
+        sldSlash3(165, 344) +
+        sldMotor(165, 410, 'มอเตอร์ 3~ Cyclic', 'Auto FWD / REV');
+
+    var ctrl =
+        // R1 (Run Latch Relay)
+        sldLine(380, 72, 380, 86) +
+        sldDot(380, 72) +
+        sldVContactNC(380, 104, 'F2', '95-96') +
+        sldLine(380, 122, 380, 138) +
+        sldDot(380, 130) +
+        sldVContactNC(380, 156, 'S1', '1-2 NC') +
+        sldLine(380, 174, 380, 212) +
+        sldDot(380, 194) +
+        sldLine(380, 194, 456, 194) +
+        sldVContactNO(380, 230, 'S2', '3-4 NO') +
+        sldLine(456, 194, 456, 212) +
+        sldVContactNO(456, 230, 'R1', '13-14') +
+        sldLine(456, 248, 456, 270) +
+        sldLine(380, 270, 456, 270) +
+        sldDot(380, 270) +
+        sldLine(380, 248, 380, 368) +
+        sldCoil(380, 384, 'R1', 'RUN') +
+        sldLine(380, 400, 380, 456) +
+        sldDot(380, 456) +
+        // บัส R1_A1 -> T1 (รีเซ็ตด้วย T2 NC), K1 (FWD), K2+T2 (REV)
+        sldLine(380, 326, 860, 326) +
+        sldDot(380, 326) +
+        sldLine(540, 194, 800, 194) +
+        sldLine(540, 194, 540, 326) +
+        sldDot(540, 326) +
+        // T1: T2(15-16 NC) -> T1(A1)
+        sldLine(540, 194, 540, 212) +
+        sldVContactNC(540, 230, 'T2', '15-16') +
+        sldLine(540, 248, 540, 368) +
+        sldTimerCoil(540, 384, 'T1', 'FWD') +
+        sldLine(540, 400, 540, 456) +
+        sldDot(540, 456) +
+        // K1 (FWD): T1(15-16 NC) -> K2(21-22 NC) -> K1
+        sldLine(640, 194, 640, 212) +
+        sldDot(640, 194) +
+        sldVContactNC(640, 230, 'T1', '15-16') +
+        sldLine(640, 248, 640, 276) +
+        sldVContactNC(640, 294, 'K2', '21-22') +
+        sldLine(640, 312, 640, 368) +
+        sldCoil(640, 384, 'K1', 'FWD') +
+        sldLine(640, 400, 640, 456) +
+        sldDot(640, 456) +
+        // K2 (REV) + T2: T1(15-18 NO) -> K1(21-22 NC) -> K2 || T2
+        sldLine(740, 194, 740, 212) +
+        sldDot(740, 194) +
+        sldVContactNO(740, 230, 'T1', '15-18') +
+        sldLine(740, 248, 740, 276) +
+        sldVContactNC(740, 294, 'K1', '21-22') +
+        sldLine(740, 312, 740, 368) +
+        sldCoil(740, 384, 'K2', 'REV') +
+        sldLine(740, 400, 740, 456) +
+        sldDot(740, 456) +
+        sldLine(740, 344, 825, 344) +
+        sldDot(740, 344) +
+        sldLine(825, 344, 825, 368) +
+        sldTimerCoil(825, 384, 'T2', 'REV') +
+        sldLine(825, 400, 825, 456) +
+        sldDot(825, 456) +
+        // H1 (RUN), H2 (STOP), H3 (TRIP)
+        sldLine(860, 326, 905, 326) +
+        sldLine(905, 326, 905, 368) +
+        sldLamp(905, 384, 'H1', 'green', 'RUN') +
+        sldLine(905, 400, 905, 456) +
+        sldDot(905, 456) +
+        sldLine(380, 130, 975, 130) +
+        sldLine(975, 130, 975, 240) +
+        sldVContactNC(975, 258, 'R1', '21-22') +
+        sldLine(975, 276, 975, 368) +
+        sldLamp(975, 384, 'H2', 'red', 'STOP') +
+        sldLine(975, 400, 975, 456) +
+        sldDot(975, 456) +
+        sldLine(1035, 72, 1035, 240) +
+        sldDot(1035, 72) +
+        sldVContactNO(1035, 258, 'F2', '97-98') +
+        sldLine(1035, 276, 1035, 368) +
+        sldLamp(1035, 384, 'H3', 'amber', 'TRIP') +
+        sldLine(1035, 400, 1035, 456) +
+        sldDot(1035, 456);
+
+    return buildDiagramFrame('Auto FWD/REV Cyclic (T1 & T2)', power, ctrl);
+}
+
+function renderDutyStandbyDiagram() {
+    var power =
+        '<text x="165" y="76" text-anchor="middle" class="sld-rail-label is-live">3~ 380VAC 50Hz (Pump 1 + 2)</text>' +
+        sldLine(165, 86, 165, 118, 'sld-power-line') +
+        sldSlash3(165, 92) +
+        sldVContactNO(165, 136, 'MCCB', 'Q1 3P') +
+        sldLine(165, 154, 165, 180, 'sld-power-line') +
+        sldDot(165, 180) +
+        sldLine(104, 180, 226, 180, 'sld-power-line') +
+        sldLine(104, 180, 104, 212, 'sld-power-line') +
+        sldLine(226, 180, 226, 212, 'sld-power-line') +
+        sldVContactNO(104, 230, 'K1', 'Pump 1') +
+        sldVContactNO(226, 230, 'K2', 'Pump 2') +
+        sldLine(104, 248, 104, 292, 'sld-power-line') +
+        sldPowerOL(104, 308, 'F2') +
+        sldLine(104, 324, 104, 380, 'sld-power-line') +
+        sldLine(226, 248, 226, 292, 'sld-power-line') +
+        sldPowerOL(226, 308, 'F3') +
+        sldLine(226, 324, 226, 380, 'sld-power-line') +
+        sldMotor(104, 410, 'P1', 'Pump 1') +
+        sldMotor(226, 410, 'P2', 'Pump 2');
+
+    var ctrl =
+        // R1 (F2 Trip) & R2 (F3 Trip)
+        sldLine(380, 72, 380, 174) +
+        sldDot(380, 72) +
+        sldVContactNO(380, 192, 'F2', '97-98') +
+        sldLine(380, 210, 380, 368) +
+        sldCoil(380, 384, 'R1', 'OL1') +
+        sldLine(380, 400, 380, 456) +
+        sldDot(380, 456) +
+        sldLine(465, 72, 465, 174) +
+        sldDot(465, 72) +
+        sldVContactNO(465, 192, 'F3', '97-98') +
+        sldLine(465, 210, 465, 368) +
+        sldCoil(465, 384, 'R2', 'OL2') +
+        sldLine(465, 400, 465, 456) +
+        sldDot(465, 456) +
+        // Duty / Standby Selector SE (P1 / OFF / P2)
+        sldLine(565, 72, 565, 140) +
+        sldDot(565, 72) +
+        sldLine(565, 140, 705, 140) +
+        sldVContactNO(565, 160, 'SE', 'P1') +
+        sldVContactNO(705, 160, 'SE', 'P2') +
+        // Cross failover R2(13-14 NO) -> R1(21-22 NC) -> K1
+        sldLine(565, 178, 565, 274) +
+        sldVContactNC(565, 292, 'R1', '21-22') +
+        sldLine(565, 310, 565, 368) +
+        sldCoil(565, 384, 'K1', 'Pump 1') +
+        sldLine(565, 400, 565, 456) +
+        sldDot(565, 456) +
+        // Cross failover R1(13-14 NO) -> R2(21-22 NC) -> K2
+        sldLine(705, 178, 705, 274) +
+        sldVContactNC(705, 292, 'R2', '21-22') +
+        sldLine(705, 310, 705, 368) +
+        sldCoil(705, 384, 'K2', 'Pump 2') +
+        sldLine(705, 400, 705, 456) +
+        sldDot(705, 456) +
+        // Failover diagonals (simplified orthogonals)
+        sldLine(565, 210, 645, 210) +
+        sldDot(565, 210) +
+        sldVContactNO(645, 228, 'R1', '13-14') +
+        sldLine(645, 246, 705, 246) +
+        sldDot(705, 246) +
+        // Lamps: H1 (RUN), H2 (STOP), H3 (OL1), H4 (OL2)
+        sldLine(825, 72, 825, 240) +
+        sldDot(825, 72) +
+        sldVContactNO(825, 258, 'K1||K2', '43-44') +
+        sldLine(825, 276, 825, 368) +
+        sldLamp(825, 384, 'H1', 'green', 'RUN') +
+        sldLine(825, 400, 825, 456) +
+        sldDot(825, 456) +
+        sldLine(910, 72, 910, 240) +
+        sldDot(910, 72) +
+        sldVContactNC(910, 258, 'K1+K2', '21-22') +
+        sldLine(910, 276, 910, 368) +
+        sldLamp(910, 384, 'H2', 'red', 'STOP') +
+        sldLine(910, 400, 910, 456) +
+        sldDot(910, 456) +
+        sldLine(995, 72, 995, 240) +
+        sldDot(995, 72) +
+        sldVContactNO(995, 258, 'R1/R2', 'OL1/2') +
+        sldLine(995, 276, 995, 368) +
+        sldLamp(995, 384, 'H3/H4', 'amber', 'TRIP') +
+        sldLine(995, 400, 995, 456) +
+        sldDot(995, 456);
+
+    return buildDiagramFrame('Duty / Standby Pump (Auto Failover)', power, ctrl);
+}
+
+function renderFwdRevPbDiagram() {
+    var power =
+        '<text x="165" y="76" text-anchor="middle" class="sld-rail-label is-live">3~ 380VAC 50Hz (L1, L2, L3)</text>' +
+        sldLine(165, 86, 165, 118, 'sld-power-line') +
+        sldSlash3(165, 92) +
+        sldVContactNO(165, 136, 'MCCB', 'Q1 3P') +
+        sldLine(165, 154, 165, 180, 'sld-power-line') +
+        sldDot(165, 180) +
+        sldLine(108, 180, 222, 180, 'sld-power-line') +
+        sldLine(108, 180, 108, 204, 'sld-power-line') +
+        sldLine(222, 180, 222, 204, 'sld-power-line') +
+        sldVContactNO(108, 222, 'K1', 'FWD') +
+        sldVContactNO(222, 222, 'K2', 'REV (L1↔L3)') +
+        sldLine(108, 240, 108, 266, 'sld-power-line') +
+        sldLine(222, 240, 222, 266, 'sld-power-line') +
+        sldLine(108, 266, 222, 266, 'sld-power-line') +
+        sldDot(165, 266) +
+        sldLine(165, 266, 165, 294, 'sld-power-line') +
+        sldPowerOL(165, 310, 'F2 (OL)') +
+        sldLine(165, 326, 165, 382, 'sld-power-line') +
+        sldSlash3(165, 344) +
+        sldMotor(165, 410, 'มอเตอร์ 3 เฟส', 'PB + Elec Interlock');
+
+    var ctrl =
+        sldLine(385, 72, 385, 84) +
+        sldDot(385, 72) +
+        sldVContactNC(385, 102, 'F2 (OL)', '95-96') +
+        sldLine(385, 120, 385, 134) +
+        sldDot(385, 126) +
+        sldVContactNC(385, 152, 'S1 (STOP)', '1-2 NC') +
+        sldLine(385, 170, 385, 186) +
+        sldDot(385, 186) +
+        sldLine(385, 186, 575, 186) +
+        // FWD: S3(1-2 NC) -> S2(3-4 NO)||K1(13-14) -> K2(21-22 NC) -> K1
+        sldVContactNC(385, 208, 'S3', '1-2 NC') +
+        sldLine(385, 226, 385, 240) +
+        sldDot(385, 234) +
+        sldLine(385, 234, 465, 234) +
+        sldVContactNO(385, 258, 'S2', '3-4 NO') +
+        sldLine(465, 234, 465, 240) +
+        sldVContactNO(465, 258, 'K1', '13-14') +
+        sldLine(465, 276, 465, 290) +
+        sldLine(385, 290, 465, 290) +
+        sldDot(385, 290) +
+        sldLine(385, 276, 385, 310) +
+        sldVContactNC(385, 328, 'K2', '21-22') +
+        sldLine(385, 346, 385, 372) +
+        sldCoil(385, 388, 'K1', 'FWD') +
+        sldLine(385, 404, 385, 456) +
+        sldDot(385, 456) +
+        // REV: S2(1-2 NC) -> S3(3-4 NO)||K2(13-14) -> K1(21-22 NC) -> K2
+        sldVContactNC(575, 208, 'S2', '1-2 NC') +
+        sldLine(575, 226, 575, 240) +
+        sldDot(575, 234) +
+        sldLine(575, 234, 655, 234) +
+        sldVContactNO(575, 258, 'S3', '3-4 NO') +
+        sldLine(655, 234, 655, 240) +
+        sldVContactNO(655, 258, 'K2', '13-14') +
+        sldLine(655, 276, 655, 290) +
+        sldLine(575, 290, 655, 290) +
+        sldDot(575, 290) +
+        sldLine(575, 276, 575, 310) +
+        sldVContactNC(575, 328, 'K1', '21-22') +
+        sldLine(575, 346, 575, 372) +
+        sldCoil(575, 388, 'K2', 'REV') +
+        sldLine(575, 404, 575, 456) +
+        sldDot(575, 456) +
+        // H1, H2, H3
+        sldLine(385, 126, 905, 126) +
+        sldDot(765, 126) +
+        sldLine(765, 126, 765, 224) +
+        sldLine(765, 210, 830, 210) +
+        sldDot(765, 210) +
+        sldLine(830, 210, 830, 224) +
+        sldVContactNO(765, 242, 'K1', '43-44') +
+        sldVContactNO(830, 242, 'K2', '43-44') +
+        sldLine(830, 260, 830, 276) +
+        sldLine(765, 276, 830, 276) +
+        sldDot(765, 276) +
+        sldLine(765, 260, 765, 372) +
+        sldLamp(765, 388, 'H1', 'green', 'RUN') +
+        sldLine(765, 404, 765, 456) +
+        sldDot(765, 456) +
+        sldLine(905, 126, 905, 224) +
+        sldVContactNC(905, 242, 'K1', '31-32') +
+        sldLine(905, 260, 905, 290) +
+        sldVContactNC(905, 308, 'K2', '31-32') +
+        sldLine(905, 326, 905, 372) +
+        sldLamp(905, 388, 'H2', 'red', 'STOP') +
+        sldLine(905, 404, 905, 456) +
+        sldDot(905, 456) +
+        sldLine(1010, 72, 1010, 240) +
+        sldDot(1010, 72) +
+        sldVContactNO(1010, 258, 'F2', '97-98') +
+        sldLine(1010, 276, 1010, 372) +
+        sldLamp(1010, 388, 'H3', 'amber', 'TRIP') +
+        sldLine(1010, 404, 1010, 456) +
+        sldDot(1010, 456);
+
+    return buildDiagramFrame('Pushbutton + Electrical Interlock FWD/REV', power, ctrl);
+}
+
+function renderDcBrakeDiagram() {
+    var power =
+        '<text x="165" y="76" text-anchor="middle" class="sld-rail-label is-live">3~ 380VAC 50Hz (L1, L2, L3)</text>' +
+        sldLine(165, 86, 165, 118, 'sld-power-line') +
+        sldSlash3(165, 92) +
+        sldVContactNO(165, 136, 'MCCB', 'Q1 3P') +
+        sldLine(165, 154, 165, 180, 'sld-power-line') +
+        sldDot(165, 180) +
+        sldLine(108, 180, 222, 180, 'sld-power-line') +
+        sldLine(108, 180, 108, 204, 'sld-power-line') +
+        sldLine(222, 180, 222, 204, 'sld-power-line') +
+        sldVContactNO(108, 222, 'K1', 'RUN') +
+        sldVContactNO(222, 222, 'K2', 'BRAKE') +
+        sldLine(108, 240, 108, 266, 'sld-power-line') +
+        sldLine(222, 240, 222, 266, 'sld-power-line') +
+        sldLine(108, 266, 222, 266, 'sld-power-line') +
+        sldDot(165, 266) +
+        sldLine(165, 266, 165, 294, 'sld-power-line') +
+        sldPowerOL(165, 310, 'F2 (OL)') +
+        sldLine(165, 326, 165, 382, 'sld-power-line') +
+        sldSlash3(165, 344) +
+        sldMotor(165, 410, 'มอเตอร์ 3~ + เบรก', 'Timed Braking');
+
+    var ctrl =
+        sldLine(385, 72, 385, 86) +
+        sldDot(385, 72) +
+        sldVContactNC(385, 104, 'F2 (OL)', '95-96') +
+        sldLine(385, 122, 385, 138) +
+        sldDot(385, 130) +
+        sldLine(385, 130, 905, 130) +
+        // K1 RUN branch
+        sldVContactNC(385, 156, 'S1 (STOP)', '1-2 NC') +
+        sldLine(385, 174, 385, 212) +
+        sldDot(385, 194) +
+        sldLine(385, 194, 465, 194) +
+        sldVContactNO(385, 230, 'S2', '3-4 NO') +
+        sldLine(465, 194, 465, 212) +
+        sldVContactNO(465, 230, 'K1', '13-14') +
+        sldLine(465, 248, 465, 270) +
+        sldLine(385, 270, 465, 270) +
+        sldDot(385, 270) +
+        sldLine(385, 248, 385, 300) +
+        sldVContactNC(385, 318, 'K2', '21-22') +
+        sldLine(385, 336, 385, 368) +
+        sldCoil(385, 384, 'K1', 'RUN') +
+        sldLine(385, 400, 385, 456) +
+        sldDot(385, 456) +
+        // K2 BRAKE + T1 branch
+        sldDot(575, 130) +
+        sldLine(575, 130, 575, 194) +
+        sldDot(575, 194) +
+        sldLine(575, 194, 655, 194) +
+        sldVContactNO(575, 212, 'S1 (BRK)', '3-4 NO') +
+        sldVContactNO(655, 212, 'K2', '13-14') +
+        sldLine(655, 230, 655, 248) +
+        sldLine(575, 248, 655, 248) +
+        sldDot(575, 248) +
+        sldLine(575, 230, 575, 256) +
+        sldVContactNC(575, 274, 'T1', '15-16') +
+        sldLine(575, 292, 575, 300) +
+        sldVContactNC(575, 318, 'K1', '21-22') +
+        sldLine(575, 336, 575, 368) +
+        sldCoil(575, 384, 'K2', 'BRK') +
+        sldLine(575, 400, 575, 456) +
+        sldDot(575, 456) +
+        sldLine(575, 348, 685, 348) +
+        sldDot(575, 348) +
+        sldLine(685, 348, 685, 368) +
+        sldTimerCoil(685, 384, 'T1', 'Brake') +
+        sldLine(685, 400, 685, 456) +
+        sldDot(685, 456) +
+        // H1, H2, H3
+        sldLine(385, 352, 805, 352) +
+        sldDot(385, 352) +
+        sldLine(805, 352, 805, 368) +
+        sldLamp(805, 384, 'H1', 'green', 'RUN') +
+        sldLine(805, 400, 805, 456) +
+        sldDot(805, 456) +
+        sldLine(905, 130, 905, 224) +
+        sldVContactNC(905, 242, 'K1', '31-32') +
+        sldLine(905, 260, 905, 290) +
+        sldVContactNC(905, 308, 'K2', '31-32') +
+        sldLine(905, 326, 905, 368) +
+        sldLamp(905, 384, 'H2', 'red', 'STOP') +
+        sldLine(905, 400, 905, 456) +
+        sldDot(905, 456) +
+        sldLine(1010, 72, 1010, 240) +
+        sldDot(1010, 72) +
+        sldVContactNO(1010, 258, 'F2', '97-98') +
+        sldLine(1010, 276, 1010, 368) +
+        sldLamp(1010, 384, 'H3', 'amber', 'TRIP') +
+        sldLine(1010, 400, 1010, 456) +
+        sldDot(1010, 456);
+
+    return buildDiagramFrame('Motor Braking (Timer-Controlled)', power, ctrl);
+}
+
+function renderFwdRevSdDiagram() {
+    var power =
+        '<text x="165" y="76" text-anchor="middle" class="sld-rail-label is-live">3~ 380VAC (FWD/REV + Y-Δ)</text>' +
+        sldLine(165, 86, 165, 118, 'sld-power-line') +
+        sldSlash3(165, 92) +
+        sldVContactNO(165, 136, 'MCCB', 'Q1 3P') +
+        sldLine(165, 154, 165, 178, 'sld-power-line') +
+        sldDot(165, 178) +
+        sldLine(108, 178, 222, 178, 'sld-power-line') +
+        sldVContactNO(108, 206, 'K1', 'FWD') +
+        sldVContactNO(222, 206, 'K2', 'REV') +
+        sldLine(108, 224, 108, 246, 'sld-power-line') +
+        sldLine(222, 224, 222, 246, 'sld-power-line') +
+        sldLine(108, 246, 222, 246, 'sld-power-line') +
+        sldDot(165, 246) +
+        sldLine(165, 246, 165, 272, 'sld-power-line') +
+        sldPowerOL(165, 288, 'F2') +
+        sldLine(165, 304, 165, 382, 'sld-power-line') +
+        sldLine(165, 336, 232, 336, 'sld-power-line') +
+        sldVContactNO(232, 358, 'K4/K3', 'Δ / Y') +
+        sldMotor(165, 410, 'มอเตอร์ 6 ขั้ว', 'FWD/REV + Y-Δ');
+
+    var ctrl =
+        // K1/K2 FWD/REV with NC Interlock
+        sldLine(380, 72, 380, 84) +
+        sldDot(380, 72) +
+        sldVContactNC(380, 102, 'F2', '95-96') +
+        sldLine(380, 120, 380, 134) +
+        sldDot(380, 126) +
+        sldLine(380, 126, 940, 126) +
+        sldVContactNC(380, 152, 'S1', '1-2 NC') +
+        sldLine(380, 170, 380, 186) +
+        sldDot(380, 186) +
+        sldLine(380, 186, 560, 186) +
+        sldVContactNO(380, 220, 'S2', 'FWD') +
+        sldLine(445, 186, 445, 202) +
+        sldVContactNO(445, 220, 'K1', '13-14') +
+        sldLine(445, 238, 445, 254) +
+        sldLine(380, 254, 445, 254) +
+        sldDot(380, 254) +
+        sldLine(380, 238, 380, 300) +
+        sldVContactNC(380, 318, 'K2', '21-22') +
+        sldLine(380, 336, 380, 368) +
+        sldCoil(380, 384, 'K1', 'FWD') +
+        sldLine(380, 400, 380, 456) +
+        sldDot(380, 456) +
+        sldVContactNO(505, 220, 'S3', 'REV') +
+        sldLine(560, 186, 560, 202) +
+        sldVContactNO(560, 220, 'K2', '13-14') +
+        sldLine(560, 238, 560, 254) +
+        sldLine(505, 254, 560, 254) +
+        sldDot(505, 254) +
+        sldLine(505, 186, 505, 202) +
+        sldLine(505, 238, 505, 300) +
+        sldVContactNC(505, 318, 'K1', '21-22') +
+        sldLine(505, 336, 505, 368) +
+        sldCoil(505, 384, 'K2', 'REV') +
+        sldLine(505, 400, 505, 456) +
+        sldDot(505, 456) +
+        // K1(43-44)||K2(43-44) -> T1 + K3 (Star) + K4 (Delta)
+        sldDot(645, 126) +
+        sldLine(645, 126, 645, 162) +
+        sldVContactNO(645, 180, 'K1||K2', '43-44') +
+        sldLine(645, 198, 645, 368) +
+        sldTimerCoil(645, 384, 'T1', 'Y→Δ') +
+        sldLine(645, 400, 645, 456) +
+        sldDot(645, 456) +
+        sldLine(645, 214, 830, 214) +
+        sldDot(645, 214) +
+        sldLine(740, 214, 740, 240) +
+        sldDot(740, 214) +
+        sldVContactNC(740, 258, 'T1', '15-16') +
+        sldLine(740, 276, 740, 296) +
+        sldVContactNC(740, 314, 'K4', '21-22') +
+        sldLine(740, 332, 740, 368) +
+        sldCoil(740, 384, 'K3', 'Y') +
+        sldLine(740, 400, 740, 456) +
+        sldDot(740, 456) +
+        sldLine(830, 214, 830, 240) +
+        sldVContactNO(830, 258, 'T1', '15-18') +
+        sldLine(830, 276, 830, 296) +
+        sldVContactNC(830, 314, 'K3', '21-22') +
+        sldLine(830, 332, 830, 368) +
+        sldCoil(830, 384, 'K4', 'Δ') +
+        sldLine(830, 400, 830, 456) +
+        sldDot(830, 456) +
+        // H1, H2, H3
+        sldLine(830, 214, 900, 214) +
+        sldLine(900, 214, 900, 368) +
+        sldLamp(900, 384, 'H1', 'green', 'RUN') +
+        sldLine(900, 400, 900, 456) +
+        sldDot(900, 456) +
+        sldLine(940, 126, 965, 126) +
+        sldLine(965, 126, 965, 296) +
+        sldVContactNC(965, 314, 'K1+K2', '31-32') +
+        sldLine(965, 332, 965, 368) +
+        sldLamp(965, 384, 'H2', 'red', 'STOP') +
+        sldLine(965, 400, 965, 456) +
+        sldDot(965, 456) +
+        sldLine(1035, 72, 1035, 296) +
+        sldDot(1035, 72) +
+        sldVContactNO(1035, 314, 'F2', '97-98') +
+        sldLine(1035, 332, 1035, 368) +
+        sldLamp(1035, 384, 'H3', 'amber', 'TRIP') +
+        sldLine(1035, 400, 1035, 456) +
+        sldDot(1035, 456);
+
+    return buildDiagramFrame('FWD/REV + Star-Delta (Y-Δ)', power, ctrl);
+}
+
 function renderSingleLineDiagramSvg(lesson) {
     if (!lesson) return '';
     if (lesson.id === 'fwd_rev') return renderFwdRevDiagram();
@@ -742,5 +1606,14 @@ function renderSingleLineDiagramSvg(lesson) {
     if (lesson.id === 'jogging') return renderJoggingDiagram();
     if (lesson.id === 'sequential') return renderSequentialDiagram();
     if (lesson.id === 'two_station') return renderTwoStationDiagram();
+    if (lesson.id === 'limit_switch') return renderLimitSwitchDiagram();
+    if (lesson.id === 'manual_sequential') return renderManualSequentialDiagram();
+    if (lesson.id === 'air_compressor') return renderAirCompressorDiagram();
+    if (lesson.id === 'seq_stop') return renderSeqStopDiagram();
+    if (lesson.id === 'auto_cyclic') return renderAutoCyclicDiagram();
+    if (lesson.id === 'duty_standby') return renderDutyStandbyDiagram();
+    if (lesson.id === 'fwd_rev_pb') return renderFwdRevPbDiagram();
+    if (lesson.id === 'dc_brake') return renderDcBrakeDiagram();
+    if (lesson.id === 'fwd_rev_sd') return renderFwdRevSdDiagram();
     return renderDolDiagram();
 }

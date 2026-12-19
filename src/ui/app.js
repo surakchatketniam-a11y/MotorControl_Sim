@@ -4,6 +4,10 @@
 
 var STORAGE_KEY = 'motor_control_sim_state_v1';
 
+// ค่าเริ่มต้นโหมดครู: ช่วงทดลองใช้ (ครูคนเดียว) เปิดไว้ก่อน
+// เมื่อให้นักเรียนใช้งานจริง ให้เปลี่ยนเป็น false (ผู้ที่เคยกดสลับเองแล้วจะใช้ค่าที่เก็บไว้ในเครื่อง)
+var TEACHER_MODE_DEFAULT = true;
+
 function createEmptyWiresMap() {
     var map = {};
     for (var i = 0; i < LESSONS.length; i++) {
@@ -78,6 +82,8 @@ function serializePersistedState() {
         cartByLesson: appState.cartByLesson,
         requisitionApprovedByLesson: appState.requisitionApprovedByLesson,
         passedLessons: appState.passedLessons,
+        usedSolutionByLesson: appState.usedSolutionByLesson,
+        teacherMode: appState.teacherMode,
         wireColor: appState.wireColor,
         selectorMode: appState.selectorMode,
         presetSeconds: appState.presetSeconds,
@@ -120,13 +126,14 @@ function applyPersistedStateJson(rawJson) {
         if (typeof data.hintStep === 'number' && data.hintStep >= 0) {
             appState.hintStep = data.hintStep;
         }
+        if (typeof data.teacherMode === 'boolean') {
+            appState.teacherMode = data.teacherMode;
+        }
         if (data.passedLessons && typeof data.passedLessons === 'object') {
-            var nextPassed = {};
-            for (var i = 0; i < LESSONS.length; i++) {
-                var lid = LESSONS[i].id;
-                if (data.passedLessons[lid]) nextPassed[lid] = true;
-            }
-            appState.passedLessons = nextPassed;
+            appState.passedLessons = sanitizePassedMap(LESSONS, data.passedLessons);
+        }
+        if (data.usedSolutionByLesson && typeof data.usedSolutionByLesson === 'object') {
+            appState.usedSolutionByLesson = sanitizeFlagMap(LESSONS, data.usedSolutionByLesson);
         }
         if (data.wiresByLesson && typeof data.wiresByLesson === 'object') {
             var nextWires = createEmptyWiresMap();
@@ -205,7 +212,11 @@ var appState = {
     cartByLesson: createEmptyCartMap(),
     requisitionApprovedByLesson: {},
     requisitionFeedback: null,
-    passedLessons: {},
+    passedLessons: {}, // true = ผ่านด้วยตนเอง, 'assisted' = ผ่านโดยใช้เฉลยช่วย
+    usedSolutionByLesson: {}, // บทที่ผู้เรียนกดเฉลยไปแล้ว (รีเซ็ตเมื่อล้างสายทั้งหมด)
+    teacherMode: TEACHER_MODE_DEFAULT,
+    backupNotice: null, // { type: 'ok' | 'error', text }
+    editNotice: null, // ข้อความสถานะการแก้ไขสาย (ล้าง/เลิกทำ/ทำซ้ำ)
     wireColor: 'live', // 'live' | 'neutral'
     cabinetLayer: 'all', // 'all' | 'power' | 'control'
     selectedTerminal: null,
@@ -214,6 +225,7 @@ var appState = {
     selectedPowerWireIndex: null,
     draggingCompId: null,
     showDiagram: false,
+    showCurrentFlow: false,
     faultIndexByLesson: {},
     faultRepaired: false,
     selectedDiagnosisId: null,
@@ -228,12 +240,17 @@ var appState = {
     stopPressed: false,
     stop2Pressed: false,
     overloadTripped: false,
+    overload2Tripped: false,
     selectorMode: 'OFF', // 'MAN' | 'OFF' | 'AUTO'
+    ls1Tripped: false,   // Limit Switch 1 (สุดทาง FWD)
+    ls2Tripped: false,   // Limit Switch 2 (สุดทาง REV)
+    pressureFull: false, // Pressure Switch (false = แรงดันต่ำ/ต่อ NC, true = แรงดันเต็ม/เปิด)
     tankLow: false,      // s1 (Float_SW -> R2)
     flowActive: false,   // s0 (Flow_SW -> R1)
     presetSeconds: 5,
     elapsedSeconds: 0,
     t1TimedOut: false,
+    t2TimedOut: false,
     coils: {},
     hintStep: 0,
     gradeResult: null,
@@ -245,6 +262,15 @@ function currentLesson() {
     return getLessonById(appState.lessonId);
 }
 
+// ผ่านโดยใช้เฉลยช่วย: กดเฉลยสาย/ใบเบิกไปแล้ว หรือกำลังอยู่ในโหมดซ่อมบำรุงที่โหลดสายเฉลยให้
+function isAssistedAttempt(lessonId) {
+    return Boolean(appState.usedSolutionByLesson[lessonId]) || appState.labMode === 'troubleshoot';
+}
+
+function markSolutionUsed(lessonId) {
+    appState.usedSolutionByLesson[lessonId] = true;
+}
+
 function currentWires() {
     if (appState.labMode === 'troubleshoot') {
         return currentLesson().solutionWires || [];
@@ -252,7 +278,74 @@ function currentWires() {
     return appState.wiresByLesson[appState.lessonId] || [];
 }
 
+// ---------- เลิกทำ / ทำซ้ำ การเดินสาย (เก็บในหน่วยความจำ ไม่บันทึกลง localStorage) ----------
+var wiringHistory = createEditHistory();
+var undoTxnId = 0;
+var lastRecordedTxnId = -1;
+
+// เหตุการณ์ผู้ใช้ 1 ครั้ง (คลิก/กดแป้น) = 1 ธุรกรรม เพื่อให้การล้างสายควบคุม+กำลังพร้อมกันเลิกทำได้ในครั้งเดียว
+function beginUndoTxn() {
+    undoTxnId++;
+    appState.editNotice = null;
+}
+
+function currentWiringSnapshot() {
+    var id = appState.lessonId;
+    return makeWiringSnapshot(appState.wiresByLesson[id], appState.powerWiresByLesson[id], appState.usedSolutionByLesson[id]);
+}
+
+function recordUndoSnapshot() {
+    if (appState.labMode === 'troubleshoot') return;
+    if (lastRecordedTxnId === undoTxnId) return;
+    lastRecordedTxnId = undoTxnId;
+    historyPush(wiringHistory, appState.lessonId, currentWiringSnapshot());
+}
+
+function applyWiringSnapshot(snap) {
+    var id = appState.lessonId;
+    appState.wiresByLesson[id] = sanitizeWiresForLesson(getLessonById(id), snap.wires);
+    appState.powerWiresByLesson[id] = sanitizePowerWiresForLesson(getLessonById(id), snap.powerWires);
+    if (snap.usedSolution) appState.usedSolutionByLesson[id] = true;
+    else delete appState.usedSolutionByLesson[id];
+    appState.selectedTerminal = null;
+    appState.selectedWireIndex = null;
+    appState.selectedPowerTerminal = null;
+    appState.selectedPowerWireIndex = null;
+    appState.coils = {};
+    appState.elapsedSeconds = 0;
+    appState.t1TimedOut = false;
+    appState.gradeResult = null;
+}
+
+function undoWiring() {
+    if (appState.labMode === 'troubleshoot') return false;
+    var snap = historyUndo(wiringHistory, appState.lessonId, currentWiringSnapshot());
+    if (!snap) return false;
+    applyWiringSnapshot(snap);
+    appState.editNotice = 'เลิกทำแล้ว';
+    return true;
+}
+
+function redoWiring() {
+    if (appState.labMode === 'troubleshoot') return false;
+    var snap = historyRedo(wiringHistory, appState.lessonId, currentWiringSnapshot());
+    if (!snap) return false;
+    applyWiringSnapshot(snap);
+    appState.editNotice = 'ทำซ้ำแล้ว';
+    return true;
+}
+
+function confirmAction(message) {
+    if (typeof window === 'undefined' || typeof window.confirm !== 'function') return true;
+    return window.confirm(message);
+}
+
+function countCurrentWireEdits() {
+    return currentWires().length + currentPowerWires().length;
+}
+
 function setCurrentWires(nextWires) {
+    recordUndoSnapshot();
     appState.wiresByLesson[appState.lessonId] = nextWires;
 }
 
@@ -264,6 +357,7 @@ function currentPowerWires() {
 }
 
 function setCurrentPowerWires(nextPowerWires) {
+    recordUndoSnapshot();
     appState.powerWiresByLesson[appState.lessonId] = nextPowerWires;
 }
 
@@ -545,22 +639,29 @@ function evaluateNow() {
         stopPressed: appState.stopPressed,
         stop2Pressed: appState.stop2Pressed,
         overloadTripped: appState.overloadTripped,
+        overload2Tripped: appState.overload2Tripped,
         selectorMode: appState.selectorMode,
+        ls1Tripped: appState.ls1Tripped,
+        ls2Tripped: appState.ls2Tripped,
+        pressureFull: appState.pressureFull,
         tankLow: appState.tankLow,
         flowActive: appState.flowActive,
-        t1TimedOut: appState.t1TimedOut
+        t1TimedOut: appState.t1TimedOut,
+        t2TimedOut: appState.t2TimedOut
     }, appState.coils, placedArg, activeFault);
 
     appState.coils = sim.coils;
 
-    // จัดการ Timer T1 สำหรับ Star-Delta
-    if (lesson.hasTimer && sim.powerOn && !sim.shortCircuit && sim.coils.T1) {
+    // จัดการ Timer T1 (และ T2 สำหรับวงจรกลับทางหมุนอัตโนมัติ Cyclic)
+    var timerRunning = lesson.hasTimer && sim.powerOn && !sim.shortCircuit && (sim.coils.T1 || (lesson.hasCyclicTimers && sim.coils.T2));
+    if (timerRunning) {
         startTimerLoop();
     } else {
         stopTimerLoop();
-        if (!sim.coils.T1) {
+        if (!sim.coils.T1 && !(lesson.hasCyclicTimers && sim.coils.T2)) {
             appState.elapsedSeconds = 0;
             appState.t1TimedOut = false;
+            appState.t2TimedOut = false;
         }
     }
     return sim;
@@ -581,17 +682,33 @@ function stopTimerLoop() {
 }
 
 function tickTimer(now) {
-    if (!appState.powerOn || !appState.coils.T1) {
+    var lesson = currentLesson();
+    var anyTimer = appState.coils.T1 || (lesson.hasCyclicTimers && appState.coils.T2);
+    if (!appState.powerOn || !anyTimer) {
         stopTimerLoop();
         return;
     }
     var dt = (now - (appState.lastTick || now)) / 1000;
     appState.lastTick = now;
 
-    if (!appState.t1TimedOut) {
+    if (!appState.t1TimedOut && appState.coils.T1) {
         appState.elapsedSeconds = Math.min(appState.presetSeconds, appState.elapsedSeconds + dt);
         if (appState.elapsedSeconds >= appState.presetSeconds) {
             appState.t1TimedOut = true;
+            if (lesson.hasCyclicTimers) {
+                appState.elapsedSeconds = 0;
+            }
+            renderApp();
+            return;
+        }
+        updateTimerDomOnly();
+        appState.rafId = requestAnimationFrame(tickTimer);
+    } else if (lesson.hasCyclicTimers && appState.t1TimedOut && appState.coils.T2) {
+        appState.elapsedSeconds = Math.min(appState.presetSeconds, appState.elapsedSeconds + dt);
+        if (appState.elapsedSeconds >= appState.presetSeconds) {
+            appState.t1TimedOut = false;
+            appState.t2TimedOut = false;
+            appState.elapsedSeconds = 0;
             renderApp();
             return;
         }
@@ -676,12 +793,38 @@ function renderBanner(sim) {
             text = appState.selectorMode === 'AUTO'
                 ? (sim.coils.T1 ? 'ปั๊มน้ำเริ่มสูบ (AUTO) — T1 กำลังจับเวลารอน้ำไหลเข้า Flow_SW' : 'ปั๊มน้ำกำลังสูบปกติ (AUTO · มีน้ำไหลผ่าน Flow_SW)')
                 : 'ปั๊มน้ำกำลังทำงานปกติ (โหมด MAN)';
+        } else if (sim.motorMode === 'COMP_RUN') {
+            stateAttr = 'RUN';
+            text = appState.selectorMode === 'AUTO'
+                ? 'ปั๊มลมกำลังอัดลมอัตโนมัติ (AUTO · แรงดันต่ำกว่าเกณฑ์ PS ปิด)'
+                : 'ปั๊มลมกำลังทำงานปกติ (โหมด MAN)';
         } else if (sim.motorMode === 'SEQ_M1') {
             stateAttr = 'STAR';
-            text = 'มอเตอร์ตัวที่ 1 (M1) กำลังเดิน — Timer T1 กำลังนับถอยหลังเตรียมสตาร์ท M2';
+            text = currentLesson().hasTimer
+                ? 'มอเตอร์ตัวที่ 1 (M1) กำลังเดิน — Timer T1 กำลังนับถอยหลังเตรียมสตาร์ท M2'
+                : 'มอเตอร์ตัวที่ 1 (M1) กำลังเดิน — อนุญาตให้กด START M2 (S4) ได้แล้ว';
         } else if (sim.motorMode === 'SEQ_BOTH') {
             stateAttr = 'RUN';
             text = 'มอเตอร์ M1 + M2 ทำงานเรียงลำดับครบทั้ง 2 ตัวแล้ว';
+        } else if (sim.motorMode === 'SEQ_STOP_WAIT') {
+            stateAttr = 'STAR';
+            text = 'M2 หยุดแล้ว — M1 กำลังเดินเคลียร์ของและรอ Timer T1 ตัดหยุดตาม';
+        } else if (sim.motorMode === 'SEQ_M2_ONLY') {
+            stateAttr = 'STAR';
+            text = 'มอเตอร์ตัวที่ 2 (M2) กำลังทำงาน';
+        } else if (sim.motorMode === 'PUMP1_RUN') {
+            stateAttr = 'RUN';
+            text = appState.overload2Tripped
+                ? 'ปั๊ม 2 ทริป (F3)! ระบบสลับมาเดินปั๊ม 1 (K1) สำรองอัตโนมัติ'
+                : 'ปั๊มน้ำตัวที่ 1 (K1) กำลังทำงานปกติ';
+        } else if (sim.motorMode === 'PUMP2_RUN') {
+            stateAttr = 'RUN';
+            text = appState.overloadTripped
+                ? 'ปั๊ม 1 ทริป (F2)! ระบบสลับมาเดินปั๊ม 2 (K2) สำรองอัตโนมัติ'
+                : 'ปั๊มน้ำตัวที่ 2 (K2) กำลังทำงานปกติ';
+        } else if (sim.motorMode === 'BRAKING') {
+            stateAttr = 'STAR';
+            text = 'กำลังเบรกมอเตอร์ (K2) — Timer T1 กำลังนับถอยหลังเพื่อตัดเบรกอัตโนมัติ';
         } else if (sim.motorMode === 'JOG') {
             stateAttr = 'STAR';
             text = 'กำลังเดินเครื่องชั่วคราว (JOG / INCHING) — ปล่อยปุ่มเพื่อหยุดทันที';
@@ -701,6 +844,14 @@ function renderDiagramToggleBtn() {
     var active = Boolean(appState.showDiagram);
     return '<button type="button" class="diagram-toggle-btn' + (active ? ' is-active' : '') + '" data-toggle-diagram="1" aria-pressed="' + active + '">' +
         (active ? '← กลับไปหน้าปฏิบัติการ' : 'ดูแบบวงจร (Single Line)') +
+    '</button>';
+}
+
+function renderCurrentFlowToggleBtn() {
+    if (appState.showDiagram || appState.boardStyle === 'cabinet') return '';
+    var active = Boolean(appState.showCurrentFlow);
+    return '<button type="button" class="diagram-toggle-btn flow-toggle-btn' + (active ? ' is-active' : '') + '" data-toggle-flow="1" aria-pressed="' + active + '">' +
+        (active ? 'กำลังแสดงทิศทางกระแส' : 'แสดงทิศทางกระแส') +
     '</button>';
 }
 
@@ -815,7 +966,7 @@ function renderCabinetLayerBar(lesson, powerWires) {
                 '<button type="button" class="mode-btn" data-cabinet-layer="power" aria-pressed="' + (layer === 'power') + '">เน้นกำลัง 3~</button>' +
                 '<button type="button" class="mode-btn" data-cabinet-layer="control" aria-pressed="' + (layer === 'control') + '">เน้นควบคุม</button>' +
             '</div>' +
-            '<button type="button" class="mini-btn" data-action="autowire-power">เฉลยสายกำลัง 3~</button>' +
+            (appState.teacherMode ? '<button type="button" class="mini-btn" data-action="autowire-power">เฉลยสายกำลัง 3~</button>' : '') +
         '</div>' +
     '</div>';
 }
@@ -866,7 +1017,7 @@ function renderApprovedRequisitionBar(lesson) {
 
     var chipsHtml = placeable.map(function (c) {
         var isPlaced = Boolean(placedMap[c.id]);
-        var isDoor = c.kind === 'lamp' || c.kind === 'stop' || c.kind === 'start' || c.kind === 'reverse' || c.kind === 'jog' || c.kind === 'selector';
+        var isDoor = c.kind === 'lamp' || c.kind === 'stop' || c.kind === 'start' || c.kind === 'reverse' || c.kind === 'jog' || c.kind === 'selector' || c.kind === 'limit' || c.kind === 'pressure';
         var zoneTag = isDoor ? 'ฝาตู้' : 'ราง DIN';
         var draggableAttr = (!locked && !isPlaced) ? ' draggable="true"' : '';
         var statusText = isPlaced ? 'ติดตั้งแล้ว · คลิกถอด' : ('คลิกหรือลากลง' + zoneTag);
@@ -1000,7 +1151,9 @@ function renderToolRoomHtml(lesson) {
                     '<button type="button" class="primary-btn" data-action="submit-requisition">ยืนยันใบเบิกและนำอุปกรณ์ลงแผง →</button>' +
                     '<div class="cart-sub-actions">' +
                         '<button type="button" class="mini-btn danger" data-action="clear-cart"' + (totalInCart === 0 ? ' disabled' : '') + '>ล้างตะกร้า</button>' +
-                        '<button type="button" class="mini-btn" data-action="teacher-requisition">เฉลยใบเบิก (สำหรับครู)</button>' +
+                        (appState.teacherMode
+                            ? '<button type="button" class="mini-btn" data-action="teacher-requisition">เฉลยใบเบิก (สำหรับครู)</button>'
+                            : '') +
                     '</div>' +
                 '</div>' +
             '</aside>' +
@@ -1015,9 +1168,38 @@ function renderThemeToggleBtn() {
     '</button>';
 }
 
+function renderTeacherToggleBtn() {
+    var on = Boolean(appState.teacherMode);
+    return '<button type="button" class="theme-toggle-btn teacher-toggle-btn' + (on ? ' is-on' : '') + '" data-toggle-teacher="1" aria-pressed="' + on + '" ' +
+        'title="โหมดครู: แสดงปุ่มเฉลยสายและเฉลยใบเบิก (ปิดไว้เมื่อให้นักเรียนใช้งาน)">' +
+        (on ? '🎓 โหมดครู: เปิด' : '🎓 โหมดครู: ปิด') +
+    '</button>';
+}
+
+function renderBackupPanel() {
+    var notice = appState.backupNotice;
+    var noticeHtml = notice
+        ? '<p class="backup-notice ' + (notice.type === 'ok' ? 'is-ok' : 'is-error') + '" role="status">' + escapeHtml(notice.text) + '</p>'
+        : '';
+    return '<section class="home-backup" aria-label="สำรองและนำเข้าความก้าวหน้า">' +
+        '<div class="backup-text">' +
+            '<h3>สำรองความก้าวหน้า</h3>' +
+            '<p>ความก้าวหน้าถูกเก็บในเบราว์เซอร์เครื่องนี้เท่านั้น ส่งออกเป็นไฟล์ .json เพื่อสำรองหรือย้ายไปเครื่องอื่น แล้วนำเข้ากลับเมื่อต้องการ</p>' +
+            noticeHtml +
+        '</div>' +
+        '<div class="backup-actions">' +
+            '<button type="button" class="tool-btn" data-action="export-progress">⬇ ส่งออกความก้าวหน้า (.json)</button>' +
+            '<button type="button" class="tool-btn" data-action="import-progress">⬆ นำเข้าจากไฟล์…</button>' +
+            '<input type="file" id="importProgressInput" class="visually-hidden" accept=".json,application/json" tabindex="-1" aria-hidden="true" data-import-file="1">' +
+        '</div>' +
+    '</section>';
+}
+
 function renderHomeHtml() {
     var categories = getLessonCategories();
-    var passedCount = LESSONS.filter(function (l) { return Boolean(appState.passedLessons[l.id]); }).length;
+    var passCounts = countPassStates(LESSONS, appState.passedLessons);
+    var passedCount = passCounts.own;
+    var assistedNote = passCounts.assisted > 0 ? ' + ใช้เฉลย ' + passCounts.assisted : '';
     var progressPct = LESSONS.length > 0 ? Math.round((passedCount / LESSONS.length) * 100) : 0;
     var visibleLessons = LESSONS.filter(function (l) {
         return appState.categoryFilter === 'ALL' || l.category === appState.categoryFilter;
@@ -1032,13 +1214,16 @@ function renderHomeHtml() {
         }).join('');
 
     var cardsHtml = visibleLessons.map(function (l) {
-        var passed = Boolean(appState.passedLessons[l.id]);
+        var passState = getPassState(appState.passedLessons, l.id);
+        var passed = passState === 'own';
         var wireCount = (appState.wiresByLesson[l.id] || []).length;
         var targetCount = (l.solutionWires || []).length;
         var diffCls = l.difficulty === 'ขั้นสูง' ? 'diff-hard' : (l.difficulty === 'กลาง' ? 'diff-mid' : 'diff-easy');
         var statusBadge = passed
-            ? '<span class="home-status is-pass">✓ ผ่านการตรวจแล้ว</span>'
-            : (wireCount > 0
+            ? '<span class="home-status is-pass">✓ ผ่านด้วยตนเอง</span>'
+            : (passState === 'assisted'
+                ? '<span class="home-status is-assisted" title="วงจรผ่านการตรวจ แต่ใช้เฉลยช่วย ล้างสายแล้วต่อเองเพื่อให้นับเป็นผ่านด้วยตนเอง">◐ ผ่านโดยใช้เฉลยช่วย</span>'
+                : wireCount > 0
                 ? '<span class="home-status is-wip">กำลังต่อสาย (' + wireCount + ' เส้น)</span>'
                 : '<span class="home-status">พร้อมฝึกปฏิบัติ</span>');
 
@@ -1084,9 +1269,10 @@ function renderHomeHtml() {
                     '<p class="subtitle">เลือกใบงานบทเรียนเพื่อเข้าสู่แผงฝึกต่อสายจำลอง 220VAC พร้อมระบบไล่สายไฟ ตรวจลัดวงจร และตรวจให้คะแนนอัตโนมัติ</p>' +
                 '</div>' +
                 '<div class="home-hero-actions">' +
+                    renderTeacherToggleBtn() +
                     renderThemeToggleBtn() +
                     '<div class="home-progress-card">' +
-                        '<div class="home-progress-head"><span>ความก้าวหน้าการฝึก</span><strong class="mono">' + passedCount + ' / ' + LESSONS.length + ' บทเรียน (' + progressPct + '%)</strong></div>' +
+                        '<div class="home-progress-head"><span>ความก้าวหน้าการฝึก</span><strong class="mono">ผ่านเอง ' + passedCount + ' / ' + LESSONS.length + ' บทเรียน (' + progressPct + '%)' + escapeHtml(assistedNote) + '</strong></div>' +
                         '<progress class="timer-progress" max="100" value="' + progressPct + '"></progress>' +
                     '</div>' +
                     '<button type="button" class="primary-btn" data-open-lesson="' + escapeHtml(activeLesson.id) + '">เข้าบทเรียนล่าสุด (' + escapeHtml(activeLesson.shortTitle) + ') →</button>' +
@@ -1102,6 +1288,7 @@ function renderHomeHtml() {
                 '<div class="cat-filter-row" role="group" aria-label="กรองหมวดหมู่บทเรียน">' + categoryPills + '</div>' +
             '</section>' +
             '<section class="home-grid" aria-label="รายการบทเรียน">' + cardsHtml + '</section>' +
+            renderBackupPanel() +
             '<section class="home-guide-strip">' +
                 '<div class="guide-step"><strong>1. ต่อสายและไล่สายง่าย</strong><span>คลิกขั้วต้นทาง → ขั้วปลายทางเพื่อเดินสาย หรือคลิกที่เส้นสายไฟเพื่อไฮไลต์ไล่ดูต้นทาง–ปลายทาง</span></div>' +
                 '<div class="guide-step"><strong>2. จำลองไฟจริง 220VAC &amp; 24VAC</strong><span>เปิดเบรกเกอร์เพื่อกดปุ่ม START/STOP, บิดสวิตช์ MAN/AUTO, จำลองลูกลอย/Flow Switch และโอเวอร์โหลด</span></div>' +
@@ -1117,7 +1304,8 @@ function renderLabHtml() {
     var controls = lesson.controls || {};
 
     var categories = getLessonCategories();
-    var passedCount = LESSONS.filter(function (l) { return Boolean(appState.passedLessons[l.id]); }).length;
+    var labPassCounts = countPassStates(LESSONS, appState.passedLessons);
+    var passedCount = labPassCounts.own;
     var visibleLessons = LESSONS.filter(function (l) {
         return appState.categoryFilter === 'ALL' || l.category === appState.categoryFilter;
     });
@@ -1130,11 +1318,16 @@ function renderLabHtml() {
         }).join('');
 
     var lessonTabs = visibleLessons.map(function (l) {
-        var passed = Boolean(appState.passedLessons[l.id]);
+        var tabPass = getPassState(appState.passedLessons, l.id);
+        var passed = tabPass === 'own';
         return '<button type="button" class="lesson-tab' + (passed ? ' is-passed' : '') + '" data-lesson="' + escapeHtml(l.id) + '" aria-pressed="' + (l.id === lesson.id) + '">' +
             '<span class="lesson-num">' + escapeHtml(l.number || '') + '</span>' +
             '<span class="lesson-name">' + escapeHtml(l.shortTitle) + '</span>' +
-            (passed ? '<span class="lesson-pass-mark" title="ผ่านแล้ว">✓</span>' : '<span class="lesson-diff">' + escapeHtml(l.difficulty || '') + '</span>') +
+            (passed
+                ? '<span class="lesson-pass-mark" title="ผ่านด้วยตนเอง">✓</span>'
+                : (tabPass === 'assisted'
+                    ? '<span class="lesson-pass-mark is-assisted" title="ผ่านโดยใช้เฉลยช่วย">◐</span>'
+                    : '<span class="lesson-diff">' + escapeHtml(l.difficulty || '') + '</span>')) +
             '</button>';
     }).join('');
 
@@ -1144,10 +1337,12 @@ function renderLabHtml() {
 
     var selectorHtml = controls.selector
         ? '<div class="sub-box selector-box">' +
-            '<div class="sub-box-head"><span>สวิตช์เลือกโหมด SE (I-II-III)</span><span class="mono">' + escapeHtml(appState.selectorMode) + '</span></div>' +
+            '<div class="sub-box-head"><span>' + escapeHtml(controls.dutySelectorLabels ? 'สวิตช์เลือกปั๊มหลัก SE (P1 / OFF / P2)' : 'สวิตช์เลือกโหมด SE (I-II-III)') + '</span><span class="mono">' +
+                escapeHtml(controls.dutySelectorLabels ? (appState.selectorMode === 'MAN' ? 'P1' : (appState.selectorMode === 'AUTO' ? 'P2' : 'OFF')) : appState.selectorMode) + '</span></div>' +
             '<div class="selector-row">' +
                 ['MAN', 'OFF', 'AUTO'].map(function (m) {
-                    return '<button type="button" class="sel-btn" data-selector="' + m + '" aria-pressed="' + (appState.selectorMode === m) + '">' + m + '</button>';
+                    var label = controls.dutySelectorLabels ? (m === 'MAN' ? 'P1' : (m === 'AUTO' ? 'P2' : 'OFF')) : m;
+                    return '<button type="button" class="sel-btn" data-selector="' + m + '" aria-pressed="' + (appState.selectorMode === m) + '">' + escapeHtml(label) + '</button>';
                 }).join('') +
             '</div>' +
           '</div>'
@@ -1167,7 +1362,31 @@ function renderLabHtml() {
                 '</button>' +
             '</div>' +
           '</div>'
-        : '';
+        : (controls.limitSwitches
+            ? '<div class="sub-box sensor-box">' +
+                '<div class="sub-box-head"><span>จำลองลิมิตสวิตช์ตัดสุดทาง (Limit Switch)</span><span class="mono">NC 1-2</span></div>' +
+                '<div class="sensor-grid">' +
+                    '<button type="button" class="sensor-btn ' + (appState.ls1Tripped ? 'is-active' : '') + '" data-sensor="ls1Tripped" aria-pressed="' + appState.ls1Tripped + '">' +
+                        '<span>LS1 สุดทาง FWD</span>' +
+                        '<span class="ctrl-sub">' + (appState.ls1Tripped ? 'ชนสุดทาง! (เปิดตัด K1)' : 'ปกติ (ปิดต่อ NC)') + '</span>' +
+                    '</button>' +
+                    '<button type="button" class="sensor-btn ' + (appState.ls2Tripped ? 'is-active' : '') + '" data-sensor="ls2Tripped" aria-pressed="' + appState.ls2Tripped + '">' +
+                        '<span>LS2 สุดทาง REV</span>' +
+                        '<span class="ctrl-sub">' + (appState.ls2Tripped ? 'ชนสุดทาง! (เปิดตัด K2)' : 'ปกติ (ปิดต่อ NC)') + '</span>' +
+                    '</button>' +
+                '</div>' +
+              '</div>'
+            : (controls.pressureSwitch
+                ? '<div class="sub-box sensor-box">' +
+                    '<div class="sub-box-head"><span>จำลองสวิตช์แรงดันถังลม (Pressure Switch)</span><span class="mono">PS · NC 1-2</span></div>' +
+                    '<div class="sensor-grid">' +
+                        '<button type="button" class="sensor-btn ' + (appState.pressureFull ? 'is-active' : '') + '" data-sensor="pressureFull" aria-pressed="' + appState.pressureFull + '">' +
+                            '<span>PS (แรงดันถังลม)</span>' +
+                            '<span class="ctrl-sub">' + (appState.pressureFull ? 'แรงดันเต็ม 8 Bar (เปิดตัดปั๊ม)' : 'แรงดันต่ำ < 5 Bar (ปิดต่อ NC)') + '</span>' +
+                        '</button>' +
+                    '</div>' +
+                  '</div>'
+                : ''));
 
     var timerHtml = (controls.timer || lesson.hasTimer)
         ? '<div class="sub-box">' +
@@ -1187,15 +1406,22 @@ function renderLabHtml() {
             : (controls.twoStation
                 ? '<button type="button" class="ctrl-btn btn-start" data-ctrl="start2"' + (!appState.powerOn || appState.overloadTripped ? ' disabled' : '') + '>START 2 (S4)<span class="ctrl-sub">NO จุดที่ 2</span></button>' +
                   '<button type="button" class="ctrl-btn btn-stop" data-ctrl="stop2"' + (!appState.powerOn ? ' disabled' : '') + '>STOP 2 (S3)<span class="ctrl-sub">NC จุดที่ 2</span></button>'
-                : ''));
+                : (controls.startM2
+                    ? '<button type="button" class="ctrl-btn btn-start" data-ctrl="start2"' + (!appState.powerOn || appState.overloadTripped ? ' disabled' : '') + '>START M2 (S4)<span class="ctrl-sub">NO เครื่องที่ 2</span></button>'
+                    : '')));
 
     var gradeHtml = '';
     if (appState.gradeResult) {
         var g = appState.gradeResult;
         gradeHtml = '<section class="grade-box ' + (g.allPassed ? 'is-pass' : 'is-fail') + '">' +
             '<h3>' + (g.allPassed ? 'ผ่านครบทุกเงื่อนไข! วงจรทำงานถูกต้องปลอดภัย' : 'ผลการตรวจวงจร (ยังมีจุดที่ต้องแก้ไข)') + '</h3>' +
+            (g.allPassed && isAssistedAttempt(lesson.id)
+                ? '<p class="grade-assist-note">บทนี้ใช้เฉลยช่วย จึงยังไม่นับเป็น “ผ่านด้วยตนเอง” — กด “ล้างสายทั้งหมด” แล้วต่อสายเองอีกครั้งเพื่อรับการนับ</p>'
+                : '') +
             '<ul class="grade-list">' + g.checks.map(function (c) {
-                return '<li class="' + (c.pass ? 'pass' : 'fail') + '"><strong>' + (c.pass ? '[ผ่าน] ' : '[แก้] ') + escapeHtml(c.label) + '</strong><span>' + escapeHtml(c.detail) + '</span></li>';
+                var liCls = c.pass ? 'pass' : (c.blocked ? 'blocked' : 'fail');
+                var liTag = c.pass ? '[ผ่าน] ' : (c.blocked ? '[รอ] ' : '[แก้] ');
+                return '<li class="' + liCls + '"><strong>' + liTag + escapeHtml(c.label) + '</strong><span>' + escapeHtml(c.detail) + '</span></li>';
             }).join('') + '</ul></section>';
     }
 
@@ -1208,6 +1434,7 @@ function renderLabHtml() {
         }).join('') +
         '</div>';
 
+    var historyInfo = historyCounts(wiringHistory, lesson.id);
     var wireInspectorHtml = renderWireInspector(lesson, wires, sim);
     var isToolRoomPhase = appState.labMode === 'assembly' && !isRequisitionApproved(lesson);
     var boardBodyHtml = '';
@@ -1222,16 +1449,45 @@ function renderLabHtml() {
         var powerSim = solvePowerCircuit(lesson, powerWires, sim.coils || {}, sim.powerOn);
         var cabinetBarHtml = renderCabinetLayerBar(lesson, powerWires);
         var powerInspectorHtml = appState.boardStyle === 'cabinet' ? renderPowerWireInspector(powerWires, powerSim) : '';
+        var placedForFlow = appState.labMode === 'assembly' ? currentPlacedIds(lesson) : null;
+        var currentFlow = (appState.showCurrentFlow && appState.boardStyle !== 'cabinet')
+            ? computeCurrentFlow(lesson, wires, {
+                powerOn: appState.powerOn,
+                startPressed: appState.startPressed,
+                start2Pressed: appState.start2Pressed,
+                revPressed: appState.revPressed,
+                jogPressed: appState.jogPressed,
+                jogReleasing: appState.jogReleasing,
+                stopPressed: appState.stopPressed,
+                stop2Pressed: appState.stop2Pressed,
+                overloadTripped: appState.overloadTripped,
+                overload2Tripped: appState.overload2Tripped,
+                selectorMode: appState.selectorMode,
+                ls1Tripped: appState.ls1Tripped,
+                ls2Tripped: appState.ls2Tripped,
+                pressureFull: appState.pressureFull,
+                tankLow: appState.tankLow,
+                flowActive: appState.flowActive,
+                t1TimedOut: appState.t1TimedOut,
+                t2TimedOut: appState.t2TimedOut
+            }, sim.coils || {}, placedForFlow, currentActiveFault(lesson))
+            : null;
+        var flowAnimDelay = '-' + ((Date.now() % 1200) / 1000).toFixed(3) + 's';
+        var flowNoteHtml = (appState.showCurrentFlow && appState.boardStyle !== 'cabinet')
+            ? '<div class="flow-note" role="note">หมายเหตุ: ไฟ AC สลับทิศจริง แต่สมมติทิศ <strong>L → โหลด</strong> เพื่อช่วยในการไล่วงจร (วงส้มกะพริบ = ไฟมารอหน้าสัมผัสเปิด · ไม่แสดงแอนิเมชันสาย N)</div>'
+            : '';
         var svgUi = Object.assign({}, appState, {
             selectedTerminal: appState.labMode === 'troubleshoot' ? appState.probedTerminal : appState.selectedTerminal,
             placedComponentIds: currentPlacedIds(lesson),
             powerWires: powerWires,
-            powerSim: powerSim
+            powerSim: powerSim,
+            currentFlow: currentFlow,
+            flowAnimDelay: flowAnimDelay
         });
         var svgHtml = appState.boardStyle === 'cabinet'
             ? renderCabinetSvg(lesson, wires, sim, svgUi)
             : renderWorkbenchSvg(lesson, wires, sim, svgUi);
-        boardBodyHtml = approvedBarHtml + troubleshootHtml + cabinetBarHtml + powerInspectorHtml + wireInspectorHtml + '<div class="svg-wrap">' + svgHtml + '</div>';
+        boardBodyHtml = approvedBarHtml + troubleshootHtml + cabinetBarHtml + powerInspectorHtml + flowNoteHtml + wireInspectorHtml + '<div class="svg-wrap">' + svgHtml + '</div>';
     }
 
     return '<header class="top-bar">' +
@@ -1243,12 +1499,14 @@ function renderLabHtml() {
                 '</div>' +
                 '<div class="lab-header-right">' +
                     renderBanner(sim) +
+                    renderTeacherToggleBtn() +
                     renderThemeToggleBtn() +
                 '</div>' +
             '</div>' +
             '<div class="catalog-bar">' +
                 '<div class="cat-filter-row" role="group" aria-label="หมวดหมู่บทเรียน">' + categoryPills + '</div>' +
-                '<div class="progress-pill">ความก้าวหน้า: <strong class="mono">' + passedCount + ' / ' + LESSONS.length + '</strong> บทเรียน</div>' +
+                '<div class="progress-pill">ผ่านเอง: <strong class="mono">' + passedCount + ' / ' + LESSONS.length + '</strong> บทเรียน' +
+                    (labPassCounts.assisted > 0 ? ' <span class="mono">(+ ใช้เฉลย ' + labPassCounts.assisted + ')</span>' : '') + '</div>' +
             '</div>' +
             '<nav class="lesson-nav" aria-label="เลือกบทเรียน">' + lessonTabs + '</nav>' +
         '</header>' +
@@ -1262,12 +1520,18 @@ function renderLabHtml() {
                     pilotStripHtml +
                     selectorHtml +
                     '<div class="ctrl-grid">' +
-                        '<button type="button" class="ctrl-btn btn-start" data-ctrl="start"' + (!appState.powerOn || appState.overloadTripped ? ' disabled' : '') + '>' +
-                            (lesson.hasReverse ? 'FWD (S2)' : 'START (S2)') + '<span class="ctrl-sub">NO เดินเครื่อง</span></button>' +
+                        (controls.start === false ? '' :
+                            '<button type="button" class="ctrl-btn btn-start" data-ctrl="start"' + (!appState.powerOn || appState.overloadTripped ? ' disabled' : '') + '>' +
+                                (lesson.hasReverse ? 'FWD (S2)' : (controls.startM2 ? 'START M1 (S2)' : 'START (S2)')) + '<span class="ctrl-sub">NO เดินเครื่อง</span></button>') +
                         revBtn +
-                        '<button type="button" class="ctrl-btn btn-stop" data-ctrl="stop"' + (!appState.powerOn ? ' disabled' : '') + '>STOP (S1)<span class="ctrl-sub">NC หยุดเครื่อง</span></button>' +
+                        (controls.stop === false ? '' :
+                            '<button type="button" class="ctrl-btn btn-stop" data-ctrl="stop"' + (!appState.powerOn ? ' disabled' : '') + '>STOP (S1)<span class="ctrl-sub">NC หยุดเครื่อง</span></button>') +
                         '<button type="button" class="ctrl-btn btn-ol ' + (appState.overloadTripped ? 'is-trip' : '') + '" data-ctrl="overload">' +
-                            (appState.overloadTripped ? 'RESET F2' : 'OVERLOAD F2') + '<span class="ctrl-sub">' + (appState.overloadTripped ? 'ทริป! กดรีเซ็ต' : 'ปกติ 95-96') + '</span></button>' +
+                            (appState.overloadTripped ? 'RESET F2' : 'OVERLOAD F2') + '<span class="ctrl-sub">' + (appState.overloadTripped ? 'ทริป! กดรีเซ็ต' : (controls.overload2 ? 'ปั๊ม 1 ปกติ' : 'ปกติ 95-96')) + '</span></button>' +
+                        (controls.overload2
+                            ? '<button type="button" class="ctrl-btn btn-ol ' + (appState.overload2Tripped ? 'is-trip' : '') + '" data-ctrl="overload2">' +
+                                (appState.overload2Tripped ? 'RESET F3' : 'OVERLOAD F3') + '<span class="ctrl-sub">' + (appState.overload2Tripped ? 'ทริป! กดรีเซ็ต' : 'ปั๊ม 2 ปกติ') + '</span></button>'
+                            : '') +
                     '</div>' +
                     sensorsHtml +
                     timerHtml +
@@ -1278,10 +1542,18 @@ function renderLabHtml() {
                         '<span class="leg-item"><span class="swatch sw-cable-live"></span>สายไฟ (L) เปลี่ยนสีอัตโนมัติ</span>' +
                         '<span class="leg-item"><span class="swatch sw-cable-neutral"></span>สายนิวทรัล (N / A2 / X2)</span>' +
                     '</div>' +
+                    (appState.labMode === 'troubleshoot' ? '' :
+                    '<div class="undo-row" role="group" aria-label="เลิกทำและทำซ้ำการเดินสาย">' +
+                        '<button type="button" class="mini-btn" data-action="undo-wiring"' + (historyInfo.undo === 0 ? ' disabled' : '') + ' title="เลิกทำ (Ctrl+Z)">↶ เลิกทำ' + (historyInfo.undo > 0 ? ' (' + historyInfo.undo + ')' : '') + '</button>' +
+                        '<button type="button" class="mini-btn" data-action="redo-wiring"' + (historyInfo.redo === 0 ? ' disabled' : '') + ' title="ทำซ้ำ (Ctrl+Y)">↷ ทำซ้ำ' + (historyInfo.redo > 0 ? ' (' + historyInfo.redo + ')' : '') + '</button>' +
+                    '</div>') +
+                    (appState.editNotice ? '<p class="edit-notice" role="status">' + escapeHtml(appState.editNotice) + '</p>' : '') +
                     '<div class="action-stack">' +
                         '<button type="button" class="primary-btn" data-action="grade">ตรวจวงจรอัตโนมัติ (Grade)</button>' +
                         '<button type="button" class="tool-btn" data-action="hint">ขอคำใบ้ทีละขั้น (' + appState.hintStep + '/' + lesson.hints.length + ')</button>' +
-                        '<button type="button" class="tool-btn" data-action="autowire">เฉลยสายทั้งหมด (Auto-Wire)</button>' +
+                        (appState.teacherMode
+                            ? '<button type="button" class="tool-btn" data-action="autowire" title="โหมดครู: ใส่สายเฉลย (บทนี้จะไม่นับเป็นผ่านด้วยตนเอง)">เฉลยสายทั้งหมด (Auto-Wire)</button>'
+                            : '') +
                         '<button type="button" class="tool-btn danger-outline" data-action="clear">ล้างสายทั้งหมด</button>' +
                     '</div>' +
                     '<div class="hint-box"><strong>คำแนะนำครูช่างไฟฟ้า:</strong><p>' + escapeHtml(hintText) + '</p></div>' +
@@ -1301,6 +1573,7 @@ function renderLabHtml() {
                             renderModeSwitcher() +
                             (appState.showDiagram || isToolRoomPhase ? '' : renderBoardStyleSwitcher()) +
                             renderDiagramToggleBtn() +
+                            (isToolRoomPhase ? '' : renderCurrentFlowToggleBtn()) +
                         '</div>' +
                         (appState.showDiagram || isToolRoomPhase ? '' :
                         '<div class="legend">' +
@@ -1415,16 +1688,22 @@ function deleteSelectedPowerWire() {
 function switchLesson(nextLessonId) {
     appState.lessonId = nextLessonId;
     appState.view = 'lab';
+    appState.backupNotice = null;
     appState.selectedTerminal = null;
     appState.selectedWireIndex = null;
     appState.powerOn = false;
     appState.overloadTripped = false;
+    appState.overload2Tripped = false;
     appState.selectorMode = 'OFF';
+    appState.ls1Tripped = false;
+    appState.ls2Tripped = false;
+    appState.pressureFull = false;
     appState.tankLow = false;
     appState.flowActive = false;
     appState.coils = {};
     appState.elapsedSeconds = 0;
     appState.t1TimedOut = false;
+    appState.t2TimedOut = false;
     appState.hintStep = 0;
     appState.gradeResult = null;
     appState.requisitionFeedback = null;
@@ -1435,9 +1714,94 @@ function switchLesson(nextLessonId) {
     stopTimerLoop();
 }
 
+function exportProgress() {
+    var nowIso = new Date().toISOString();
+    var fileName = formatExportFileName(nowIso);
+    try {
+        var payload = buildProgressExport(JSON.parse(serializePersistedState()), nowIso);
+        var blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+        var url = URL.createObjectURL(blob);
+        var link = document.createElement('a');
+        link.href = url;
+        link.download = fileName;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+        appState.backupNotice = { type: 'ok', text: 'ส่งออกไฟล์ ' + fileName + ' แล้ว (ตรวจในโฟลเดอร์ดาวน์โหลดของเบราว์เซอร์)' };
+    } catch (e) {
+        appState.backupNotice = { type: 'error', text: 'ส่งออกไม่สำเร็จ: เบราว์เซอร์ไม่อนุญาตให้สร้างไฟล์' };
+    }
+}
+
+function resetProgressState() {
+    wiringHistory = createEditHistory();
+    appState.wiresByLesson = createEmptyWiresMap();
+    appState.powerWiresByLesson = createEmptyWiresMap();
+    appState.placedByLesson = createDefaultPlacedMap();
+    appState.cartByLesson = createEmptyCartMap();
+    appState.requisitionApprovedByLesson = {};
+    appState.passedLessons = {};
+    appState.usedSolutionByLesson = {};
+    appState.gradeResult = null;
+    appState.selectedTerminal = null;
+    appState.selectedWireIndex = null;
+    appState.selectedPowerTerminal = null;
+    appState.selectedPowerWireIndex = null;
+    appState.powerOn = false;
+    appState.coils = {};
+}
+
+function importProgressFromText(text, fileName) {
+    var parsed = parseProgressImport(text);
+    if (!parsed.ok) {
+        appState.backupNotice = { type: 'error', text: 'นำเข้าไม่สำเร็จ: ' + parsed.error };
+        return;
+    }
+    var when = parsed.exportedAt ? ' (ส่งออกเมื่อ ' + parsed.exportedAt.slice(0, 10) + ')' : '';
+    if (typeof window !== 'undefined' && typeof window.confirm === 'function' &&
+        !window.confirm('นำเข้าไฟล์ ' + fileName + when + '\nความก้าวหน้าและสายที่ต่อไว้ในเครื่องนี้จะถูกแทนที่ทั้งหมด ดำเนินการต่อหรือไม่?')) {
+        appState.backupNotice = { type: 'error', text: 'ยกเลิกการนำเข้า ข้อมูลเดิมไม่เปลี่ยนแปลง' };
+        return;
+    }
+    var snapshot = serializePersistedState();
+    resetProgressState();
+    if (!applyPersistedStateJson(JSON.stringify(parsed.state))) {
+        applyPersistedStateJson(snapshot);
+        appState.backupNotice = { type: 'error', text: 'นำเข้าไม่สำเร็จ: ข้อมูลในไฟล์ไม่ถูกต้อง (ข้อมูลเดิมยังอยู่ครบ)' };
+        return;
+    }
+    appState.view = 'home';
+    var counts = countPassStates(LESSONS, appState.passedLessons);
+    appState.backupNotice = { type: 'ok', text: 'นำเข้าสำเร็จ: ผ่านเอง ' + counts.own + ' บท, ใช้เฉลย ' + counts.assisted + ' บท' };
+}
+
+function onDocChange(event) {
+    var input = event.target;
+    if (!input || typeof input.matches !== 'function' || !input.matches('[data-import-file]')) return;
+    var file = input.files && input.files[0];
+    if (!file) return;
+    if (file.size > PROGRESS_MAX_IMPORT_CHARS) {
+        appState.backupNotice = { type: 'error', text: 'นำเข้าไม่สำเร็จ: ไฟล์ใหญ่เกินไป (สูงสุดประมาณ 2 MB)' };
+        renderApp();
+        return;
+    }
+    var reader = new FileReader();
+    reader.onload = function () {
+        importProgressFromText(String(reader.result || ''), file.name);
+        renderApp();
+    };
+    reader.onerror = function () {
+        appState.backupNotice = { type: 'error', text: 'นำเข้าไม่สำเร็จ: อ่านไฟล์ไม่ได้' };
+        renderApp();
+    };
+    reader.readAsText(file);
+}
+
 function onDocClick(event) {
     var target = event.target;
     if (!target || !target.closest) return;
+    beginUndoTxn();
 
     if (target.closest('[data-toggle-theme]')) {
         appState.theme = appState.theme === 'light' ? 'dark' : 'light';
@@ -1445,8 +1809,32 @@ function onDocClick(event) {
         return;
     }
 
+    if (target.closest('[data-toggle-teacher]')) {
+        appState.teacherMode = !appState.teacherMode;
+        renderApp();
+        return;
+    }
+
+    var backupBtn = target.closest('[data-action="export-progress"], [data-action="import-progress"]');
+    if (backupBtn) {
+        if (backupBtn.getAttribute('data-action') === 'export-progress') {
+            exportProgress();
+            renderApp();
+        } else {
+            var fileInput = document.getElementById('importProgressInput');
+            if (fileInput) fileInput.click();
+        }
+        return;
+    }
+
     if (target.closest('[data-toggle-diagram]')) {
         appState.showDiagram = !appState.showDiagram;
+        renderApp();
+        return;
+    }
+
+    if (target.closest('[data-toggle-flow]')) {
+        appState.showCurrentFlow = !appState.showCurrentFlow;
         renderApp();
         return;
     }
@@ -1566,6 +1954,9 @@ function onDocClick(event) {
         var key = sensorBtn.getAttribute('data-sensor');
         if (key === 'tankLow') appState.tankLow = !appState.tankLow;
         else if (key === 'flowActive') appState.flowActive = !appState.flowActive;
+        else if (key === 'ls1Tripped') appState.ls1Tripped = !appState.ls1Tripped;
+        else if (key === 'ls2Tripped') appState.ls2Tripped = !appState.ls2Tripped;
+        else if (key === 'pressureFull') appState.pressureFull = !appState.pressureFull;
         renderApp();
         return;
     }
@@ -1594,9 +1985,28 @@ function onDocClick(event) {
     if (actBtn) {
         var act = actBtn.getAttribute('data-action');
         var lesson = currentLesson();
-        if (act === 'clear') {
+        if ((act === 'autowire' || act === 'autowire-power' || act === 'teacher-requisition') && !appState.teacherMode) {
+            return;
+        }
+        if ((act === 'clear' || act === 'clear-board') && countCurrentWireEdits() > 0 &&
+            !confirmAction('ล้างสายที่ต่อไว้ทั้งหมด ' + countCurrentWireEdits() + ' เส้นในบทนี้?\n(เลิกทำได้ด้วยปุ่ม “เลิกทำ” หรือ Ctrl+Z)')) {
+            return;
+        }
+        if (act === 'autowire' || act === 'autowire-power') {
+            recordUndoSnapshot(); // บันทึกก่อนตั้งธง "ใช้เฉลย" เพื่อให้เลิกทำคืนธงได้ด้วย
+        }
+        if (act === 'undo-wiring') {
+            undoWiring();
+        } else if (act === 'redo-wiring') {
+            redoWiring();
+        } else if (act === 'clear') {
+            var clearedCount = countCurrentWireEdits();
             setCurrentWires([]);
             setCurrentPowerWires([]);
+            delete appState.usedSolutionByLesson[lesson.id];
+            if (clearedCount > 0) {
+                appState.editNotice = 'ล้างสาย ' + clearedCount + ' เส้นแล้ว — กด “เลิกทำ” (Ctrl+Z) เพื่อกู้คืน';
+            }
             appState.selectedTerminal = null;
             appState.selectedWireIndex = null;
             appState.selectedPowerTerminal = null;
@@ -1604,6 +2014,7 @@ function onDocClick(event) {
             appState.coils = {};
             appState.gradeResult = null;
         } else if (act === 'autowire') {
+            markSolutionUsed(lesson.id);
             if (appState.labMode === 'assembly') {
                 applyTeacherRequisitionSolution();
             }
@@ -1618,6 +2029,7 @@ function onDocClick(event) {
             appState.selectedPowerWireIndex = null;
             appState.gradeResult = null;
         } else if (act === 'autowire-power') {
+            markSolutionUsed(lesson.id);
             var pSch = getPowerSchemaForLesson(lesson);
             setCurrentPowerWires(pSch.solutionPowerWires.map(function (w) { return Object.assign({}, w); }));
             appState.selectedPowerTerminal = null;
@@ -1634,6 +2046,7 @@ function onDocClick(event) {
         } else if (act === 'clear-cart') {
             clearCart();
         } else if (act === 'teacher-requisition') {
+            markSolutionUsed(lesson.id);
             applyTeacherRequisitionSolution();
         } else if (act === 'reopen-toolroom') {
             reopenToolRoom();
@@ -1654,7 +2067,7 @@ function onDocClick(event) {
                 powerWires: currentPowerWires()
             });
             if (appState.gradeResult.allPassed) {
-                appState.passedLessons[lesson.id] = true;
+                appState.passedLessons[lesson.id] = resolvePassOutcome(appState.passedLessons[lesson.id], isAssistedAttempt(lesson.id));
             }
         } else if (act === 'delete-selected-wire') {
             deleteSelectedWire();
@@ -1676,6 +2089,9 @@ function onDocClick(event) {
         var ctrl = ctrlBtn.getAttribute('data-ctrl');
         if (ctrl === 'overload') {
             appState.overloadTripped = !appState.overloadTripped;
+            renderApp();
+        } else if (ctrl === 'overload2') {
+            appState.overload2Tripped = !appState.overload2Tripped;
             renderApp();
         } else if (ctrl === 'start' && appState.powerOn && !appState.overloadTripped) {
             appState.startPressed = true;
@@ -1762,6 +2178,15 @@ function onDocClick(event) {
 
 function onDocKeyDown(event) {
     if (event.target && (event.target.tagName === 'INPUT' || event.target.tagName === 'TEXTAREA')) return;
+    beginUndoTxn();
+    var lowerKey = typeof event.key === 'string' ? event.key.toLowerCase() : '';
+    if ((event.ctrlKey || event.metaKey) && !event.altKey && appState.view === 'lab' &&
+        (lowerKey === 'z' || lowerKey === 'y')) {
+        event.preventDefault();
+        var changed = (lowerKey === 'y' || event.shiftKey) ? redoWiring() : undoWiring();
+        if (changed) renderApp();
+        return;
+    }
     if (event.key === 'Escape') {
         if (appState.showDiagram) {
             appState.showDiagram = false;
@@ -1862,6 +2287,7 @@ if (typeof document !== 'undefined') {
     document.addEventListener('click', onDocClick);
     document.addEventListener('keydown', onDocKeyDown);
     document.addEventListener('input', onDocInput);
+    document.addEventListener('change', onDocChange);
     document.addEventListener('dragstart', onDocDragStart);
     document.addEventListener('dragover', onDocDragOver);
     document.addEventListener('drop', onDocDrop);

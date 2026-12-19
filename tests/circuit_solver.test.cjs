@@ -84,18 +84,19 @@ test('Star-Delta: สตาร์ทแบบ STAR (K1+T1+K3) แล้วสล
 
 test('Pilot Lamps: H1 (เขียว RUN), H2 (แดง STOP), H3 (เหลือง TRIP) ทำงานถูกต้องทุกสถานะและตรวจจับสายหลุดได้', () => {
     for (const lesson of plain(sim.LESSONS)) {
-        if (lesson.id === 'water_pump') continue;
+        if (lesson.id === 'water_pump' || lesson.id === 'duty_standby') continue;
         const off = plain(sim.solveCircuit(lesson, lesson.solutionWires, { powerOn: false }, {}));
         assert.deepEqual(off.lamps, { H1: false, H2: false, H3: false });
 
         const standby = plain(sim.solveCircuit(lesson, lesson.solutionWires, { powerOn: true }, {}));
         assert.deepEqual(standby.lamps, { H1: false, H2: true, H3: false }, lesson.id + ' standby');
 
-        const started = plain(sim.solveCircuit(lesson, lesson.solutionWires, { powerOn: true, startPressed: true }, standby.coils));
-        const running = plain(sim.solveCircuit(lesson, lesson.solutionWires, { powerOn: true }, started.coils));
+        const baseRunInp = lesson.controls && lesson.controls.selector ? { powerOn: true, selectorMode: 'MAN' } : { powerOn: true };
+        const started = plain(sim.solveCircuit(lesson, lesson.solutionWires, Object.assign({ startPressed: true }, baseRunInp), standby.coils));
+        const running = plain(sim.solveCircuit(lesson, lesson.solutionWires, baseRunInp, started.coils));
         assert.deepEqual(running.lamps, { H1: true, H2: false, H3: false }, lesson.id + ' running');
 
-        const tripped = plain(sim.solveCircuit(lesson, lesson.solutionWires, { powerOn: true, overloadTripped: true }, running.coils));
+        const tripped = plain(sim.solveCircuit(lesson, lesson.solutionWires, Object.assign({ overloadTripped: true }, baseRunInp), running.coils));
         assert.deepEqual(tripped.lamps, { H1: false, H2: false, H3: true }, lesson.id + ' tripped');
     }
 
@@ -633,4 +634,311 @@ test('Troubleshooting Mode: ฉีดจุดเสียจำลอง (Conta
     assert.equal(sim.currentActiveFault(dol), null);
 
     sim.setLabMode('preset');
+});
+
+test('Limit Switch (บทที่ 8): ชน LS1 ตัด FWD แต่ยังสั่ง REV ได้, ชน LS2 ตัด REV และตรวจจับถ้าต่อข้าม LS1', () => {
+    const ls = plain(sim.getLessonById('limit_switch'));
+    const wires = ls.solutionWires;
+
+    const fStart = plain(sim.solveCircuit(ls, wires, { powerOn: true, startPressed: true }, {}));
+    const fHold = plain(sim.solveCircuit(ls, wires, { powerOn: true }, fStart.coils));
+    assert.equal(fHold.motorMode, 'FWD');
+
+    // ชนสุดทาง FWD (LS1) -> ตัด K1 ทันที แต่สั่งถอยหลัง REV ขณะ LS1 ค้างอยู่ต้องเดินได้
+    const fLs1 = plain(sim.solveCircuit(ls, wires, { powerOn: true, ls1Tripped: true }, fHold.coils));
+    assert.equal(fLs1.coils.K1, false);
+    assert.equal(fLs1.motorMode, 'STOPPED');
+
+    const rStart = plain(sim.solveCircuit(ls, wires, { powerOn: true, ls1Tripped: true, revPressed: true }, fLs1.coils));
+    const rHold = plain(sim.solveCircuit(ls, wires, { powerOn: true }, rStart.coils));
+    assert.equal(rHold.motorMode, 'REV');
+
+    // ชนสุดทาง REV (LS2) -> ตัด K2 ทันที
+    const rLs2 = plain(sim.solveCircuit(ls, wires, { powerOn: true, ls2Tripped: true }, rHold.coils));
+    assert.equal(rLs2.coils.K2, false);
+    assert.equal(rLs2.motorMode, 'STOPPED');
+
+    // ถ้าต่อข้าม LS1 (ไม่ผ่าน LS1_1-LS1_2) ต้องไม่ผ่านข้อ 3
+    const bypassLs1 = wires
+        .filter((w) => w.from !== 'LS1_1' && w.to !== 'LS1_1' && w.from !== 'LS1_2' && w.to !== 'LS1_2')
+        .concat([{ from: 'S2_4', to: 'K2_21', color: 'live' }]);
+    const gBad = plain(sim.gradeWiring(ls, bypassLs1));
+    assert.equal(gBad.allPassed, false);
+    assert.equal(gBad.checks[2].pass, false);
+});
+
+test('Manual Sequential (บทที่ 9): ห้ามสตาร์ท M2 ก่อน M1 เดิน และต้องล็อกค้างทั้งคู่เมื่อสตาร์ทตามลำดับ', () => {
+    const msq = plain(sim.getLessonById('manual_sequential'));
+    const wires = msq.solutionWires;
+
+    // กด START M2 (S4) ก่อน M1 -> ต้องไม่ทำงาน
+    const earlyM2 = plain(sim.solveCircuit(msq, wires, { powerOn: true, start2Pressed: true }, {}));
+    assert.equal(earlyM2.coils.K1, false);
+    assert.equal(earlyM2.coils.K2, false);
+
+    // สตาร์ท M1 -> ล็อกค้าง -> สตาร์ท M2 -> เดินพร้อมกันทั้งคู่ (SEQ_BOTH)
+    const m1Start = plain(sim.solveCircuit(msq, wires, { powerOn: true, startPressed: true }, {}));
+    const m1Hold = plain(sim.solveCircuit(msq, wires, { powerOn: true }, m1Start.coils));
+    assert.equal(m1Hold.motorMode, 'SEQ_M1');
+
+    const m2Start = plain(sim.solveCircuit(msq, wires, { powerOn: true, start2Pressed: true }, m1Hold.coils));
+    const m2Hold = plain(sim.solveCircuit(msq, wires, { powerOn: true }, m2Start.coils));
+    assert.equal(m2Hold.motorMode, 'SEQ_BOTH');
+    assert.equal(m2Hold.coils.K1, true);
+    assert.equal(m2Hold.coils.K2, true);
+
+    // ถ้าต่อตรง S1_2 -> S4_3 โดยไม่ผ่าน K1(43-44 NO) ต้องไม่ผ่านข้อ 2 (ล็อกลำดับ)
+    const noOrderLock = wires
+        .filter((w) => w.from !== 'K1_43' && w.to !== 'K1_43' && w.from !== 'K1_44' && w.to !== 'K1_44')
+        .concat([{ from: 'S1_2', to: 'S4_3', color: 'live' }]);
+    const gBad = plain(sim.gradeWiring(msq, noOrderLock));
+    assert.equal(gBad.allPassed, false);
+    assert.equal(gBad.checks[1].pass, false);
+});
+
+test('Air Compressor (บทที่ 10): โหมด MAN ล็อกค้าง, โหมด AUTO อัดลมเมื่อแรงดันต่ำ และ PS ตัดเมื่อแรงดันเต็ม', () => {
+    const ac = plain(sim.getLessonById('air_compressor'));
+    const wires = ac.solutionWires;
+
+    // โหมด MAN: กด START แล้วเดินล็อกค้าง
+    const mStart = plain(sim.solveCircuit(ac, wires, { powerOn: true, selectorMode: 'MAN', startPressed: true }, {}));
+    const mHold = plain(sim.solveCircuit(ac, wires, { powerOn: true, selectorMode: 'MAN' }, mStart.coils));
+    assert.equal(mHold.motorMode, 'COMP_RUN');
+    assert.equal(mHold.coils.K1, true);
+
+    // โหมด AUTO: แรงดันต่ำ (pressureFull: false) -> เดินเองทันที
+    const aLow = plain(sim.solveCircuit(ac, wires, { powerOn: true, selectorMode: 'AUTO', pressureFull: false }, {}));
+    assert.equal(aLow.motorMode, 'COMP_RUN');
+    assert.equal(aLow.coils.K1, true);
+
+    // โหมด AUTO: แรงดันเต็ม (pressureFull: true) -> ตัดปั๊มอัตโนมัติ
+    const aFull = plain(sim.solveCircuit(ac, wires, { powerOn: true, selectorMode: 'AUTO', pressureFull: true }, aLow.coils));
+    assert.equal(aFull.motorMode, 'STOPPED');
+    assert.equal(aFull.coils.K1, false);
+});
+
+test('LIFO Stop Sequence (บทที่ 12): เดินพร้อมกัน M1+M2, กด STOP แล้ว M2 หยุดก่อนและ T1 นับจนครบแล้ว M1 หยุดตาม', () => {
+    const ss = plain(sim.getLessonById('seq_stop'));
+    const wires = ss.solutionWires;
+
+    const sStart = plain(sim.solveCircuit(ss, wires, { powerOn: true, startPressed: true, t1TimedOut: false }, {}));
+    const sBoth = plain(sim.solveCircuit(ss, wires, { powerOn: true, t1TimedOut: false }, sStart.coils));
+    assert.equal(sBoth.coils.K1, true);
+    assert.equal(sBoth.coils.K2, true);
+    assert.equal(sBoth.coils.T1, false);
+
+    // กด STOP -> K2 หยุดทันที, K1 ยังเดิน, T1 เริ่มนับเวลา
+    const sStop = plain(sim.solveCircuit(ss, wires, { powerOn: true, stopPressed: true, t1TimedOut: false }, sBoth.coils));
+    const sWait = plain(sim.solveCircuit(ss, wires, { powerOn: true, t1TimedOut: false }, sStop.coils));
+    assert.equal(sWait.coils.K2, false);
+    assert.equal(sWait.coils.K1, true);
+    assert.equal(sWait.coils.T1, true);
+    assert.equal(sWait.motorMode, 'SEQ_STOP_WAIT');
+
+    // ครบเวลา T1 -> K1 และ T1 หยุดทั้งหมด
+    const sDone = plain(sim.solveCircuit(ss, wires, { powerOn: true, t1TimedOut: true }, sWait.coils));
+    assert.equal(sDone.coils.K1, false);
+    assert.equal(sDone.coils.K2, false);
+    assert.equal(sDone.coils.T1, false);
+    assert.equal(sDone.motorMode, 'STOPPED');
+
+    // ถ้าลืมต่อสาย K1(13-14 NO) ต้องไม่ผ่านข้อ 2 และ 3 (M1 ไม่ล็อกค้างหลัง STOP)
+    const noK1Latch = wires.filter((w) => w.from !== 'K1_13' && w.to !== 'K1_13');
+    const gBad = plain(sim.gradeWiring(ss, noK1Latch));
+    assert.equal(gBad.allPassed, false);
+});
+
+test('Auto FWD/REV Cyclic (บทที่ 13): ล็อกรอบ R1 แล้วสลับ FWD → REV → รีเซ็ตอัตโนมัติโดยไม่ชนเฟส', () => {
+    const cyc = plain(sim.getLessonById('auto_cyclic'));
+    const wires = cyc.solutionWires;
+
+    const cStart = plain(sim.solveCircuit(cyc, wires, { powerOn: true, startPressed: true, t1TimedOut: false, t2TimedOut: false }, {}));
+    const cFwd = plain(sim.solveCircuit(cyc, wires, { powerOn: true, t1TimedOut: false, t2TimedOut: false }, cStart.coils));
+    assert.equal(cFwd.motorMode, 'FWD');
+    assert.equal(cFwd.coils.R1, true);
+    assert.equal(cFwd.coils.K1, true);
+    assert.equal(cFwd.coils.T1, true);
+    assert.equal(cFwd.coils.K2, false);
+
+    // T1 ครบเวลา -> สลับ REV (K2 + T2) และตัด K1
+    const cRev = plain(sim.solveCircuit(cyc, wires, { powerOn: true, t1TimedOut: true, t2TimedOut: false }, cFwd.coils));
+    assert.equal(cRev.motorMode, 'REV');
+    assert.equal(cRev.phaseShort, false);
+    assert.equal(cRev.coils.K1, false);
+    assert.equal(cRev.coils.K2, true);
+    assert.equal(cRev.coils.T2, true);
+
+    // T2 ครบเวลา -> ตัด T1 เพื่อรีเซ็ตรอบใหม่ (R1 ยังล็อกค้าง)
+    const cReset = plain(sim.solveCircuit(cyc, wires, { powerOn: true, t1TimedOut: true, t2TimedOut: true }, cRev.coils));
+    assert.equal(cReset.coils.R1, true);
+    assert.equal(cReset.coils.T1, false);
+});
+
+test('Duty / Standby Pump (บทที่ 15): เลือก P1/P2 ด้วย SE และสลับเดินปั๊มสำรองอัตโนมัติเมื่อ F2 หรือ F3 ทริป', () => {
+    const ds = plain(sim.getLessonById('duty_standby'));
+    const wires = ds.solutionWires;
+
+    // SE = P1 (MAN) ปกติ -> เดิน K1 เท่านั้น
+    const p1 = plain(sim.solveCircuit(ds, wires, { powerOn: true, selectorMode: 'MAN', overloadTripped: false, overload2Tripped: false }, {}));
+    assert.equal(p1.motorMode, 'PUMP1_RUN');
+    assert.deepEqual(p1.lamps, { H1: true, H2: false, H3: false, H4: false });
+
+    // SE = P1 + F2 ทริป -> ตัด K1, สลับเดิน K2 สำรอง, ติด H3 (OL1)
+    const p1Trip = plain(sim.solveCircuit(ds, wires, { powerOn: true, selectorMode: 'MAN', overloadTripped: true, overload2Tripped: false }, p1.coils));
+    assert.equal(p1Trip.coils.K1, false);
+    assert.equal(p1Trip.coils.K2, true);
+    assert.equal(p1Trip.motorMode, 'PUMP2_RUN');
+    assert.deepEqual(p1Trip.lamps, { H1: true, H2: false, H3: true, H4: false });
+
+    // SE = P2 (AUTO) + F3 ทริป -> ตัด K2, สลับเดิน K1 สำรอง, ติด H4 (OL2)
+    const p2Trip = plain(sim.solveCircuit(ds, wires, { powerOn: true, selectorMode: 'AUTO', overloadTripped: false, overload2Tripped: true }, {}));
+    assert.equal(p2Trip.coils.K1, true);
+    assert.equal(p2Trip.coils.K2, false);
+    assert.equal(p2Trip.motorMode, 'PUMP1_RUN');
+    assert.deepEqual(p2Trip.lamps, { H1: true, H2: false, H3: false, H4: true });
+
+    // ทริปทั้งคู่ -> ดับทั้ง K1 และ K2, ติด H2+H3+H4
+    const bothTrip = plain(sim.solveCircuit(ds, wires, { powerOn: true, selectorMode: 'MAN', overloadTripped: true, overload2Tripped: true }, p1Trip.coils));
+    assert.equal(bothTrip.coils.K1, false);
+    assert.equal(bothTrip.coils.K2, false);
+    assert.deepEqual(bothTrip.lamps, { H1: false, H2: true, H3: true, H4: true });
+});
+
+test('Pushbutton Interlock FWD/REV (บทที่ 11): กด REV สลับจาก FWD ได้ทันทีไม่ลัดวงจร และกดพร้อมกันต้องไม่ทำงานทั้งคู่', () => {
+    const fr = plain(sim.getLessonById('fwd_rev_pb'));
+    const wires = fr.solutionWires;
+
+    const fStart = plain(sim.solveCircuit(fr, wires, { powerOn: true, startPressed: true }, {}));
+    const fHold = plain(sim.solveCircuit(fr, wires, { powerOn: true }, fStart.coils));
+    assert.equal(fHold.motorMode, 'FWD');
+
+    // กด REV ขณะหมุน FWD -> สลับเป็น REV ทันทีโดยไม่เกิด Phase Short
+    const rSwitch = plain(sim.solveCircuit(fr, wires, { powerOn: true, revPressed: true }, fHold.coils));
+    const rHold = plain(sim.solveCircuit(fr, wires, { powerOn: true }, rSwitch.coils));
+    assert.equal(rSwitch.phaseShort, false);
+    assert.equal(rHold.motorMode, 'REV');
+
+    // กดทั้ง FWD และ REV พร้อมกัน -> ดับทั้งคู่
+    const both = plain(sim.solveCircuit(fr, wires, { powerOn: true, startPressed: true, revPressed: true }, {}));
+    assert.equal(both.phaseShort, false);
+    assert.equal(both.coils.K1, false);
+    assert.equal(both.coils.K2, false);
+});
+
+test('Motor Braking (บทที่ 14): กด STOP ตัด K1 เข้าโหมดเบรก K2+T1 และตัดเบรกอัตโนมัติเมื่อครบเวลา', () => {
+    const brk = plain(sim.getLessonById('dc_brake'));
+    const wires = brk.solutionWires;
+
+    const rStart = plain(sim.solveCircuit(brk, wires, { powerOn: true, startPressed: true, t1TimedOut: false }, {}));
+    const rHold = plain(sim.solveCircuit(brk, wires, { powerOn: true, t1TimedOut: false }, rStart.coils));
+    assert.equal(rHold.motorMode, 'RUN');
+    assert.equal(rHold.coils.K2, false);
+
+    // กด STOP -> ตัด K1, เข้า BRAKING (K2 + T1) และล็อกค้างหลังปล่อยปุ่ม
+    const bPress = plain(sim.solveCircuit(brk, wires, { powerOn: true, stopPressed: true, t1TimedOut: false }, rHold.coils));
+    const bHold = plain(sim.solveCircuit(brk, wires, { powerOn: true, stopPressed: false, t1TimedOut: false }, bPress.coils));
+    assert.equal(bHold.phaseShort, false);
+    assert.equal(bHold.motorMode, 'BRAKING');
+    assert.equal(bHold.coils.K1, false);
+    assert.equal(bHold.coils.K2, true);
+    assert.equal(bHold.coils.T1, true);
+
+    // ครบเวลา T1 -> ตัด K2 และ T1 กลับสู่ STOPPED
+    const bDone = plain(sim.solveCircuit(brk, wires, { powerOn: true, t1TimedOut: true }, bHold.coils));
+    assert.equal(bDone.motorMode, 'STOPPED');
+    assert.equal(bDone.coils.K2, false);
+    assert.equal(bDone.coils.T1, false);
+});
+
+test('FWD/REV + Star-Delta (บทที่ 16): สตาร์ท STAR แล้วสลับ DELTA ได้ทั้งทิศ FWD และ REV โดยไม่ชนเฟส', () => {
+    const frsd = plain(sim.getLessonById('fwd_rev_sd'));
+    const wires = frsd.solutionWires;
+
+    const fStart = plain(sim.solveCircuit(frsd, wires, { powerOn: true, startPressed: true, t1TimedOut: false }, {}));
+    const fStar = plain(sim.solveCircuit(frsd, wires, { powerOn: true, t1TimedOut: false }, fStart.coils));
+    assert.equal(fStar.motorMode, 'STAR');
+    assert.equal(fStar.coils.K1, true);
+    assert.equal(fStar.coils.K3, true);
+
+    const fDelta = plain(sim.solveCircuit(frsd, wires, { powerOn: true, t1TimedOut: true }, fStar.coils));
+    assert.equal(fDelta.motorMode, 'DELTA');
+    assert.equal(fDelta.coils.K1, true);
+    assert.equal(fDelta.coils.K4, true);
+    assert.equal(fDelta.coils.K3, false);
+
+    // กด REV ขณะหมุน FWD -> ต้องไม่ลัดวงจรเฟส
+    const fInterlock = plain(sim.solveCircuit(frsd, wires, { powerOn: true, revPressed: true, t1TimedOut: true }, fDelta.coils));
+    assert.equal(fInterlock.phaseShort, false);
+    assert.equal(fInterlock.coils.K2, false);
+
+    // หยุดแล้วสั่ง REV -> Star -> Delta
+    const fStop = plain(sim.solveCircuit(frsd, wires, { powerOn: true, stopPressed: true, t1TimedOut: true }, fDelta.coils));
+    const rStart = plain(sim.solveCircuit(frsd, wires, { powerOn: true, revPressed: true, t1TimedOut: false }, fStop.coils));
+    const rStar = plain(sim.solveCircuit(frsd, wires, { powerOn: true, t1TimedOut: false }, rStart.coils));
+    const rDelta = plain(sim.solveCircuit(frsd, wires, { powerOn: true, t1TimedOut: true }, rStar.coils));
+    assert.equal(rStar.motorMode, 'STAR');
+    assert.equal(rDelta.motorMode, 'DELTA');
+    assert.equal(rDelta.coils.K2, true);
+    assert.equal(rDelta.coils.K4, true);
+});
+
+test('Current Flow Animation: คำนวณทิศจาก L ไปโหลด, จุดรอที่หน้าสัมผัสเปิด, คอนแทคช่วย Self-Holding และไม่ทำแอนิเมชันสาย N', () => {
+    const dol = plain(sim.getLessonById('dol'));
+    const wires = dol.solutionWires;
+
+    // 1. Standby (ยังไม่กด START): ไฟไหลผ่าน F2(95-96), S1(1-2) แล้ว "รอ" ที่ S2_3 และ K1_13 (หน้าสัมผัสเปิด)
+    const f0 = plain(sim.computeCurrentFlow(dol, wires, { powerOn: true }, {}));
+    assert.equal(f0.shortCircuit, false);
+    const waitIds = f0.waitingNodes.map((n) => n.termId);
+    assert.ok(waitIds.includes('S2_3'), 'ควรมีจุดรอที่ S2_3');
+    assert.ok(waitIds.includes('K1_13'), 'ควรมีจุดรอที่ K1_13');
+    const cS2_0 = f0.contactFlows.find((c) => c.id === 'c_S2');
+    const cK1_0 = f0.contactFlows.find((c) => c.id === 'c_K1_NO');
+    const cF2_0 = f0.contactFlows.find((c) => c.id === 'c_F2');
+    assert.equal(cF2_0.active, true, 'F2 NC ปิดอยู่ต้องเห็นไฟผ่าน');
+    assert.equal(cS2_0.active, false);
+    assert.equal(cK1_0.active, false);
+    // สาย N -> K1_A2 ต้องไม่ active
+    const nIdx = wires.findIndex((w) => w.from === 'K1_A2' && w.to === 'N');
+    assert.equal(f0.wireFlows[nIdx].active, false, 'ไม่ทำแอนิเมชันสาย N');
+
+    // 2. กด START -> ปล่อยมือ (Self-Holding): K1(13-14 NO) ต้องมีไฟวิ่งผ่าน แต่ S2(3-4 NO) หยุดวิ่ง!
+    const sStart = plain(sim.solveCircuit(dol, wires, { powerOn: true, startPressed: true }, {}));
+    const sHold = plain(sim.solveCircuit(dol, wires, { powerOn: true, startPressed: false }, sStart.coils));
+    const fHold = plain(sim.computeCurrentFlow(dol, wires, { powerOn: true, startPressed: false }, sHold.coils));
+    const cS2_h = fHold.contactFlows.find((c) => c.id === 'c_S2');
+    const cK1_h = fHold.contactFlows.find((c) => c.id === 'c_K1_NO');
+    assert.equal(cS2_h.active, false, 'ปล่อยมือแล้วไฟไม่ผ่าน S2');
+    assert.equal(cK1_h.active, true, 'ไฟยังคงไหลผ่านคอนแทคช่วย K1(13-14)');
+
+    // 3. ทุกบทเรียน (16 บท) คำนวณได้ครบโดยไม่ error
+    for (const lesson of plain(sim.LESSONS)) {
+        const res = plain(sim.computeCurrentFlow(lesson, lesson.solutionWires, { powerOn: true }, {}));
+        assert.equal(res.powerOn, true, lesson.id);
+        assert.ok(Array.isArray(res.wireFlows), lesson.id);
+        assert.ok(Array.isArray(res.contactFlows), lesson.id);
+        assert.ok(Array.isArray(res.waitingNodes), lesson.id);
+    }
+
+    // 4. UI Toggle & SVG rendering (ปิดเป็นค่าเริ่มต้น, เปิดแล้วแสดงหมายเหตุ AC, เส้น flow และจุดรอ)
+    sim.switchLesson('dol');
+    sim.appState.labMode = 'preset';
+    sim.appState.boardStyle = 'schematic';
+    sim.appState.wiresByLesson.dol = wires.slice();
+    sim.appState.powerOn = true;
+    assert.equal(sim.appState.showCurrentFlow, false);
+    const offHtml = sim.renderAppHtml();
+    assert.doesNotMatch(offHtml, /wb-wire-flow/);
+
+    sim.appState.showCurrentFlow = true;
+    const onHtml = sim.renderAppHtml();
+    assert.match(onHtml, /wb-wire-flow/);
+    assert.match(onHtml, /wb-contact-flow/);
+    assert.match(onHtml, /wb-pin-wait-ring/);
+    assert.match(onHtml, /ไฟ AC สลับทิศจริง/);
+    assert.match(onHtml, /is-dimmed-run/);
+
+    // คืนค่าเริ่มต้น
+    sim.appState.showCurrentFlow = false;
+    sim.appState.powerOn = false;
 });

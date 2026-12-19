@@ -10,6 +10,8 @@ const baseDir = path.join(__dirname, '..');
 
 const sourceFiles = [
     'src/core/formatters.js',
+    'src/core/progress_io.js',
+    'src/core/edit_history.js',
     'src/core/lessons.js',
     'src/core/circuit_solver.js',
     'src/ui/workbench_svg.js',
