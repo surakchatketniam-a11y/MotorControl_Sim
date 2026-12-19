@@ -2463,6 +2463,274 @@ function validateToolRoomCart(lesson, rawCart) {
 
 // <<< src/core/lessons.js <<<
 
+// >>> src/core/lesson_guides.js >>>
+// ==============================================================
+// MotorControl_Sim - Core: Beginner-Friendly Lesson Knowledge Guides
+// คลังความรู้พื้นฐานสำหรับนักเรียนที่ไม่มีพื้นฐานมาก่อน (ครบทั้ง 16 บทเรียน)
+// ==============================================================
+
+var LESSON_GUIDES = {
+    dol: {
+        overview: 'วงจร DOL (Direct On-Line) คือวิธีสตาร์ทมอเตอร์ 3 เฟสที่พื้นฐานที่สุด จ่ายไฟเข้ามอเตอร์โดยตรงผ่านสวิตช์แม่เหล็กไฟฟ้า (แมกเนติกคอนแทคเตอร์) โดยมีปุ่มกด START และ STOP ควบคุมให้มอเตอร์ทำงานค้างต่อเนื่องได้โดยไม่ต้องกดปุ่มค้างไว้',
+        whyNeeded: 'ถ้าใช้สวิตช์เปิด-ปิดธรรมดา เวลาไฟดับแล้วไฟกลับมา มอเตอร์จะติดเองทันทีซึ่งอันตรายมาก แต่ DOL ใช้แมกเนติกคอนแทคเตอร์ช่วยตัดวงจรอัตโนมัติเมื่อไฟดับ และมีโอเวอร์โหลดรีเลย์ป้องกันมอเตอร์ไหม้เมื่อกินกระแสเกิน',
+        keyParts: [
+            { name: 'F2 (Overload Relay)', desc: 'ตัวป้องกันมอเตอร์ไหม้ เมื่อกระแสเกินนานๆ หน้าสัมผัส 95-96 (NC) จะเปิดตัดไฟวงจรควบคุม และ 97-98 (NO) จะปิดเปิดไฟเตือน TRIP' },
+            { name: 'S1 (ปุ่ม STOP สีแดง)', desc: 'หน้าสัมผัสปกติปิด (NC 1-2) กดเมื่อไหร่จะตัดไฟให้มอเตอร์หยุดทันที' },
+            { name: 'S2 (ปุ่ม START สีเขียว)', desc: 'หน้าสัมผัสปกติเปิด (NO 3-4) กดแล้วจ่ายไฟเข้าคอยล์ K1 เพื่อเริ่มเดินมอเตอร์' },
+            { name: 'K1 (Magnetic Contactor)', desc: 'สวิตช์แม่เหล็กไฟฟ้า มีคอยล์ A1-A2 และหน้าสัมผัสช่วย 13-14 (NO) ใช้ล็อกไฟค้างเอง (Self-Holding)' },
+            { name: 'H1 / H2 / H3 (หลอดไฟสัญญาณ)', desc: 'เขียว (RUN) ติดตอนหมุน · แดง (STOP) ติดตอนหยุดรอ · เหลือง (TRIP) ติดตอนโอเวอร์โหลดตัด' }
+        ],
+        stepByStep: [
+            'เปิดเบรกเกอร์ 220V ไฟไหลผ่าน F2(95-96) ไปรอที่ปุ่ม S2 และไหลผ่าน K1(21-22 NC) ไปติดหลอดแดง H2 (STOP)',
+            'กดปุ่ม START (S2) ไฟไหลเข้าคอยล์ K1(A1-A2) ทำให้แมกเนติกดูด มอเตอร์เริ่มหมุน หลอดเขียว H1 ติด และ H2 ดับ',
+            'พร้อมกันนั้นหน้าสัมผัสช่วย K1(13-14 NO) จะปิดตัวเอง ทำให้ไฟไหลอ้อมปุ่ม S2 เข้า K1 ต่อได้แม้ปล่อยมือ (เรียกว่า Self-Holding)',
+            'กด STOP (S1) หรือเกิดโอเวอร์โหลด F2 ทริป ไฟที่คอยล์ K1 ขาด มอเตอร์หยุดทันที (ถ้า F2 ทริป หลอดเหลือง H3 จะติดเตือน)'
+        ],
+        safetyTip: 'ข้อผิดพลาดที่พบบ่อยที่สุดคือลืมต่อสาย K1(13-14 NO) ขนานกับปุ่ม START ทำให้กดแล้วหมุนแต่ปล่อยมือแล้วดับทันที'
+    },
+    fwd_rev: {
+        overview: 'วงจรกลับทางหมุน (Forward / Reverse) ช่วยให้มอเตอร์ 3 เฟสหมุนได้ทั้งตามเข็มนาฬิกา (เดินหน้า FWD) และทวนเข็มนาฬิกา (ถอยหลัง REV) โดยใช้แมกเนติก 2 ตัวสลับคู่เฟสไฟเข้ามอเตอร์',
+        whyNeeded: 'มอเตอร์ 3 เฟสเปลี่ยนทิศทางหมุนได้ด้วยการสลับสายไฟคู่ใดคู่หนึ่ง (เช่น L1 กับ L3) แต่ถ้าเผลอให้แมกเนติกทั้ง 2 ตัวดูดพร้อมกัน เฟส L1 กับ L3 จะชนกันจนลัดวงจรระเบิดได้ จึงต้องมีระบบป้องกันที่เรียกว่า Interlock',
+        keyParts: [
+            { name: 'K1 (FWD) และ K2 (REV)', desc: 'แมกเนติกตัวที่ 1 จ่ายไฟปกติ (L1-L2-L3) ตัวที่ 2 สลับเฟส (L3-L2-L1) เพื่อหมุนกลับทาง' },
+            { name: 'S2 (FWD) และ S3 (REV)', desc: 'ปุ่มกดเลือกทิศทางเดินหน้าหรือถอยหลัง (แบบ NO 3-4)' },
+            { name: 'หน้าสัมผัส NC Interlock (21-22)', desc: 'นำคอนแทค NC ของ K2 มาขวางหน้าคอยล์ K1 และนำ NC ของ K1 มาขวางหน้าคอยล์ K2 เพื่อไม่ให้ทำงานพร้อมกัน' }
+        ],
+        stepByStep: [
+            'สถานะหยุด (สแตนด์บาย): ไฟผ่าน F2(95-96) → K1(31-32 NC) → K2(31-32 NC) ไปติดหลอดแดง H2',
+            'กด FWD (S2) ไฟไหลผ่าน K2(21-22 NC) เข้าคอยล์ K1 และล็อกค้างด้วย K1(13-14) มอเตอร์หมุนเดินหน้า หลอดเขียว H1 ติด',
+            'ขณะ K1 ทำงาน หน้าสัมผัส K1(21-22 NC) จะเปิดออก ดังนั้นต่อให้เผลอกดปุ่ม REV (S3) ไฟก็เข้า K2 ไม่ได้ ปลอดภัยจากการลัดวงจร',
+            'เมื่อต้องการกลับทาง ต้องกด STOP (S1) ให้ K1 หยุดก่อน แล้วจึงกด REV (S3) ให้ K2 ทำงานหมุนถอยหลัง'
+        ],
+        safetyTip: 'ห้ามต่อสายจากปุ่ม S2/S3 เข้าคอยล์ K1/K2 ตรงๆ โดยข้ามหน้าสัมผัส NC (21-22) ของอีกฝั่ง เพราะจะทำให้เกิดการลัดวงจรเฟส (Phase Short) ทันทีเมื่อกดสลับทิศทาง'
+    },
+    star_delta: {
+        overview: 'วงจร Star-Delta (Y-Δ) เป็นวิธีลดกระแสกระชากตอนสตาร์ทมอเตอร์ 3 เฟสขนาดใหญ่ โดยช่วงออกตัวจะต่อขดลวดมอเตอร์แบบสตาร์ (Y) เพื่อให้กินกระแสเหลือ 1 ใน 3 แล้วพอรอบหมุนใกล้เต็มจะสลับเป็นเดลต้า (Δ) เพื่อทำงานเต็มกำลัง',
+        whyNeeded: 'มอเตอร์ขนาดใหญ่ (> 5–10 HP) ถ้าสตาร์ททางตรง (DOL) จะกินกระแสพุ่งสูงถึง 6–8 เท่าของพิกัด ทำให้ไฟตก เบรกเกอร์ทริป และขดลวดมอเตอร์เสื่อมเร็ว',
+        keyParts: [
+            { name: 'K1 (Main)', desc: 'แมกเนติกหลัก จ่ายไฟเข้าหัวขดลวด U1-V1-W1 ตลอดเวลาที่มอเตอร์ทำงาน' },
+            { name: 'K3 (Star - Y)', desc: 'แมกเนติกช่วงออกตัว ทำหน้าที่ชอร์ตปลายขดลวด U2-V2-W2 รวมกันเป็นจุดเดียว' },
+            { name: 'K2 (Delta - Δ)', desc: 'แมกเนติกช่วงทำงานเต็มพิกัด จ่ายไฟต่างเฟสเข้าปลายขดลวด U2-V2-W2' },
+            { name: 'T1 (On-Delay Timer)', desc: 'ตัวตั้งเวลาหน่วง นับถอยหลังช่วง Star (เช่น 5 วินาที) แล้วสลับจาก K3 ไป K2 อัตโนมัติ' }
+        ],
+        stepByStep: [
+            'กด START (S2) คอยล์ K1 และ Timer T1 ทำงานพร้อมล็อกค้างด้วย K1(13-14)',
+            'ในช่วงแรกหน้าสัมผัส T1(15-16 NC) ยังปิดอยู่ ไฟจึงไหลผ่าน K2(21-22 NC) ไปสั่ง K3 (Star) ทำงาน — มอเตอร์ออกตัวนิ่มนวลแบบ Y',
+            'เมื่อ T1 นับครบเวลา หน้าสัมผัส T1(15-16 NC) เปิดเพื่อตัด K3 ทันที แล้ว T1(15-18 NO) ปิดเพื่อส่งไฟผ่าน K3(21-22 NC) ไปสั่ง K2 (Delta)',
+            'มอเตอร์ทำงานเต็มพิกัดแบบ Δ ต่อเนื่องจนกว่าจะกด STOP หรือโอเวอร์โหลด F2 ทริป'
+        ],
+        safetyTip: 'ต้องมี Interlock NC (21-22) ไขว้กันระหว่าง K2 (Delta) และ K3 (Star) เสมอ เพราะถ้าดูดพร้อมกันจะเกิดลัดวงจรระหว่างเฟสทันที'
+    },
+    water_pump: {
+        overview: 'วงจรควบคุมปั๊มน้ำอัตโนมัติแบบ MAN / OFF / AUTO พร้อมระบบป้องกันน้ำแห้ง (Dry-Run Protection) สามารถเลือกสูบน้ำด้วยมือหรือปล่อยให้ลูกลอยสั่งสูบอัตโนมัติได้ และตัดปั๊มพร้อมไฟแจ้งเตือนหากน้ำไม่ไหลเกินเวลาที่ตั้งไว้',
+        whyNeeded: 'ถ้าปั๊มน้ำเดินตัวเปล่าโดยไม่มีน้ำไหลผ่าน (น้ำแห้ง) ซีลยางและใบพัดจะร้อนจนไหม้เสียหายภายในไม่กี่นาที ระบบ Flow Switch + Timer T1 จึงช่วยป้องกันความเสียหายนี้โดยอัตโนมัติ',
+        keyParts: [
+            { name: 'SE (Selector Switch)', desc: 'สวิตช์บิดเลือกโหมด MAN (ควบคุมด้วยมือ) · OFF (ปิดระบบ) · AUTO (อัตโนมัติ)' },
+            { name: 'Float_SW → R2', desc: 'สวิตช์ลูกลอยในถังพัก สั่งรีเลย์ R2 เมื่อน้ำพร่องให้เริ่มสูบ และตัดเมื่อน้ำเต็ม' },
+            { name: 'Flow_SW → R1', desc: 'สวิตช์ตรวจการไหลของน้ำในท่อ สั่งรีเลย์ R1 เมื่อมีน้ำไหลผ่านจริงเพื่อหยุดการจับเวลา T1' },
+            { name: 'T1 (Timer) และ H4 (ALARM)', desc: 'จับเวลารอน้ำไหลเข้าท่อ ถ้าครบเวลาแล้วยังไม่มีน้ำไหลจะตัดปั๊ม K1 และติดหลอดแดง H4 เตือน' }
+        ],
+        stepByStep: [
+            'โหมด MAN: บิด SE ไป MAN แล้วกด START ปั๊มทำงานล็อกค้างด้วยมือ กด STOP เพื่อหยุด (เหมาะสำหรับทดสอบปั๊ม)',
+            'โหมด AUTO (น้ำพร่อง): เมื่อ Float_SW สั่ง R2 ทำงาน ปั๊ม K1 เริ่มสูบพร้อม Timer T1 เริ่มจับเวลารอน้ำขึ้นท่อ',
+            'กรณีปกติ (มีน้ำไหล): Flow_SW ตรวจพบน้ำไหล → R1 ทำงาน → ตัดไฟ T1 และล็อกปั๊มเดินต่อจนน้ำเต็มถังจึงหยุดเอง',
+            'กรณีน้ำแห้ง (Dry-Run): ไม่มีน้ำไหล R1 ไม่ทำงาน → T1 นับจนครบเวลา → ตัดปั๊ม K1 ทันทีและติดหลอด H4 (ALARM)'
+        ],
+        safetyTip: 'ในวงจรจริงเซนเซอร์ลูกลอยและสวิตช์การไหลใช้แรงดันต่ำ 24VAC เพื่อความปลอดภัยจากไฟดูดในพื้นที่เปียกชื้น'
+    },
+    jogging: {
+        overview: 'วงจร Jogging / Inching คือวงจรที่ให้เลือกได้ 2 โหมดระหว่างเดินเครื่องต่อเนื่อง (RUN) กับเดินชั่วคราวแบบ "กดติด-ปล่อยดับ" (JOG) เพื่อใช้ตั้งตำแหน่งเครื่องจักรอย่างแม่นยำ',
+        whyNeeded: 'เวลาช่างต้องการขยับสายพานทีละนิดเพื่อจัดแนวชิ้นงาน หรือทดสอบทิศทางหมุนของใบพัด จะไม่ต้องการให้มอเตอร์ล็อกค้างเดินยาว การใช้ปุ่ม JOG ช่วยให้ขยับเครื่องได้สั้นๆ อย่างปลอดภัย',
+        keyParts: [
+            { name: 'S2 (ปุ่ม RUN - NO 3-4)', desc: 'กดแล้วมอเตอร์ทำงานล็อกค้างต่อเนื่องผ่านหน้าสัมผัสช่วย K1(13-14)' },
+            { name: 'S3 (ปุ่ม JOG - Double-Pole)', desc: 'ปุ่มพิเศษที่มี 2 ชุดหน้าสัมผัสในตัว: NC (1-2) ไว้ตัดวงจรล็อกค้าง และ NO (3-4) ไว้จ่ายไฟตรงเข้าคอยล์ K1' }
+        ],
+        stepByStep: [
+            'กด RUN (S2): ไฟเข้าคอยล์ K1 และล็อกค้างผ่านแขนง K1(13-14) → S3(1-2 NC) มอเตอร์จึงหมุนต่อเนื่อง',
+            'กด JOG (S3): หน้าสัมผัส S3(1-2 NC) จะเปิดตัดวงจรล็อกค้างก่อน แล้ว S3(3-4 NO) จะปิดจ่ายไฟตรงให้ K1 หมุนเฉพาะตอนกดค้างไว้',
+            'ปล่อยปุ่ม JOG (S3): ไฟที่เข้าคอยล์ K1 ขาดทันที มอเตอร์หยุดหมุนโดยไม่ล็อกค้าง'
+        ],
+        safetyTip: 'หัวใจของบทนี้คือการนำ S3(1-2 NC) ไปอนุกรมไว้ในแขนง Self-Holding ของ K1(13-14) ถ้าลืมใส่ พอกด JOG แล้วปล่อยมือมอเตอร์จะไม่ยอมหยุด!'
+    },
+    sequential: {
+        overview: 'วงจรสตาร์ทมอเตอร์เรียงลำดับอัตโนมัติ (Auto Sequential) ใช้กด START เพียงครั้งเดียวให้มอเตอร์ตัวที่ 1 (M1) เริ่มทำงานก่อน จากนั้นรอเวลาตามที่ Timer T1 ตั้งไว้ แล้วสั่งมอเตอร์ตัวที่ 2 (M2) เดินตามอัตโนมัติ',
+        whyNeeded: 'ในสายการผลิตที่มีสายพานหลายช่วงต่อกัน หรือระบบพัดลมระบายอากาศ+เครื่องจักรหลัก จำเป็นต้องสตาร์ททีละตัวเพื่อลดกระแสพีคพร้อมกัน และป้องกันวัสดุไปกองทับกันบนเครื่องที่ยังไม่หมุน',
+        keyParts: [
+            { name: 'K1 (มอเตอร์ตัวที่ 1)', desc: 'เริ่มเดินทันทีเมื่อกด START และล็อกค้างด้วย K1(13-14)' },
+            { name: 'T1 (On-Delay Timer)', desc: 'ได้รับไฟพร้อมกับ K1 เพื่อเริ่มนับเวลาหน่วงก่อนเปิดสั่งมอเตอร์ตัวที่ 2' },
+            { name: 'K2 (มอเตอร์ตัวที่ 2)', desc: 'รอรับไฟจากหน้าสัมผัสหน่วงเวลา T1(15-18 NO) เพื่อเดินตามอัตโนมัติ' }
+        ],
+        stepByStep: [
+            'กด START (S2) → คอยล์ K1 และ Timer T1 ทำงานพร้อมกัน (M1 เริ่มหมุน ส่วน M2 ยังหยุด)',
+            'T1 นับเวลาหน่วงตามที่ตั้งไว้ (เช่น 5 วินาที)',
+            'ครบเวลา T1 → หน้าสัมผัส T1(15-18 NO) ปิดจ่ายไฟให้คอยล์ K2 → M2 เริ่มเดินตาม (ทำงานพร้อมกันทั้ง M1+M2)',
+            'กด STOP (S1) หรือโอเวอร์โหลด F2 ทริป จะตัดทั้ง K1, T1 และ K2 พร้อมกันทั้งหมด'
+        ],
+        safetyTip: 'สังเกตว่าสายไฟที่ไปเลี้ยงคอยล์ T1 และขั้วร่วม T1(15) ต้องต่อจากด้านหลังปุ่ม START (จุดที่มีไฟเฉพาะตอน K1 ล็อกค้าง) เพื่อให้ T1 ดับเมื่อกด STOP'
+    },
+    two_station: {
+        overview: 'วงจรควบคุมมอเตอร์จาก 2 จุด (2-Station Start/Stop) ช่วยให้สั่งเปิดหรือหยุดมอเตอร์ได้จากทั้งหน้าตู้คอนโทรลและสวิตช์อีกจุดที่อยู่ไกลออกไป (เช่น หัวสายพานและท้ายสายพาน)',
+        whyNeeded: 'เครื่องจักรขนาดใหญ่หรือปั๊มน้ำที่ควบคุมจากหลายชั้นอาคาร ต้องให้พนักงานสามารถกดหยุดฉุกเฉินได้จากทุกจุด และกดเริ่มเดินได้สะดวกโดยไม่ต้องเดินกลับไปที่ตู้หลัก',
+        keyParts: [
+            { name: 'S1 (STOP 1) และ S3 (STOP 2)', desc: 'ปุ่มหยุดแบบ NC (1-2) ต้องนำมาต่อ "อนุกรม" กัน เพื่อให้กดจุดใดจุดหนึ่งก็ตัดไฟได้ทันที' },
+            { name: 'S2 (START 1) และ S4 (START 2)', desc: 'ปุ่มสตาร์ทแบบ NO (3-4) ต้องนำมาต่อ "ขนาน" กัน เพื่อให้กดจุดใดจุดหนึ่งก็สั่งเดินเครื่องได้' }
+        ],
+        stepByStep: [
+            'จำหลักการง่ายๆ ของช่างไฟฟ้า: "STOP อนุกรม — START ขนาน"',
+            'ไฟผ่าน F2(95-96) → S1(1-2 NC) → S3(1-2 NC) จึงไปจ่ายเข้ากลุ่มปุ่ม START ทั้งสองจุด',
+            'กด S2 (จุดที่ 1) หรือ S4 (จุดที่ 2) ก็จ่ายไฟเข้าคอยล์ K1 และล็อกค้างผ่าน K1(13-14) ได้เหมือนกัน',
+            'กด S1 (จุดที่ 1) หรือ S3 (จุดที่ 2) ก็ตัดไฟคอยล์ K1 หยุดมอเตอร์ได้ทันที'
+        ],
+        safetyTip: 'ข้อผิดพลาดที่พบบ่อยคือต่อปุ่ม STOP ขนานกัน (จะทำให้กดหยุดไม่ได้ถ้าอีกปุ่มไม่ถูกกด) หรือต่อปุ่ม START อนุกรมกัน (จะทำให้ต้องกด 2 คนพร้อมกันถึงจะติด)'
+    },
+    limit_switch: {
+        overview: 'วงจรกลับทางหมุนพร้อม Limit Switch (ประตูรั้วไฟฟ้า / รอกเครน) คือการเพิ่มสวิตช์ตัดสุดทาง LS1 และ LS2 เพื่อหยุดมอเตอร์อัตโนมัติทันทีที่ประตูหรือเครนเคลื่อนที่ไปชนสุดระยะ',
+        whyNeeded: 'ถ้าไม่มีลิมิตสวิตช์ เวลาผู้ใช้งานลืมกด STOP ประตูหรือรอกจะวิ่งชนขอบจนสายสลิงขาดหรือมอเตอร์ไหม้ ลิมิตสวิตช์จึงเป็นตัวป้องกันระยะทางอัตโนมัติที่ขาดไม่ได้',
+        keyParts: [
+            { name: 'LS1 (Limit Switch เดินหน้า)', desc: 'หน้าสัมผัสปกติปิด NC (1-2) อนุกรมในแขนงคอยล์ K1 เมื่อชนสุดทางฝั่งเดินหน้าจะตัดเฉพาะ K1' },
+            { name: 'LS2 (Limit Switch ถอยหลัง)', desc: 'หน้าสัมผัสปกติปิด NC (1-2) อนุกรมในแขนงคอยล์ K2 เมื่อชนสุดทางฝั่งถอยหลังจะตัดเฉพาะ K2' },
+            { name: 'K1 / K2 (FWD / REV)', desc: 'แมกเนติกกลับทางหมุนพร้อม NC Interlock (21-22) ป้องกันเฟสชนกัน' }
+        ],
+        stepByStep: [
+            'กด FWD (S2) ประตูเปิด/เครนเคลื่อนเดินหน้าจนชนสุดทาง → LS1 เปิดวงจรตัด K1 หยุดทันที',
+            'แม้ LS1 จะเปิดค้างอยู่ แขนงถอยหลัง (K2) ยังทำงานได้ปกติ จึงกด REV (S3) เพื่อสั่งถอยกลับได้ทันที',
+            'เมื่อถอยกลับมาชนสุดทางอีกฝั่ง → LS2 เปิดวงจรตัด K2 หยุดทันทีเช่นกัน'
+        ],
+        safetyTip: 'ต้องนำ LS1/LS2 มาอนุกรม "เฉพาะในแขนงทิศทางของตัวเอง" เท่านั้น ถ้านำไปอนุกรมหน้าปุ่มรวมจะทำให้กดกลับทางออกจากจุดสุดทางไม่ได้'
+    },
+    manual_sequential: {
+        overview: 'วงจรสตาร์ทมอเตอร์เรียงลำดับด้วยมือ (Manual Sequential) บังคับลำดับความปลอดภัยให้ผู้ปฏิบัติงานต้องกดสตาร์ทมอเตอร์ตัวที่ 1 (M1) ก่อนเสมอ จึงจะสามารถกดสตาร์ทมอเตอร์ตัวที่ 2 (M2) ได้',
+        whyNeeded: 'ในเครื่องจักรจริงบางชนิด เช่น ปั๊มน้ำมันหล่อลื่นคู่กับมอเตอร์หลัก หรือพัดลมดูดฝุ่นคู่กับเครื่องเลื่อย ถ้าเผลอกดเปิดเครื่องหลักก่อนเครื่องหล่อลื่น อาจทำให้ลูกปืนพังหรือเกิดอุบัติเหตุได้',
+        keyParts: [
+            { name: 'S2 (START M1) และ K1', desc: 'ปุ่มและแมกเนติกเครื่องหลัก สามารถกดสตาร์ทได้ก่อนเป็นอันดับแรก' },
+            { name: 'K1(43-44 NO)', desc: 'หน้าสัมผัสเงื่อนไข นำไปอนุกรมหน้าปุ่ม S4 เพื่อเปิดทางให้ M2 สตาร์ทได้ก็ต่อเมื่อ K1 เดินแล้วเท่านั้น' },
+            { name: 'S4 (START M2) และ K2', desc: 'ปุ่มและแมกเนติกเครื่องรอง สตาร์ทได้เฉพาะตอน K1 ทำงานอยู่' }
+        ],
+        stepByStep: [
+            'ถ้าลองกด START M2 (S4) ตั้งแต่แรกจะไม่มีอะไรเกิดขึ้น เพราะหน้าสัมผัส K1(43-44 NO) ยังเปิดอยู่',
+            'กด START M1 (S2) → K1 ทำงานล็อกค้าง ทำให้ K1(43-44 NO) ปิดส่งไฟไปรอที่ปุ่ม S4',
+            'กด START M2 (S4) → K2 ทำงานและล็อกค้างด้วย K2(13-14) เดินพร้อมกันทั้ง M1+M2',
+            'กด STOP (S1) ตัวเดียวจะตัดไฟทั้งหมด ทำให้ทั้ง M1 และ M2 หยุดพร้อมกัน'
+        ],
+        safetyTip: 'ต้องนำ K1(43-44 NO) ไปอนุกรม "ก่อนเข้าปุ่ม S4" ไม่ใช่ไปขนาน เพราะเราต้องการให้เป็นเงื่อนไขอนุญาตในการเดิน M2'
+    },
+    air_compressor: {
+        overview: 'วงจรควบคุมปั๊มลมอัตโนมัติ (Air Compressor) ใช้สวิตช์เลือกโหมด MAN / OFF / AUTO ร่วมกับสวิตช์แรงดัน (Pressure Switch - PS) เพื่ออัดลมเข้าถังอัตโนมัติเมื่อลมลดและตัดเองเมื่อลมเต็ม',
+        whyNeeded: 'ถังลมในอู่ซ่อมรถและโรงงานมีการใช้งานเป็นระยะ ถ้าต้องคอยเดินไปกดเปิด-ปิดปั๊มเองจะไม่สะดวกและเสี่ยงแรงดันเกินจนถังระเบิด Pressure Switch จึงคอยควบคุมแรงดันให้อยู่ในช่วงปลอดภัยตลอดเวลา',
+        keyParts: [
+            { name: 'SE (Selector Switch)', desc: 'เลือกโหมด MAN (เดินด้วยปุ่มกด) · OFF (ปิดระบบ) · AUTO (ให้สวิตช์แรงดันควบคุม)' },
+            { name: 'PS (Pressure Switch)', desc: 'หน้าสัมผัส NC (1-2) จะปิดต่อวงจรเมื่อแรงดันลมต่ำ และจะดีดเปิดตัดปั๊มทันทีเมื่อแรงดันเต็มพิกัด' }
+        ],
+        stepByStep: [
+            'โหมด MAN: บิด SE ไป MAN แล้วกด START ปั๊มลมทำงานล็อกค้างด้วย K1(13-14) และกด STOP หยุดได้ตามต้องการ',
+            'โหมด AUTO (ลมต่ำ): บิด SE ไป AUTO ขณะแรงดันต่ำ หน้าสัมผัส PS(1-2 NC) ปิดอยู่ ปั๊มลม K1 จะเดินอัดลมเองทันที',
+            'โหมด AUTO (ลมเต็ม): เมื่อแรงดันถึงค่าที่ตั้ง (เช่น 8 Bar) PS จะเปิดวงจรตัดปั๊ม K1 หยุดอัตโนมัติ',
+            'หากเกิดโอเวอร์โหลด F2 ทริป จะตัดวงจรได้ทั้งโหมด MAN และ AUTO พร้อมไฟเหลือง H3 เตือน'
+        ],
+        safetyTip: 'F2 (95-96 NC) ต้องต่ออนุกรมอยู่ "ก่อนเข้าขั้วร่วม SE(C)" เสมอ เพื่อให้ป้องกันมอเตอร์ได้ครอบคลุมทั้งโหมด MAN และโหมด AUTO'
+    },
+    fwd_rev_pb: {
+        overview: 'วงจรกลับทางหมุนแบบกดสลับทันที (Pushbutton + Electrical Interlock) เป็นการอัปเกรดจากบทที่ 02 โดยใช้ปุ่มกดแบบ Double-Pole (มีทั้ง NO และ NC ในปุ่มเดียว) ทำให้กดสลับเดินหน้า ↔ ถอยหลังได้ทันทีโดยไม่ต้องกด STOP ก่อน',
+        whyNeeded: 'งานที่ต้องควบคุมทิศทางสลับไปมาบ่อยๆ เช่น แท่นกลึงหรือรอกเครน การกด STOP ทุกครั้งก่อนเปลี่ยนทิศทางจะช้าไม่ทันใจ วงจรนี้จึงใช้การล็อก 2 ชั้น (ปุ่มกด + หน้าสัมผัสแมกเนติก) เพื่อให้สลับได้เร็วและปลอดภัยสูงสุด',
+        keyParts: [
+            { name: 'S2 (FWD Double-Pole)', desc: 'เมื่อกดจะเปิด NC(1-2) ตัดแขนง REV ทันที แล้วปิด NO(3-4) สั่ง FWD' },
+            { name: 'S3 (REV Double-Pole)', desc: 'เมื่อกดจะเปิด NC(1-2) ตัดแขนง FWD ทันที แล้วปิด NO(3-4) สั่ง REV' },
+            { name: 'K1/K2 (21-22 NC)', desc: 'Electrical Interlock ชั้นที่ 2 ป้องกันไม่ให้คอยล์ทั้งสองทำงานพร้อมกันแม้ปุ่มกดจะมีปัญหา' }
+        ],
+        stepByStep: [
+            'กด FWD (S2) → S2(1-2) ตัดทาง REV และ S2(3-4) สั่ง K1 เดินหน้าพร้อมล็อกค้าง',
+            'ขณะหมุนเดินหน้า กด REV (S3) ทันที → S3(1-2 NC) ตัดไฟ K1 ให้หลุดก่อน แล้ว S3(3-4 NO) สั่ง K2 ถอยหลังและล็อกค้างทันที',
+            'หากเผลอกดปุ่ม FWD และ REV พร้อมกันทั้งคู่ หน้าสัมผัส NC ของทั้งสองปุ่มจะเปิดทั้งคู่ ทำให้ไม่มีฝั่งใดทำงานได้เลย (ปลอดภัย 100%)'
+        ],
+        safetyTip: 'สังเกตการต่อไขว้: ไฟเข้าแขนง FWD (K1) ต้องผ่าน S3(1-2 NC) และ K2(21-22 NC) ส่วนแขนง REV (K2) ต้องผ่าน S2(1-2 NC) และ K1(21-22 NC)'
+    },
+    seq_stop: {
+        overview: 'วงจรหยุดมอเตอร์เรียงลำดับถอยหลัง (LIFO Stop Sequence) เป็นคู่ตรงข้ามของบทที่ 06 กด START แล้วสายพาน M1 และ M2 เดินพร้อมกัน แต่เมื่อกด STOP สายพานตัวป้อน (M2) จะหยุดทันที แล้วรอเวลา T1 ให้สายพานหลัก (M1) เดินเคลียร์ของต่อจนหมดแล้วจึงหยุดตาม',
+        whyNeeded: 'ถ้าสายพานหลักหยุดพร้อมตัวป้อน วัสดุที่ยังค้างอยู่บนสายพานจะกองเต็มและติดขัดตอนสตาร์ทครั้งถัดไป หรือในเตาอบที่ปิดฮีตเตอร์แล้วแต่ต้องให้พัดลมระบายความร้อนเป่าต่ออีกสักพัก',
+        keyParts: [
+            { name: 'K2 (M2 ตัวป้อน)', desc: 'หยุดทันทีเมื่อกดปุ่ม STOP (S1) และใช้ K2(21-22 NC) ส่งสัญญาณเริ่มนับเวลาให้ Timer T1' },
+            { name: 'K1 (M1 ตัวหลัก)', desc: 'รับไฟตรงจากหลัง F2(96) (ไม่ผ่าน S1) จึงยังคงเดินเคลียร์ของต่อได้หลังกด STOP จนกว่า T1 จะครบเวลา' },
+            { name: 'T1 (On-Delay Timer)', desc: 'เริ่มนับเวลาเฉพาะตอน "K1 ยังเดินอยู่แต่ K2 หยุดแล้ว" พอครบเวลาจะเปิด T1(15-16 NC) ตัด K1' }
+        ],
+        stepByStep: [
+            'กด START (S2) → K2 ทำงานและล็อกค้าง พร้อม K2(43-44 NO) ปิดสั่ง K1 ทำงานล็อกค้างไปด้วย (T1 ยังไม่ทำงาน)',
+            'กด STOP (S1) → ตัด K2 หยุดทันที แต่ K1 ยังล็อกค้างผ่าน F2(96) → K1(13-14) → T1(15-16 NC)',
+            'เมื่อ K2 หยุด หน้าสัมผัส K2(21-22 NC) ปิดจ่ายไฟให้ Timer T1 เริ่มนับถอยหลังเคลียร์ของ',
+            'ครบเวลา T1 → หน้าสัมผัส T1(15-16 NC) เปิดตัด K1 และดับ T1 ระบบกลับสู่สถานะ STOP อย่างเรียบร้อย'
+        ],
+        safetyTip: 'ระวังอย่าต่อสาย K1(13-14) ย้อนกลับไปชนขั้วเดียวกับ K2(A1) เพราะจะทำให้ไฟย้อนมาเลี้ยง K2 และกด STOP ไม่หยุด'
+    },
+    auto_cyclic: {
+        overview: 'วงจรกลับทางหมุนอัตโนมัติ (Auto FWD/REV Cyclic) กด START ครั้งเดียวมอเตอร์จะหมุนเดินหน้าครบเวลา T1 แล้วสลับเป็นถอยหลังครบเวลา T2 จากนั้นรีเซ็ตวนรอบใหม่ไปเรื่อยๆ อัตโนมัติจนกว่าจะกด STOP',
+        whyNeeded: 'เครื่องจักรอย่างเครื่องซักผ้าอุตสาหกรรม เครื่องผสมสารเคมี หรือเครื่องกวนสี ต้องการการหมุนสลับซ้าย-ขวาต่อเนื่องเพื่อให้ส่วนผสมเข้ากันทั่วถึงโดยไม่ต้องมีคนคอยสลับสวิตช์',
+        keyParts: [
+            { name: 'R1 (รีเลย์ล็อกรอบ)', desc: 'รีเลย์ช่วยสำหรับจำสถานะว่ากำลังเปิดรอบทำงานอยู่ เมื่อกด STOP จะตัด R1 หยุดทั้งหมดทันที' },
+            { name: 'T1 (เวลาเดินหน้า FWD)', desc: 'ควบคุมให้ K1 หมุนเดินหน้าจนครบเวลา แล้วสลับไป K2' },
+            { name: 'T2 (เวลาถอยหลัง REV)', desc: 'ควบคุมให้ K2 หมุนถอยหลังจนครบเวลา แล้วเปิด T2(15-16 NC) ตัดไฟ T1 เพื่อรีเซ็ตรอบใหม่' }
+        ],
+        stepByStep: [
+            'กด START (S2) → รีเลย์ R1 ล็อกค้าง ไฟเขียว H1 ติด และเข้าสู่ช่วงเดินหน้า (K1 + T1 ทำงาน)',
+            'T1 นับครบเวลา → ตัด K1 ทันทีและเปิดทางให้ K2 (ถอยหลัง) กับ T2 เริ่มทำงานแทน',
+            'T2 นับครบเวลา → หน้าสัมผัส T2(15-16 NC) เปิดชั่วครู่เพื่อตัด T1 รีเซ็ตเวลากลับไปเริ่มที่ K1 (เดินหน้า) รอบใหม่',
+            'กด STOP (S1) หรือ F2 ทริป → ตัด R1 หยุดทั้ง K1, K2, T1, T2 ทันที'
+        ],
+        safetyTip: 'ต้องมีทั้ง R1 (ล็อกรอบ) และ NC Interlock (K1/K2 21-22) เพื่อไม่ให้ไฟดับระหว่างจังหวะสลับและไม่ให้เฟสชนกัน'
+    },
+    dc_brake: {
+        overview: 'วงจรเบรกมอเตอร์แบบอัตโนมัติ (Timed Braking) ใช้ปุ่ม STOP แบบ Double-Pole เพื่อตัดไฟเดินเครื่อง (K1) พร้อมจ่ายไฟเบรก (K2) ชั่วระยะเวลาหนึ่งตาม Timer T1 ให้มอเตอร์หยุดสนิทเร็วขึ้นแล้วตัดออกอัตโนมัติ',
+        whyNeeded: 'มอเตอร์ที่มีใบเลื่อยหรือจานหมุนหนักๆ (ความเฉื่อยสูง) แม้กด STOP แล้วก็ยังหมุนฟรีต่อได้อีกหลายวินาทีซึ่งอันตรายต่อช่าง ระบบเบรกด้วย Timer ช่วยหยุดเครื่องได้รวดเร็วและปลอดภัย',
+        keyParts: [
+            { name: 'S1 (STOP/BRK Double-Pole)', desc: 'กดแล้วเปิด NC(1-2) ตัด K1 และปิด NO(3-4) กระตุ้นชุดเบรก K2+T1' },
+            { name: 'K1 (Main RUN) และ K2 (BRAKE)', desc: 'มี NC Interlock (21-22) ไขว้กันเพื่อไม่ให้ไฟเดินเครื่องและไฟเบรกทำงานพร้อมกันเด็ดขาด' },
+            { name: 'T1 (Brake Timer)', desc: 'จับเวลาเบรกสั้นๆ พอครบเวลาจะเปิด T1(15-16 NC) ตัด K2 เพื่อไม่ให้ขดลวดมอเตอร์ร้อน' }
+        ],
+        stepByStep: [
+            'กด START (S2) → K1 ทำงานล็อกค้างผ่าน K2(21-22 NC) มอเตอร์หมุนปกติ',
+            'กด STOP (S1) → ตัด K1 ทันที และสั่ง K2 (เบรก) + Timer T1 ทำงานล็อกค้างผ่าน K1(21-22 NC)',
+            'เมื่อ T1 นับครบเวลาเบรก → เปิด T1(15-16 NC) ตัดทั้ง K2 และ T1 กลับสู่สถานะ STOP สนิท'
+        ],
+        safetyTip: 'ในงานจริงเวลาเบรกควรถูกตั้งไว้สั้นๆ (เช่น 1–3 วินาที) ให้พอหยุดสนิท เพื่อป้องกันมอเตอร์ร้อนหรือหมุนกลับทาง'
+    },
+    duty_standby: {
+        overview: 'วงจรปั๊มน้ำ 2 ตัวสลับการทำงาน + สำรองเมื่อทริป (Duty / Standby Pump) ให้เลือกปั๊มหลักด้วยสวิตช์ P1 / OFF / P2 เพื่อเฉลี่ยชั่วโมงการใช้งาน และหากปั๊มหลักโอเวอร์โหลดทริป ระบบจะสลับไปเดินปั๊มสำรองให้ทันทีโดยอัตโนมัติ',
+        whyNeeded: 'ระบบสำคัญอย่างปั๊มน้ำโรงพยาบาล อาคารสูง หรือพัดลมห้องเซิร์ฟเวอร์ ห้ามหยุดทำงานเด็ดขาด แม้ปั๊มตัวหนึ่งจะเสียหรือทริป อีกตัวต้องรับช่วงต่อได้ทันทีเพื่อความต่อเนื่องและปลอดภัย',
+        keyParts: [
+            { name: 'SE (เลือกปั๊มหลัก)', desc: 'ตำแหน่ง P1 เลือกปั๊ม 1 เป็นตัวหลัก · P2 เลือกปั๊ม 2 เป็นตัวหลัก · OFF ปิดทั้งคู่' },
+            { name: 'F2/R1 (ชุดตรวจจับ OL ปั๊ม 1)', desc: 'เมื่อ F2 ทริป รีเลย์ R1 จะติดหลอด H3 (OL1), ตัด K1 และสลับไฟไปเดิน K2 สำรอง' },
+            { name: 'F3/R2 (ชุดตรวจจับ OL ปั๊ม 2)', desc: 'เมื่อ F3 ทริป รีเลย์ R2 จะติดหลอด H4 (OL2), ตัด K2 และสลับไฟไปเดิน K1 สำรอง' }
+        ],
+        stepByStep: [
+            'ตั้ง SE=P1 (ภาวะปกติ): ปั๊ม 1 (K1) ทำงานผ่าน R1(21-22 NC) เพียงตัวเดียว หลอดเขียว H1 ติด',
+            'จำลอง F2 ทริป: R1 ทำงาน → หลอดเหลือง H3 (OL1) ติด · R1(21-22 NC) ตัดปั๊ม 1 · R1(13-14 NO) สลับไฟไปเดินปั๊ม 2 (K2) สำรองทันที!',
+            'ตั้ง SE=P2 และจำลอง F3 ทริป: R2 ทำงานสลับกลับมาเดินปั๊ม 1 (K1) สำรองเช่นเดียวกัน พร้อมติดหลอด H4 (OL2)',
+            'หากทริปทั้ง F2 และ F3 พร้อมกัน ระบบจะตัดทั้งสองปั๊มและติดหลอด H2+H3+H4 แจ้งเตือนครบ'
+        ],
+        safetyTip: 'การใช้รีเลย์ R1 และ R2 แยกชุดตรวจจับโอเวอร์โหลดช่วยไม่ให้เกิดไฟย้อน (Backfeed) ระหว่างสายของปั๊ม 1 และปั๊ม 2'
+    },
+    fwd_rev_sd: {
+        overview: 'วงจรกลับทางหมุน + Star-Delta (FWD/REV + Y-Δ) คือบททดสอบขั้นสูงสุดที่รวมความสามารถของบทที่ 02 (กลับทางหมุน) เข้ากับบทที่ 03 (ลดกระแสสตาร์ท Y-Δ) เพื่อขับมอเตอร์ขนาดใหญ่ที่ต้องหมุนได้ทั้งสองทิศทาง',
+        whyNeeded: 'เครนโรงงานขนาดใหญ่ เครื่องผสมคอนกรีต หรือเครื่องโม่ขนาด > 10 HP ทั้งต้องการเปลี่ยนทิศทางหมุนและต้องการลดกระแสกระชากตอนออกตัวไปพร้อมๆ กัน',
+        keyParts: [
+            { name: 'K1 (FWD) และ K2 (REV)', desc: 'เลือกทิศทางการหมุนเดินหน้าหรือถอยหลัง พร้อม NC Interlock (21-22) ป้องกันชนกัน' },
+            { name: 'T1 (Timer Y→Δ)', desc: 'ได้รับไฟผ่าน K1(43-44 NO) || K2(43-44 NO) จึงทำงานได้ทั้งสองทิศทาง' },
+            { name: 'K3 (Star) และ K4 (Delta)', desc: 'ออกตัวด้วย K3 (ชอร์ตจุดร่วม Y) แล้วสลับเป็น K4 (จ่ายต่างเฟส Δ) พร้อม Interlock NC ไขว้กัน' }
+        ],
+        stepByStep: [
+            'กด FWD (S2) หรือ REV (S3) → K1 หรือ K2 ทำงานพร้อมล็อกค้าง',
+            'หน้าสัมผัสช่วย (43-44 NO) ของตัวที่ทำงานจะส่งไฟเข้า Timer T1 และเข้าโหมด Star (K3) ก่อนเพื่อลดกระแสสตาร์ท',
+            'เมื่อครบเวลา T1 → ตัด K3 (Star) และสลับเข้า K4 (Delta) เพื่อทำงานเต็มพิกัดได้ทั้งทิศทาง FWD และ REV',
+            'ในวงจรกำลัง 3 เฟส: แขนง Delta (K4) ดึงไฟจากหลังจุดกลับเฟส F2(L1-L3) เพื่อให้ต่างเฟสถูกต้องทั้งสองทิศทาง'
+        ],
+        safetyTip: 'วงจรนี้มีคอนแทคเตอร์ 4 ตัว ต้องระวัง Interlock ทั้ง 2 คู่ คือ K1↔K2 (กันกลับเฟสชนกัน) และ K3↔K4 (กัน Star ชน Delta)'
+    }
+};
+
+function getLessonGuide(lessonId) {
+    return LESSON_GUIDES[lessonId] || null;
+}
+
+// <<< src/core/lesson_guides.js <<<
+
 // >>> src/core/circuit_solver.js >>>
 // ==============================================================
 // MotorControl_Sim - Core: Pure Circuit Graph Solver & Grader
@@ -4420,7 +4688,7 @@ function renderWorkbenchSvg(lesson, wires, sim, ui) {
 
         var isRelay = c.kind === 'relay';
         var isCoilOn = isRelay
-            ? Boolean(sim.powerOn && c.sensorKey && ui && ui[c.sensorKey])
+            ? Boolean(c.sensorKey ? (sim.powerOn && ui && ui[c.sensorKey]) : (sim.coils && sim.coils[c.id]))
             : Boolean(sim.coils && sim.coils[c.id]);
         var isTrip = (c.id === 'F2' && ui.overloadTripped) ||
             (c.id === 'F3' && ui.overload2Tripped) ||
@@ -4456,7 +4724,7 @@ function renderWorkbenchSvg(lesson, wires, sim, ui) {
             var pillCls = isCoilOn ? ((c.id === 'K3' || c.id === 'T1' || isRelay) ? 'wb-pill-amber' : 'wb-pill-green') : 'wb-pill-off';
             parts.push('<rect x="' + (c.x + 16) + '" y="' + (c.y + 110) + '" width="' + (c.w - 32) + '" height="26" rx="6" class="' + pillCls + '"/>');
             parts.push('<text x="' + (c.x + c.w / 2) + '" y="' + (c.y + 127) + '" text-anchor="middle" class="wb-pill-text">' + pillText + '</text>');
-            if (isRelay) {
+            if (isRelay && c.sensorKey) {
                 parts.push('<text x="' + (c.x + c.w / 2) + '" y="' + (c.y + 162) + '" text-anchor="middle" class="wb-comp-sub">คอยล์ 24VAC (ต่อผ่านหม้อแปลงแล้ว)</text>');
             }
         }
@@ -5267,6 +5535,7 @@ function renderCabinetComponent(c, sim, ui) {
     // 2. Overload Relay (F2 — เสียบต่อใต้ K1 โดยตรง)
     if (c.kind === 'overload') {
         var isTrip = Boolean(ui && ui.overloadTripped);
+        var isTrip = c.id === 'F3' ? Boolean(ui && ui.overload2Tripped) : Boolean(ui && ui.overloadTripped);
         out.push('<rect x="' + x + '" y="' + y + '" width="' + w + '" height="' + h + '" rx="6" class="cab-ol-body' + (isTrip ? ' is-trip' : '') + '"/>');
         // ปุ่มปรับกระแสสีฟ้า + ปุ่ม Reset/Test กระชับอยู่ตรงกลางไม่ทับขั้วบน-ล่าง
         out.push('<circle cx="' + (x + 26) + '" cy="' + (y + 52) + '" r="11" class="cab-ol-dial"/>');
@@ -5274,11 +5543,11 @@ function renderCabinetComponent(c, sim, ui) {
         out.push('<rect x="' + (x + 44) + '" y="' + (y + 41) + '" width="36" height="20" rx="3" class="cab-ol-reset"/>');
         out.push('<text x="' + (x + 62) + '" y="' + (y + 54) + '" text-anchor="middle" class="cab-mini-label">RST</text>');
         out.push('<rect x="' + (x + 84) + '" y="' + (y + 41) + '" width="36" height="20" rx="3" class="cab-ol-test' + (isTrip ? ' is-trip' : '') + '"/>');
-        out.push('<text x="' + (x + 102) + '" y="' + (y + 54) + '" text-anchor="middle" class="cab-mini-label">' + (isTrip ? 'TRIP' : 'F2') + '</text>');
+        out.push('<text x="' + (x + 102) + '" y="' + (y + 54) + '" text-anchor="middle" class="cab-mini-label">' + (isTrip ? 'TRIP' : escapeHtml(c.id)) + '</text>');
         return out.join('');
     }
 
-    // 3. Digital On-Delay Timer (T1 — นับถอยหลังเรียลไทม์ 5.0 -> 0.0s)
+    // 3. Digital On-Delay Timer (T1 / T2 — นับถอยหลังเรียลไทม์, เว้นระยะเหนือป้ายขั้ว A1/A2 ชัดเจน)
     if (c.kind === 'timer') {
         var tOn = Boolean(sim.coils && sim.coils[c.id]);
         var preset = (ui && typeof ui.presetSeconds === 'number') ? ui.presetSeconds : 5;
@@ -5286,26 +5555,28 @@ function renderCabinetComponent(c, sim, ui) {
         var remaining = tOn ? Math.max(0, preset - elapsed) : preset;
         var dispVal = remaining.toFixed(1);
         var timedOut = Boolean(tOn && (ui && ui.t1TimedOut || remaining <= 0.01));
+        var dispIdAttr = c.id === 'T1' ? ' id="cabTimerDisplay"' : '';
         out.push('<rect x="' + x + '" y="' + y + '" width="' + w + '" height="' + h + '" rx="6" class="cab-timer-body' + (tOn ? ' is-on' : '') + '"/>');
-        out.push('<rect x="' + (x + 10) + '" y="' + (y + 34) + '" width="' + (w - 20) + '" height="42" rx="5" class="cab-timer-screen"/>');
-        out.push('<text id="cabTimerDisplay" x="' + cx + '" y="' + (y + 62) + '" text-anchor="middle" class="cab-7seg' + (tOn ? ' is-active' : '') + '">' + escapeHtml(dispVal) + 's</text>');
+        out.push('<rect x="' + (x + 10) + '" y="' + (y + 28) + '" width="' + (w - 20) + '" height="38" rx="5" class="cab-timer-screen"/>');
+        out.push('<text' + dispIdAttr + ' x="' + cx + '" y="' + (y + 54) + '" text-anchor="middle" class="cab-7seg' + (tOn ? ' is-active' : '') + '">' + escapeHtml(dispVal) + 's</text>');
         for (var b = -1; b <= 1; b++) {
-            out.push('<rect x="' + (cx + b * 22 - 7) + '" y="' + (y + 82) + '" width="14" height="12" rx="3" class="cab-timer-btn"/>');
+            out.push('<rect x="' + (cx + b * 22 - 7) + '" y="' + (y + 72) + '" width="14" height="11" rx="3" class="cab-timer-btn"/>');
         }
-        out.push('<text x="' + cx + '" y="' + (y + 103) + '" text-anchor="middle" class="cab-comp-title">' + escapeHtml(c.label) + '</text>');
-        out.push('<text x="' + cx + '" y="' + (y + 118) + '" text-anchor="middle" class="cab-comp-sub">' + (timedOut ? 'TIME UP (0.0s)' : (tOn ? 'COUNTING...' : 'STANDBY')) + '</text>');
+        out.push('<text x="' + cx + '" y="' + (y + 96) + '" text-anchor="middle" class="cab-comp-title">' + escapeHtml(c.label) + '</text>');
+        out.push('<text x="' + cx + '" y="' + (y + 110) + '" text-anchor="middle" class="cab-comp-sub">' + (timedOut ? 'TIME UP (0.0s)' : (tOn ? 'COUNTING...' : 'STANDBY')) + '</text>');
         return out.join('');
     }
 
-    // 4. Control Relay ฝาใส (R1, R2)
+    // 4. Control Relay ฝาใส (รองรับทั้งรีเลย์เซนเซอร์ 24VAC และรีเลย์ควบคุม 220VAC)
     if (c.kind === 'relay') {
-        var rOn = Boolean(sim.powerOn && c.sensorKey && ui && ui[c.sensorKey]);
+        var rOn = Boolean(c.sensorKey ? (sim.powerOn && ui && ui[c.sensorKey]) : (sim.coils && sim.coils[c.id]));
+        var rSub = c.sensorKey ? (rOn ? '24VAC ON' : '24VAC OFF') : (rOn ? '220VAC ON' : '220VAC OFF');
         out.push('<rect x="' + x + '" y="' + y + '" width="' + w + '" height="' + h + '" rx="6" class="cab-relay-socket"/>');
         out.push('<rect x="' + (x + 10) + '" y="' + (y + 34) + '" width="' + (w - 20) + '" height="88" rx="5" class="cab-relay-cover' + (rOn ? ' is-on' : '') + '"/>');
         out.push('<rect x="' + (cx - 16) + '" y="' + (y + 44) + '" width="32" height="32" rx="4" class="cab-relay-coil"/>');
         out.push('<circle cx="' + (cx + 20) + '" cy="' + (y + 44) + '" r="4.5" class="cab-relay-led' + (rOn ? ' is-on' : '') + '"/>');
         out.push('<text x="' + cx + '" y="' + (y + 96) + '" text-anchor="middle" class="cab-comp-title is-light">' + escapeHtml(c.label) + '</text>');
-        out.push('<text x="' + cx + '" y="' + (y + 111) + '" text-anchor="middle" class="cab-comp-sub is-light">' + (rOn ? '24VAC ON' : '24VAC OFF') + '</text>');
+        out.push('<text x="' + cx + '" y="' + (y + 111) + '" text-anchor="middle" class="cab-comp-sub is-light">' + rSub + '</text>');
         return out.join('');
     }
 
@@ -7312,6 +7583,7 @@ function renderSingleLineDiagramSvg(lesson) {
 // ==============================================================
 
 var STORAGE_KEY = 'motor_control_sim_state_v1';
+var STORAGE_SCHEMA_VERSION = 1;
 
 // ค่าเริ่มต้นโหมดครู: ช่วงทดลองใช้ (ครูคนเดียว) เปิดไว้ก่อน
 // เมื่อให้นักเรียนใช้งานจริง ให้เปลี่ยนเป็น false (ผู้ที่เคยกดสลับเองแล้วจะใช้ค่าที่เก็บไว้ในเครื่อง)
@@ -7379,6 +7651,8 @@ function sanitizeWiresForLesson(lesson, rawWires) {
 
 function serializePersistedState() {
     return JSON.stringify({
+        schemaVersion: STORAGE_SCHEMA_VERSION,
+        savedAt: Date.now(),
         theme: appState.theme,
         view: appState.view,
         labMode: appState.labMode,
@@ -7535,6 +7809,8 @@ var appState = {
     draggingCompId: null,
     showDiagram: false,
     showCurrentFlow: false,
+    guideLessonId: null,
+    homeSearchQuery: '',
     wiringNotice: null,
     faultIndexByLesson: {},
     faultRepaired: false,
@@ -8506,14 +8782,83 @@ function renderBackupPanel() {
     '</section>';
 }
 
+function renderGuideModalHtml() {
+    if (!appState.guideLessonId) return '';
+    var lesson = getLessonById(appState.guideLessonId);
+    var guide = getLessonGuide(lesson.id);
+    if (!guide) return '';
+
+    var partsHtml = (guide.keyParts || []).map(function (pt) {
+        return '<div class="guide-part-card">' +
+            '<strong>' + escapeHtml(pt.name) + '</strong>' +
+            '<p>' + escapeHtml(pt.desc) + '</p>' +
+        '</div>';
+    }).join('');
+
+    var stepsHtml = (guide.stepByStep || []).map(function (st, idx) {
+        return '<li><span class="guide-step-num mono">' + (idx + 1) + '</span><span>' + escapeHtml(st) + '</span></li>';
+    }).join('');
+
+    var diffCls = lesson.difficulty === 'ขั้นสูง' ? 'diff-hard' : (lesson.difficulty === 'กลาง' ? 'diff-mid' : 'diff-easy');
+
+    return '<div class="guide-modal-backdrop" data-close-guide="1" role="dialog" aria-modal="true" aria-labelledby="guideModalTitle">' +
+        '<div class="guide-modal" data-stop-prop="1">' +
+            '<header class="guide-modal-head">' +
+                '<div>' +
+                    '<div class="home-card-badges">' +
+                        '<span class="lesson-num">บทที่ ' + escapeHtml(lesson.number || '') + '</span>' +
+                        '<span class="home-cat-tag">' + escapeHtml(lesson.category || '') + '</span>' +
+                        '<span class="home-diff-tag ' + diffCls + '">' + escapeHtml(lesson.difficulty || '') + '</span>' +
+                    '</div>' +
+                    '<h2 id="guideModalTitle">' + escapeHtml(lesson.title) + '</h2>' +
+                    '<p class="subtitle">คู่มือพื้นฐานสำหรับผู้เริ่มต้น (ไม่จำเป็นต้องมีพื้นฐานมาก่อน)</p>' +
+                '</div>' +
+                '<button type="button" class="notice-close-btn guide-close-btn" data-close-guide="1" aria-label="ปิดหน้าต่างความรู้">×</button>' +
+            '</header>' +
+            '<div class="guide-modal-body">' +
+                '<section class="guide-sec">' +
+                    '<h3>1. วงจรนี้คืออะไร?</h3>' +
+                    '<p>' + escapeHtml(guide.overview) + '</p>' +
+                '</section>' +
+                '<section class="guide-sec is-why">' +
+                    '<h3>2. ทำไมต้องใช้วงจรนี้ในงานจริง?</h3>' +
+                    '<p>' + escapeHtml(guide.whyNeeded) + '</p>' +
+                    (lesson.realWorldUse ? '<p class="guide-real-use"><strong>ตัวอย่างการใช้งานจริง:</strong> ' + escapeHtml(lesson.realWorldUse) + '</p>' : '') +
+                '</section>' +
+                '<section class="guide-sec">' +
+                    '<h3>3. รู้จักอุปกรณ์สำคัญในวงจร</h3>' +
+                    '<div class="guide-parts-grid">' + partsHtml + '</div>' +
+                '</section>' +
+                '<section class="guide-sec">' +
+                    '<h3>4. ลำดับการทำงานทีละขั้นตอน</h3>' +
+                    '<ol class="guide-steps-list">' + stepsHtml + '</ol>' +
+                '</section>' +
+                '<section class="guide-sec is-tip">' +
+                    '<h3>ข้อควรระวัง / จุดที่นักเรียนมักต่อผิด</h3>' +
+                    '<p>' + escapeHtml(guide.safetyTip) + '</p>' +
+                '</section>' +
+            '</div>' +
+            '<footer class="guide-modal-foot">' +
+                '<button type="button" class="tool-btn" data-close-guide="1">ปิดหน้าต่าง</button>' +
+                '<button type="button" class="primary-btn" data-open-lesson="' + escapeHtml(lesson.id) + '" data-close-guide="1">เริ่มฝึกต่อสายบทนี้ →</button>' +
+            '</footer>' +
+        '</div>' +
+    '</div>';
+}
+
 function renderHomeHtml() {
     var categories = getLessonCategories();
     var passCounts = countPassStates(LESSONS, appState.passedLessons);
     var passedCount = passCounts.own;
     var assistedNote = passCounts.assisted > 0 ? ' + ใช้เฉลย ' + passCounts.assisted : '';
     var progressPct = LESSONS.length > 0 ? Math.round((passedCount / LESSONS.length) * 100) : 0;
+    var q = String(appState.homeSearchQuery || '').trim().toLowerCase();
     var visibleLessons = LESSONS.filter(function (l) {
-        return appState.categoryFilter === 'ALL' || l.category === appState.categoryFilter;
+        var catOk = appState.categoryFilter === 'ALL' || l.category === appState.categoryFilter;
+        if (!catOk) return false;
+        if (!q) return true;
+        var hay = (String(l.number || '') + ' ' + l.title + ' ' + l.shortTitle + ' ' + l.description + ' ' + (l.realWorldUse || '')).toLowerCase();
+        return hay.indexOf(q) !== -1;
     });
     var activeLesson = currentLesson();
 
@@ -8524,69 +8869,81 @@ function renderHomeHtml() {
                 escapeHtml(cat) + ' (' + count + ')</button>';
         }).join('');
 
-    var cardsHtml = visibleLessons.map(function (l) {
-        var passState = getPassState(appState.passedLessons, l.id);
-        var passed = passState === 'own';
-        var wireCount = (appState.wiresByLesson[l.id] || []).length;
-        var targetCount = (l.solutionWires || []).length;
-        var diffCls = l.difficulty === 'ขั้นสูง' ? 'diff-hard' : (l.difficulty === 'กลาง' ? 'diff-mid' : 'diff-easy');
-        var statusBadge = passed
-            ? '<span class="home-status is-pass">✓ ผ่านด้วยตนเอง</span>'
-            : (passState === 'assisted'
-                ? '<span class="home-status is-assisted" title="วงจรผ่านการตรวจ แต่ใช้เฉลยช่วย ล้างสายแล้วต่อเองเพื่อให้นับเป็นผ่านด้วยตนเอง">◐ ผ่านโดยใช้เฉลยช่วย</span>'
-                : wireCount > 0
-                ? '<span class="home-status is-wip">กำลังต่อสาย (' + wireCount + ' เส้น)</span>'
-                : '<span class="home-status">พร้อมฝึกปฏิบัติ</span>');
+    var cardsHtml = visibleLessons.length === 0
+        ? '<div class="home-empty-state">ไม่พบบทเรียนที่ตรงกับคำค้นหา "' + escapeHtml(appState.homeSearchQuery) + '" — ลองล้างคำค้นหรือเลือกหมวดหมู่ทั้งหมด</div>'
+        : visibleLessons.map(function (l) {
+            var passState = getPassState(appState.passedLessons, l.id);
+            var passed = passState === 'own';
+            var wireCount = (appState.wiresByLesson[l.id] || []).length;
+            var diffCls = l.difficulty === 'ขั้นสูง' ? 'diff-hard' : (l.difficulty === 'กลาง' ? 'diff-mid' : 'diff-easy');
+            var statusBadge = passed
+                ? '<span class="home-status is-pass">✓ ผ่านด้วยตนเอง</span>'
+                : (passState === 'assisted'
+                    ? '<span class="home-status is-assisted" title="วงจรผ่านการตรวจ แต่ใช้เฉลยช่วย ล้างสายแล้วต่อเองเพื่อให้นับเป็นผ่านด้วยตนเอง">◐ ใช้เฉลยช่วย</span>'
+                    : wireCount > 0
+                    ? '<span class="home-status is-wip">กำลังต่อสาย (' + wireCount + ')</span>'
+                    : '<span class="home-status">พร้อมฝึก</span>');
 
-        var howText = l.howItWorks || l.description || '';
-        var realUseText = l.realWorldUse || '';
+            var howText = l.howItWorks || l.description || '';
+            var realUseText = l.realWorldUse || '';
+            var hasGuide = Boolean(getLessonGuide(l.id));
 
-        return '<article class="home-lesson-card' + (passed ? ' is-passed' : '') + '">' +
-            '<div class="home-card-top">' +
-                '<div class="home-card-badges">' +
-                    '<span class="lesson-num">บทที่ ' + escapeHtml(l.number || '') + '</span>' +
-                    '<span class="home-cat-tag">' + escapeHtml(l.category || '') + '</span>' +
-                    '<span class="home-diff-tag ' + diffCls + '">' + escapeHtml(l.difficulty || '') + '</span>' +
+            return '<article class="home-lesson-card' + (passed ? ' is-passed' : '') + '">' +
+                '<div class="home-card-top">' +
+                    '<div class="home-card-badges">' +
+                        '<span class="lesson-num">บทที่ ' + escapeHtml(l.number || '') + '</span>' +
+                        '<span class="home-cat-tag">' + escapeHtml(l.category || '') + '</span>' +
+                        '<span class="home-diff-tag ' + diffCls + '">' + escapeHtml(l.difficulty || '') + '</span>' +
+                    '</div>' +
+                    statusBadge +
                 '</div>' +
-                statusBadge +
-            '</div>' +
-            '<h3 class="home-card-title">' + escapeHtml(l.title) + '</h3>' +
-            '<div class="home-info-stack">' +
-                '<div class="home-info-block is-how">' +
-                    '<span class="home-info-label">หลักการทำงานของวงจร</span>' +
-                    '<p class="home-info-text">' + escapeHtml(howText) + '</p>' +
+                '<h3 class="home-card-title">' + escapeHtml(l.title) + '</h3>' +
+                '<div class="home-info-stack">' +
+                    '<div class="home-info-block is-how">' +
+                        '<span class="home-info-label">หลักการทำงานโดยย่อ</span>' +
+                        '<p class="home-info-text">' + escapeHtml(howText) + '</p>' +
+                    '</div>' +
+                    (realUseText
+                        ? '<div class="home-info-block is-use">' +
+                            '<span class="home-info-label">การนำไปใช้งานจริง</span>' +
+                            '<p class="home-info-text">' + escapeHtml(realUseText) + '</p>' +
+                          '</div>'
+                        : '') +
                 '</div>' +
-                (realUseText
-                    ? '<div class="home-info-block is-use">' +
-                        '<span class="home-info-label">การนำไปปฏิบัติงานจริง</span>' +
-                        '<p class="home-info-text">' + escapeHtml(realUseText) + '</p>' +
-                      '</div>'
-                    : '') +
-            '</div>' +
-            '<div class="home-card-foot">' +
-                '<span class="home-meta mono">รองรับ: แผงมาตรฐาน · ตู้จริง 2 ฝั่ง · ห้องเครื่องมือ · ซ่อมบำรุง</span>' +
-                '<button type="button" class="primary-btn home-enter-btn" data-open-lesson="' + escapeHtml(l.id) + '">' +
-                    (wireCount > 0 ? 'กลับไปต่อสายต่อ →' : 'เข้าห้องปฏิบัติการ →') +
-                '</button>' +
-            '</div>' +
-        '</article>';
-    }).join('');
+                '<div class="home-card-foot">' +
+                    (hasGuide
+                        ? '<button type="button" class="tool-btn home-guide-btn" data-open-guide="' + escapeHtml(l.id) + '">อ่านความรู้พื้นฐาน</button>'
+                        : '<span></span>') +
+                    '<button type="button" class="primary-btn home-enter-btn" data-open-lesson="' + escapeHtml(l.id) + '">' +
+                        (wireCount > 0 ? 'ต่อสายต่อ →' : 'เข้าห้องแล็บ →') +
+                    '</button>' +
+                '</div>' +
+            '</article>';
+        }).join('');
 
     return '<header class="top-bar home-top-bar">' +
-            '<div class="top-bar-inner">' +
-                '<div>' +
+            '<div class="top-bar-inner home-hero-grid">' +
+                '<div class="home-hero-copy">' +
                     '<span class="lab-eyebrow">3-PHASE MOTOR CONTROL WIRING LAB</span>' +
                     '<h1>ห้องปฏิบัติการฝึกต่อสายวงจรควบคุมมอเตอร์ไฟฟ้า</h1>' +
-                    '<p class="subtitle">เลือกใบงานบทเรียนเพื่อเข้าสู่แผงฝึกต่อสายจำลอง 220VAC พร้อมระบบไล่สายไฟ ตรวจลัดวงจร และตรวจให้คะแนนอัตโนมัติ</p>' +
+                    '<p class="subtitle">เริ่มเรียนรู้จากศูนย์ได้ครบทั้ง 16 บทเรียน พร้อมคู่มืออธิบายหลักการทำงานทีละขั้น แผงต่อสาย 220VAC แอนิเมชันทิศทางกระแส และระบบตรวจอัตโนมัติ</p>' +
+                    '<div class="home-stats-row">' +
+                        '<div class="home-stat-chip"><strong class="mono">' + LESSONS.length + '</strong><span>บทเรียนครบหลักสูตร</span></div>' +
+                        '<div class="home-stat-chip"><strong class="mono">' + categories.length + '</strong><span>หมวดหมู่ทักษะ</span></div>' +
+                        '<div class="home-stat-chip is-pass"><strong class="mono">' + passedCount + '</strong><span>ผ่านด้วยตนเอง' + escapeHtml(assistedNote) + '</span></div>' +
+                    '</div>' +
                 '</div>' +
                 '<div class="home-hero-actions">' +
-                    renderTeacherToggleBtn() +
-                    renderThemeToggleBtn() +
-                    '<div class="home-progress-card">' +
-                        '<div class="home-progress-head"><span>ความก้าวหน้าการฝึก</span><strong class="mono">ผ่านเอง ' + passedCount + ' / ' + LESSONS.length + ' บทเรียน (' + progressPct + '%)' + escapeHtml(assistedNote) + '</strong></div>' +
-                        '<progress class="timer-progress" max="100" value="' + progressPct + '"></progress>' +
+                    '<div class="home-hero-toggles">' +
+                        renderTeacherToggleBtn() +
+                        renderThemeToggleBtn() +
                     '</div>' +
-                    '<button type="button" class="primary-btn" data-open-lesson="' + escapeHtml(activeLesson.id) + '">เข้าบทเรียนล่าสุด (' + escapeHtml(activeLesson.shortTitle) + ') →</button>' +
+                    '<div class="home-progress-card">' +
+                        '<div class="home-progress-head"><span>ความก้าวหน้าการฝึก</span><strong class="mono">' + progressPct + '% (' + passedCount + '/' + LESSONS.length + ')</strong></div>' +
+                        '<progress class="timer-progress" max="100" value="' + progressPct + '"></progress>' +
+                        '<p class="home-progress-sub">ผ่านครบทุกบทด้วยการต่อเองโดยไม่ใช้เฉลย</p>' +
+                    '</div>' +
+                    '<button type="button" class="primary-btn home-resume-btn" data-open-lesson="' + escapeHtml(activeLesson.id) + '">เข้าบทเรียนล่าสุด (' + escapeHtml(activeLesson.number + '. ' + activeLesson.shortTitle) + ') →</button>' +
                 '</div>' +
             '</div>' +
         '</header>' +
@@ -8594,16 +8951,20 @@ function renderHomeHtml() {
             '<section class="home-catalog-head">' +
                 '<div>' +
                     '<h2>รายการบทเรียนและใบงานฝึกปฏิบัติ (' + visibleLessons.length + ' บทเรียน)</h2>' +
-                    '<p class="subtitle">เรียงตามลำดับทักษะตั้งแต่พื้นฐานสตาร์ททางตรง (DOL) ไปจนถึงระบบควบคุมปั๊มน้ำอัตโนมัติ</p>' +
+                    '<p class="subtitle">กด <strong>อ่านความรู้พื้นฐาน</strong> ก่อนเริ่มต่อสาย หากยังไม่เคยเรียนวงจรนั้นมาก่อน</p>' +
                 '</div>' +
-                '<div class="cat-filter-row" role="group" aria-label="กรองหมวดหมู่บทเรียน">' + categoryPills + '</div>' +
+                '<div class="home-filter-controls">' +
+                    '<label class="sr-only" for="homeSearchInput">ค้นหาบทเรียน</label>' +
+                    '<input id="homeSearchInput" type="search" class="home-search-input" data-home-search="1" placeholder="ค้นหาชื่อวงจร หรือการใช้งานจริง..." value="' + escapeHtml(appState.homeSearchQuery || '') + '">' +
+                    '<div class="cat-filter-row" role="group" aria-label="กรองหมวดหมู่บทเรียน">' + categoryPills + '</div>' +
+                '</div>' +
             '</section>' +
             '<section class="home-grid" aria-label="รายการบทเรียน">' + cardsHtml + '</section>' +
             renderBackupPanel() +
             '<section class="home-guide-strip">' +
-                '<div class="guide-step"><strong>1. ต่อสายและไล่สายง่าย</strong><span>คลิกขั้วต้นทาง → ขั้วปลายทางเพื่อเดินสาย หรือคลิกที่เส้นสายไฟเพื่อไฮไลต์ไล่ดูต้นทาง–ปลายทาง</span></div>' +
-                '<div class="guide-step"><strong>2. จำลองไฟจริง 220VAC &amp; 24VAC</strong><span>เปิดเบรกเกอร์เพื่อกดปุ่ม START/STOP, บิดสวิตช์ MAN/AUTO, จำลองลูกลอย/Flow Switch และโอเวอร์โหลด</span></div>' +
-                '<div class="guide-step"><strong>3. ตรวจงานอัตโนมัติทันที</strong><span>ระบบจำลองกราฟวงจรตรวจทุกสภาวะการทำงานจริง ไม่บังคับลำดับการลากสาย ขอให้วงจรทำงานถูกต้องปลอดภัย</span></div>' +
+                '<div class="guide-step"><strong>1. อ่านความรู้พื้นฐานก่อนลงมือ</strong><span>ทุกบทมีคู่มือสำหรับผู้เริ่มต้น อธิบายว่าวงจรคืออะไร อุปกรณ์แต่ละชิ้นทำหน้าที่อะไร และทำงานทีละขั้นอย่างไร</span></div>' +
+                '<div class="guide-step"><strong>2. ต่อสาย &amp; ดูทิศทางกระแส</strong><span>คลิกขั้วต้นทาง → ปลายทางเพื่อเดินสาย เปิดโหมด "แสดงทิศทางกระแส" เพื่อเห็นไฟวิ่งจาก L และรอที่หน้าสัมผัสเปิด</span></div>' +
+                '<div class="guide-step"><strong>3. จำลองจริง &amp; ตรวจอัตโนมัติ</strong><span>รองรับแผงมาตรฐาน ตู้จริง 2 ฝั่ง วงจรกำลัง 3 เฟส และโหมดฝึกซ่อมบำรุง พร้อมระบบตรวจทุกสภาวะอัตโนมัติ</span></div>' +
             '</section>' +
         '</main>';
 }
@@ -8843,6 +9204,7 @@ function renderLabHtml() {
                     '<label class="sr-only" for="lessonSelect">เลือกบทเรียน</label>' +
                     '<select id="lessonSelect" class="lesson-select" data-lesson-select="1">' + selectGroupsHtml + '</select>' +
                     '<button type="button" class="mini-btn" data-lesson="' + escapeHtml(nextLesson ? nextLesson.id : '') + '"' + (!nextLesson ? ' disabled' : '') + ' title="บทถัดไป">ถัดไป →</button>' +
+                    '<button type="button" class="mini-btn guide-open-pill" data-open-guide="' + escapeHtml(lesson.id) + '">ความรู้พื้นฐาน</button>' +
                 '</div>' +
                 '<div class="progress-pill">ผ่านเอง: <strong class="mono">' + passedCount + ' / ' + LESSONS.length + '</strong> บทเรียน' +
                     (labPassCounts.assisted > 0 ? ' <span class="mono">(+ ใช้เฉลย ' + labPassCounts.assisted + ')</span>' : '') + '</div>' +
@@ -8930,7 +9292,7 @@ function renderLabHtml() {
 
 function renderAppHtml() {
     var inner = appState.view === 'home' ? renderHomeHtml() : renderLabHtml();
-    return '<div class="app-theme-shell" data-theme="' + escapeHtml(appState.theme) + '">' + inner + '</div>';
+    return '<div class="app-theme-shell" data-theme="' + escapeHtml(appState.theme) + '">' + inner + renderGuideModalHtml() + '</div>';
 }
 
 function renderApp() {
@@ -9274,8 +9636,24 @@ function onDocClick(event) {
         return;
     }
 
+    var openGuideBtn = target.closest('[data-open-guide]');
+    if (openGuideBtn) {
+        appState.guideLessonId = openGuideBtn.getAttribute('data-open-guide');
+        renderApp();
+        return;
+    }
+
+    if (target.closest('[data-close-guide]') && !target.closest('[data-open-lesson]')) {
+        if (target.matches('[data-close-guide]') || target.closest('.guide-close-btn') || target.closest('.guide-modal-foot')) {
+            appState.guideLessonId = null;
+            renderApp();
+            return;
+        }
+    }
+
     var openBtn = target.closest('[data-open-lesson]');
     if (openBtn) {
+        appState.guideLessonId = null;
         switchLesson(openBtn.getAttribute('data-open-lesson'));
         renderApp();
         return;
@@ -9564,6 +9942,11 @@ function onDocKeyDown(event) {
         return;
     }
     if (event.key === 'Escape') {
+        if (appState.guideLessonId) {
+            appState.guideLessonId = null;
+            renderApp();
+            return;
+        }
         if (appState.showDiagram) {
             appState.showDiagram = false;
             renderApp();
@@ -9588,6 +9971,21 @@ function onDocKeyDown(event) {
 
 function onDocInput(event) {
     var target = event.target;
+    if (target && target.getAttribute('data-home-search') !== null) {
+        appState.homeSearchQuery = String(target.value || '');
+        var curPos = target.selectionStart;
+        renderApp();
+        if (typeof document !== 'undefined') {
+            var nextInput = document.getElementById('homeSearchInput');
+            if (nextInput) {
+                nextInput.focus();
+                if (typeof curPos === 'number') {
+                    try { nextInput.setSelectionRange(curPos, curPos); } catch (err) {}
+                }
+            }
+        }
+        return;
+    }
     if (target && target.getAttribute('data-timer-slider') !== null) {
         appState.presetSeconds = Number(target.value) || 5;
         renderApp();
@@ -9658,12 +10056,24 @@ function onDocDragEnd() {
     appState.draggingCompId = null;
 }
 
+function onWindowStorage(event) {
+    if (!event || event.key !== STORAGE_KEY || !event.newValue) return;
+    appState.wiringNotice = {
+        type: 'warn',
+        text: 'พบการแก้ไขข้อมูลจากแท็บอื่นของเบราว์เซอร์ — แนะนำให้รีเฟรชหน้านี้ก่อนบันทึกต่อเพื่อป้องกันข้อมูลทับกัน'
+    };
+    renderApp();
+}
+
 if (typeof document !== 'undefined') {
     loadPersistedState();
     document.addEventListener('click', onDocClick);
     document.addEventListener('keydown', onDocKeyDown);
     document.addEventListener('input', onDocInput);
     document.addEventListener('change', onDocChange);
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+        window.addEventListener('storage', onWindowStorage);
+    }
     document.addEventListener('dragstart', onDocDragStart);
     document.addEventListener('dragover', onDocDragOver);
     document.addEventListener('drop', onDocDrop);

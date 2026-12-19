@@ -3,6 +3,7 @@
 // ==============================================================
 
 var STORAGE_KEY = 'motor_control_sim_state_v1';
+var STORAGE_SCHEMA_VERSION = 1;
 
 // ค่าเริ่มต้นโหมดครู: ช่วงทดลองใช้ (ครูคนเดียว) เปิดไว้ก่อน
 // เมื่อให้นักเรียนใช้งานจริง ให้เปลี่ยนเป็น false (ผู้ที่เคยกดสลับเองแล้วจะใช้ค่าที่เก็บไว้ในเครื่อง)
@@ -70,6 +71,8 @@ function sanitizeWiresForLesson(lesson, rawWires) {
 
 function serializePersistedState() {
     return JSON.stringify({
+        schemaVersion: STORAGE_SCHEMA_VERSION,
+        savedAt: Date.now(),
         theme: appState.theme,
         view: appState.view,
         labMode: appState.labMode,
@@ -226,6 +229,8 @@ var appState = {
     draggingCompId: null,
     showDiagram: false,
     showCurrentFlow: false,
+    guideLessonId: null,
+    homeSearchQuery: '',
     wiringNotice: null,
     faultIndexByLesson: {},
     faultRepaired: false,
@@ -1197,14 +1202,83 @@ function renderBackupPanel() {
     '</section>';
 }
 
+function renderGuideModalHtml() {
+    if (!appState.guideLessonId) return '';
+    var lesson = getLessonById(appState.guideLessonId);
+    var guide = getLessonGuide(lesson.id);
+    if (!guide) return '';
+
+    var partsHtml = (guide.keyParts || []).map(function (pt) {
+        return '<div class="guide-part-card">' +
+            '<strong>' + escapeHtml(pt.name) + '</strong>' +
+            '<p>' + escapeHtml(pt.desc) + '</p>' +
+        '</div>';
+    }).join('');
+
+    var stepsHtml = (guide.stepByStep || []).map(function (st, idx) {
+        return '<li><span class="guide-step-num mono">' + (idx + 1) + '</span><span>' + escapeHtml(st) + '</span></li>';
+    }).join('');
+
+    var diffCls = lesson.difficulty === 'ขั้นสูง' ? 'diff-hard' : (lesson.difficulty === 'กลาง' ? 'diff-mid' : 'diff-easy');
+
+    return '<div class="guide-modal-backdrop" data-close-guide="1" role="dialog" aria-modal="true" aria-labelledby="guideModalTitle">' +
+        '<div class="guide-modal" data-stop-prop="1">' +
+            '<header class="guide-modal-head">' +
+                '<div>' +
+                    '<div class="home-card-badges">' +
+                        '<span class="lesson-num">บทที่ ' + escapeHtml(lesson.number || '') + '</span>' +
+                        '<span class="home-cat-tag">' + escapeHtml(lesson.category || '') + '</span>' +
+                        '<span class="home-diff-tag ' + diffCls + '">' + escapeHtml(lesson.difficulty || '') + '</span>' +
+                    '</div>' +
+                    '<h2 id="guideModalTitle">' + escapeHtml(lesson.title) + '</h2>' +
+                    '<p class="subtitle">คู่มือพื้นฐานสำหรับผู้เริ่มต้น (ไม่จำเป็นต้องมีพื้นฐานมาก่อน)</p>' +
+                '</div>' +
+                '<button type="button" class="notice-close-btn guide-close-btn" data-close-guide="1" aria-label="ปิดหน้าต่างความรู้">×</button>' +
+            '</header>' +
+            '<div class="guide-modal-body">' +
+                '<section class="guide-sec">' +
+                    '<h3>1. วงจรนี้คืออะไร?</h3>' +
+                    '<p>' + escapeHtml(guide.overview) + '</p>' +
+                '</section>' +
+                '<section class="guide-sec is-why">' +
+                    '<h3>2. ทำไมต้องใช้วงจรนี้ในงานจริง?</h3>' +
+                    '<p>' + escapeHtml(guide.whyNeeded) + '</p>' +
+                    (lesson.realWorldUse ? '<p class="guide-real-use"><strong>ตัวอย่างการใช้งานจริง:</strong> ' + escapeHtml(lesson.realWorldUse) + '</p>' : '') +
+                '</section>' +
+                '<section class="guide-sec">' +
+                    '<h3>3. รู้จักอุปกรณ์สำคัญในวงจร</h3>' +
+                    '<div class="guide-parts-grid">' + partsHtml + '</div>' +
+                '</section>' +
+                '<section class="guide-sec">' +
+                    '<h3>4. ลำดับการทำงานทีละขั้นตอน</h3>' +
+                    '<ol class="guide-steps-list">' + stepsHtml + '</ol>' +
+                '</section>' +
+                '<section class="guide-sec is-tip">' +
+                    '<h3>ข้อควรระวัง / จุดที่นักเรียนมักต่อผิด</h3>' +
+                    '<p>' + escapeHtml(guide.safetyTip) + '</p>' +
+                '</section>' +
+            '</div>' +
+            '<footer class="guide-modal-foot">' +
+                '<button type="button" class="tool-btn" data-close-guide="1">ปิดหน้าต่าง</button>' +
+                '<button type="button" class="primary-btn" data-open-lesson="' + escapeHtml(lesson.id) + '" data-close-guide="1">เริ่มฝึกต่อสายบทนี้ →</button>' +
+            '</footer>' +
+        '</div>' +
+    '</div>';
+}
+
 function renderHomeHtml() {
     var categories = getLessonCategories();
     var passCounts = countPassStates(LESSONS, appState.passedLessons);
     var passedCount = passCounts.own;
     var assistedNote = passCounts.assisted > 0 ? ' + ใช้เฉลย ' + passCounts.assisted : '';
     var progressPct = LESSONS.length > 0 ? Math.round((passedCount / LESSONS.length) * 100) : 0;
+    var q = String(appState.homeSearchQuery || '').trim().toLowerCase();
     var visibleLessons = LESSONS.filter(function (l) {
-        return appState.categoryFilter === 'ALL' || l.category === appState.categoryFilter;
+        var catOk = appState.categoryFilter === 'ALL' || l.category === appState.categoryFilter;
+        if (!catOk) return false;
+        if (!q) return true;
+        var hay = (String(l.number || '') + ' ' + l.title + ' ' + l.shortTitle + ' ' + l.description + ' ' + (l.realWorldUse || '')).toLowerCase();
+        return hay.indexOf(q) !== -1;
     });
     var activeLesson = currentLesson();
 
@@ -1215,69 +1289,81 @@ function renderHomeHtml() {
                 escapeHtml(cat) + ' (' + count + ')</button>';
         }).join('');
 
-    var cardsHtml = visibleLessons.map(function (l) {
-        var passState = getPassState(appState.passedLessons, l.id);
-        var passed = passState === 'own';
-        var wireCount = (appState.wiresByLesson[l.id] || []).length;
-        var targetCount = (l.solutionWires || []).length;
-        var diffCls = l.difficulty === 'ขั้นสูง' ? 'diff-hard' : (l.difficulty === 'กลาง' ? 'diff-mid' : 'diff-easy');
-        var statusBadge = passed
-            ? '<span class="home-status is-pass">✓ ผ่านด้วยตนเอง</span>'
-            : (passState === 'assisted'
-                ? '<span class="home-status is-assisted" title="วงจรผ่านการตรวจ แต่ใช้เฉลยช่วย ล้างสายแล้วต่อเองเพื่อให้นับเป็นผ่านด้วยตนเอง">◐ ผ่านโดยใช้เฉลยช่วย</span>'
-                : wireCount > 0
-                ? '<span class="home-status is-wip">กำลังต่อสาย (' + wireCount + ' เส้น)</span>'
-                : '<span class="home-status">พร้อมฝึกปฏิบัติ</span>');
+    var cardsHtml = visibleLessons.length === 0
+        ? '<div class="home-empty-state">ไม่พบบทเรียนที่ตรงกับคำค้นหา "' + escapeHtml(appState.homeSearchQuery) + '" — ลองล้างคำค้นหรือเลือกหมวดหมู่ทั้งหมด</div>'
+        : visibleLessons.map(function (l) {
+            var passState = getPassState(appState.passedLessons, l.id);
+            var passed = passState === 'own';
+            var wireCount = (appState.wiresByLesson[l.id] || []).length;
+            var diffCls = l.difficulty === 'ขั้นสูง' ? 'diff-hard' : (l.difficulty === 'กลาง' ? 'diff-mid' : 'diff-easy');
+            var statusBadge = passed
+                ? '<span class="home-status is-pass">✓ ผ่านด้วยตนเอง</span>'
+                : (passState === 'assisted'
+                    ? '<span class="home-status is-assisted" title="วงจรผ่านการตรวจ แต่ใช้เฉลยช่วย ล้างสายแล้วต่อเองเพื่อให้นับเป็นผ่านด้วยตนเอง">◐ ใช้เฉลยช่วย</span>'
+                    : wireCount > 0
+                    ? '<span class="home-status is-wip">กำลังต่อสาย (' + wireCount + ')</span>'
+                    : '<span class="home-status">พร้อมฝึก</span>');
 
-        var howText = l.howItWorks || l.description || '';
-        var realUseText = l.realWorldUse || '';
+            var howText = l.howItWorks || l.description || '';
+            var realUseText = l.realWorldUse || '';
+            var hasGuide = Boolean(getLessonGuide(l.id));
 
-        return '<article class="home-lesson-card' + (passed ? ' is-passed' : '') + '">' +
-            '<div class="home-card-top">' +
-                '<div class="home-card-badges">' +
-                    '<span class="lesson-num">บทที่ ' + escapeHtml(l.number || '') + '</span>' +
-                    '<span class="home-cat-tag">' + escapeHtml(l.category || '') + '</span>' +
-                    '<span class="home-diff-tag ' + diffCls + '">' + escapeHtml(l.difficulty || '') + '</span>' +
+            return '<article class="home-lesson-card' + (passed ? ' is-passed' : '') + '">' +
+                '<div class="home-card-top">' +
+                    '<div class="home-card-badges">' +
+                        '<span class="lesson-num">บทที่ ' + escapeHtml(l.number || '') + '</span>' +
+                        '<span class="home-cat-tag">' + escapeHtml(l.category || '') + '</span>' +
+                        '<span class="home-diff-tag ' + diffCls + '">' + escapeHtml(l.difficulty || '') + '</span>' +
+                    '</div>' +
+                    statusBadge +
                 '</div>' +
-                statusBadge +
-            '</div>' +
-            '<h3 class="home-card-title">' + escapeHtml(l.title) + '</h3>' +
-            '<div class="home-info-stack">' +
-                '<div class="home-info-block is-how">' +
-                    '<span class="home-info-label">หลักการทำงานของวงจร</span>' +
-                    '<p class="home-info-text">' + escapeHtml(howText) + '</p>' +
+                '<h3 class="home-card-title">' + escapeHtml(l.title) + '</h3>' +
+                '<div class="home-info-stack">' +
+                    '<div class="home-info-block is-how">' +
+                        '<span class="home-info-label">หลักการทำงานโดยย่อ</span>' +
+                        '<p class="home-info-text">' + escapeHtml(howText) + '</p>' +
+                    '</div>' +
+                    (realUseText
+                        ? '<div class="home-info-block is-use">' +
+                            '<span class="home-info-label">การนำไปใช้งานจริง</span>' +
+                            '<p class="home-info-text">' + escapeHtml(realUseText) + '</p>' +
+                          '</div>'
+                        : '') +
                 '</div>' +
-                (realUseText
-                    ? '<div class="home-info-block is-use">' +
-                        '<span class="home-info-label">การนำไปปฏิบัติงานจริง</span>' +
-                        '<p class="home-info-text">' + escapeHtml(realUseText) + '</p>' +
-                      '</div>'
-                    : '') +
-            '</div>' +
-            '<div class="home-card-foot">' +
-                '<span class="home-meta mono">รองรับ: แผงมาตรฐาน · ตู้จริง 2 ฝั่ง · ห้องเครื่องมือ · ซ่อมบำรุง</span>' +
-                '<button type="button" class="primary-btn home-enter-btn" data-open-lesson="' + escapeHtml(l.id) + '">' +
-                    (wireCount > 0 ? 'กลับไปต่อสายต่อ →' : 'เข้าห้องปฏิบัติการ →') +
-                '</button>' +
-            '</div>' +
-        '</article>';
-    }).join('');
+                '<div class="home-card-foot">' +
+                    (hasGuide
+                        ? '<button type="button" class="tool-btn home-guide-btn" data-open-guide="' + escapeHtml(l.id) + '">อ่านความรู้พื้นฐาน</button>'
+                        : '<span></span>') +
+                    '<button type="button" class="primary-btn home-enter-btn" data-open-lesson="' + escapeHtml(l.id) + '">' +
+                        (wireCount > 0 ? 'ต่อสายต่อ →' : 'เข้าห้องแล็บ →') +
+                    '</button>' +
+                '</div>' +
+            '</article>';
+        }).join('');
 
     return '<header class="top-bar home-top-bar">' +
-            '<div class="top-bar-inner">' +
-                '<div>' +
+            '<div class="top-bar-inner home-hero-grid">' +
+                '<div class="home-hero-copy">' +
                     '<span class="lab-eyebrow">3-PHASE MOTOR CONTROL WIRING LAB</span>' +
                     '<h1>ห้องปฏิบัติการฝึกต่อสายวงจรควบคุมมอเตอร์ไฟฟ้า</h1>' +
-                    '<p class="subtitle">เลือกใบงานบทเรียนเพื่อเข้าสู่แผงฝึกต่อสายจำลอง 220VAC พร้อมระบบไล่สายไฟ ตรวจลัดวงจร และตรวจให้คะแนนอัตโนมัติ</p>' +
+                    '<p class="subtitle">เริ่มเรียนรู้จากศูนย์ได้ครบทั้ง 16 บทเรียน พร้อมคู่มืออธิบายหลักการทำงานทีละขั้น แผงต่อสาย 220VAC แอนิเมชันทิศทางกระแส และระบบตรวจอัตโนมัติ</p>' +
+                    '<div class="home-stats-row">' +
+                        '<div class="home-stat-chip"><strong class="mono">' + LESSONS.length + '</strong><span>บทเรียนครบหลักสูตร</span></div>' +
+                        '<div class="home-stat-chip"><strong class="mono">' + categories.length + '</strong><span>หมวดหมู่ทักษะ</span></div>' +
+                        '<div class="home-stat-chip is-pass"><strong class="mono">' + passedCount + '</strong><span>ผ่านด้วยตนเอง' + escapeHtml(assistedNote) + '</span></div>' +
+                    '</div>' +
                 '</div>' +
                 '<div class="home-hero-actions">' +
-                    renderTeacherToggleBtn() +
-                    renderThemeToggleBtn() +
-                    '<div class="home-progress-card">' +
-                        '<div class="home-progress-head"><span>ความก้าวหน้าการฝึก</span><strong class="mono">ผ่านเอง ' + passedCount + ' / ' + LESSONS.length + ' บทเรียน (' + progressPct + '%)' + escapeHtml(assistedNote) + '</strong></div>' +
-                        '<progress class="timer-progress" max="100" value="' + progressPct + '"></progress>' +
+                    '<div class="home-hero-toggles">' +
+                        renderTeacherToggleBtn() +
+                        renderThemeToggleBtn() +
                     '</div>' +
-                    '<button type="button" class="primary-btn" data-open-lesson="' + escapeHtml(activeLesson.id) + '">เข้าบทเรียนล่าสุด (' + escapeHtml(activeLesson.shortTitle) + ') →</button>' +
+                    '<div class="home-progress-card">' +
+                        '<div class="home-progress-head"><span>ความก้าวหน้าการฝึก</span><strong class="mono">' + progressPct + '% (' + passedCount + '/' + LESSONS.length + ')</strong></div>' +
+                        '<progress class="timer-progress" max="100" value="' + progressPct + '"></progress>' +
+                        '<p class="home-progress-sub">ผ่านครบทุกบทด้วยการต่อเองโดยไม่ใช้เฉลย</p>' +
+                    '</div>' +
+                    '<button type="button" class="primary-btn home-resume-btn" data-open-lesson="' + escapeHtml(activeLesson.id) + '">เข้าบทเรียนล่าสุด (' + escapeHtml(activeLesson.number + '. ' + activeLesson.shortTitle) + ') →</button>' +
                 '</div>' +
             '</div>' +
         '</header>' +
@@ -1285,16 +1371,20 @@ function renderHomeHtml() {
             '<section class="home-catalog-head">' +
                 '<div>' +
                     '<h2>รายการบทเรียนและใบงานฝึกปฏิบัติ (' + visibleLessons.length + ' บทเรียน)</h2>' +
-                    '<p class="subtitle">เรียงตามลำดับทักษะตั้งแต่พื้นฐานสตาร์ททางตรง (DOL) ไปจนถึงระบบควบคุมปั๊มน้ำอัตโนมัติ</p>' +
+                    '<p class="subtitle">กด <strong>อ่านความรู้พื้นฐาน</strong> ก่อนเริ่มต่อสาย หากยังไม่เคยเรียนวงจรนั้นมาก่อน</p>' +
                 '</div>' +
-                '<div class="cat-filter-row" role="group" aria-label="กรองหมวดหมู่บทเรียน">' + categoryPills + '</div>' +
+                '<div class="home-filter-controls">' +
+                    '<label class="sr-only" for="homeSearchInput">ค้นหาบทเรียน</label>' +
+                    '<input id="homeSearchInput" type="search" class="home-search-input" data-home-search="1" placeholder="ค้นหาชื่อวงจร หรือการใช้งานจริง..." value="' + escapeHtml(appState.homeSearchQuery || '') + '">' +
+                    '<div class="cat-filter-row" role="group" aria-label="กรองหมวดหมู่บทเรียน">' + categoryPills + '</div>' +
+                '</div>' +
             '</section>' +
             '<section class="home-grid" aria-label="รายการบทเรียน">' + cardsHtml + '</section>' +
             renderBackupPanel() +
             '<section class="home-guide-strip">' +
-                '<div class="guide-step"><strong>1. ต่อสายและไล่สายง่าย</strong><span>คลิกขั้วต้นทาง → ขั้วปลายทางเพื่อเดินสาย หรือคลิกที่เส้นสายไฟเพื่อไฮไลต์ไล่ดูต้นทาง–ปลายทาง</span></div>' +
-                '<div class="guide-step"><strong>2. จำลองไฟจริง 220VAC &amp; 24VAC</strong><span>เปิดเบรกเกอร์เพื่อกดปุ่ม START/STOP, บิดสวิตช์ MAN/AUTO, จำลองลูกลอย/Flow Switch และโอเวอร์โหลด</span></div>' +
-                '<div class="guide-step"><strong>3. ตรวจงานอัตโนมัติทันที</strong><span>ระบบจำลองกราฟวงจรตรวจทุกสภาวะการทำงานจริง ไม่บังคับลำดับการลากสาย ขอให้วงจรทำงานถูกต้องปลอดภัย</span></div>' +
+                '<div class="guide-step"><strong>1. อ่านความรู้พื้นฐานก่อนลงมือ</strong><span>ทุกบทมีคู่มือสำหรับผู้เริ่มต้น อธิบายว่าวงจรคืออะไร อุปกรณ์แต่ละชิ้นทำหน้าที่อะไร และทำงานทีละขั้นอย่างไร</span></div>' +
+                '<div class="guide-step"><strong>2. ต่อสาย &amp; ดูทิศทางกระแส</strong><span>คลิกขั้วต้นทาง → ปลายทางเพื่อเดินสาย เปิดโหมด "แสดงทิศทางกระแส" เพื่อเห็นไฟวิ่งจาก L และรอที่หน้าสัมผัสเปิด</span></div>' +
+                '<div class="guide-step"><strong>3. จำลองจริง &amp; ตรวจอัตโนมัติ</strong><span>รองรับแผงมาตรฐาน ตู้จริง 2 ฝั่ง วงจรกำลัง 3 เฟส และโหมดฝึกซ่อมบำรุง พร้อมระบบตรวจทุกสภาวะอัตโนมัติ</span></div>' +
             '</section>' +
         '</main>';
 }
@@ -1534,6 +1624,7 @@ function renderLabHtml() {
                     '<label class="sr-only" for="lessonSelect">เลือกบทเรียน</label>' +
                     '<select id="lessonSelect" class="lesson-select" data-lesson-select="1">' + selectGroupsHtml + '</select>' +
                     '<button type="button" class="mini-btn" data-lesson="' + escapeHtml(nextLesson ? nextLesson.id : '') + '"' + (!nextLesson ? ' disabled' : '') + ' title="บทถัดไป">ถัดไป →</button>' +
+                    '<button type="button" class="mini-btn guide-open-pill" data-open-guide="' + escapeHtml(lesson.id) + '">ความรู้พื้นฐาน</button>' +
                 '</div>' +
                 '<div class="progress-pill">ผ่านเอง: <strong class="mono">' + passedCount + ' / ' + LESSONS.length + '</strong> บทเรียน' +
                     (labPassCounts.assisted > 0 ? ' <span class="mono">(+ ใช้เฉลย ' + labPassCounts.assisted + ')</span>' : '') + '</div>' +
@@ -1621,7 +1712,7 @@ function renderLabHtml() {
 
 function renderAppHtml() {
     var inner = appState.view === 'home' ? renderHomeHtml() : renderLabHtml();
-    return '<div class="app-theme-shell" data-theme="' + escapeHtml(appState.theme) + '">' + inner + '</div>';
+    return '<div class="app-theme-shell" data-theme="' + escapeHtml(appState.theme) + '">' + inner + renderGuideModalHtml() + '</div>';
 }
 
 function renderApp() {
@@ -1965,8 +2056,24 @@ function onDocClick(event) {
         return;
     }
 
+    var openGuideBtn = target.closest('[data-open-guide]');
+    if (openGuideBtn) {
+        appState.guideLessonId = openGuideBtn.getAttribute('data-open-guide');
+        renderApp();
+        return;
+    }
+
+    if (target.closest('[data-close-guide]') && !target.closest('[data-open-lesson]')) {
+        if (target.matches('[data-close-guide]') || target.closest('.guide-close-btn') || target.closest('.guide-modal-foot')) {
+            appState.guideLessonId = null;
+            renderApp();
+            return;
+        }
+    }
+
     var openBtn = target.closest('[data-open-lesson]');
     if (openBtn) {
+        appState.guideLessonId = null;
         switchLesson(openBtn.getAttribute('data-open-lesson'));
         renderApp();
         return;
@@ -2255,6 +2362,11 @@ function onDocKeyDown(event) {
         return;
     }
     if (event.key === 'Escape') {
+        if (appState.guideLessonId) {
+            appState.guideLessonId = null;
+            renderApp();
+            return;
+        }
         if (appState.showDiagram) {
             appState.showDiagram = false;
             renderApp();
@@ -2279,6 +2391,21 @@ function onDocKeyDown(event) {
 
 function onDocInput(event) {
     var target = event.target;
+    if (target && target.getAttribute('data-home-search') !== null) {
+        appState.homeSearchQuery = String(target.value || '');
+        var curPos = target.selectionStart;
+        renderApp();
+        if (typeof document !== 'undefined') {
+            var nextInput = document.getElementById('homeSearchInput');
+            if (nextInput) {
+                nextInput.focus();
+                if (typeof curPos === 'number') {
+                    try { nextInput.setSelectionRange(curPos, curPos); } catch (err) {}
+                }
+            }
+        }
+        return;
+    }
     if (target && target.getAttribute('data-timer-slider') !== null) {
         appState.presetSeconds = Number(target.value) || 5;
         renderApp();
@@ -2349,12 +2476,24 @@ function onDocDragEnd() {
     appState.draggingCompId = null;
 }
 
+function onWindowStorage(event) {
+    if (!event || event.key !== STORAGE_KEY || !event.newValue) return;
+    appState.wiringNotice = {
+        type: 'warn',
+        text: 'พบการแก้ไขข้อมูลจากแท็บอื่นของเบราว์เซอร์ — แนะนำให้รีเฟรชหน้านี้ก่อนบันทึกต่อเพื่อป้องกันข้อมูลทับกัน'
+    };
+    renderApp();
+}
+
 if (typeof document !== 'undefined') {
     loadPersistedState();
     document.addEventListener('click', onDocClick);
     document.addEventListener('keydown', onDocKeyDown);
     document.addEventListener('input', onDocInput);
     document.addEventListener('change', onDocChange);
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+        window.addEventListener('storage', onWindowStorage);
+    }
     document.addEventListener('dragstart', onDocDragStart);
     document.addEventListener('dragover', onDocDragOver);
     document.addEventListener('drop', onDocDrop);

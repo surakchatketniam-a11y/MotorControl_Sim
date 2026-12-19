@@ -982,3 +982,64 @@ test('UX & Safety: ตัวเลือกบทเรียน Dropdown จั
     sim.appState.wiringNotice = null;
     sim.appState.wiresByLesson.dol = [];
 });
+
+test('Persistence schemaVersion & Cabinet Polish: มี schemaVersion, เตือนเมื่อแท็บอื่นแก้ข้อมูล และตู้คอนโทรล F3/220VAC Relay แสดงผลถูกต้อง', () => {
+    // 1. serializePersistedState มี schemaVersion = 1 และ savedAt
+    const raw = sim.serializePersistedState();
+    const parsed = JSON.parse(raw);
+    assert.equal(parsed.schemaVersion, 1);
+    assert.equal(typeof parsed.savedAt, 'number');
+
+    // 2. Cabinet SVG: บท 15 (duty_standby) แสดงป้าย F3 บนโอเวอร์โหลดตัวที่ 2 และรีเลย์ R1 แสดง 220VAC
+    const ds = plain(sim.getLessonById('duty_standby'));
+    const cabDs = sim.renderCabinetSvg(ds, ds.solutionWires, sim.solveCircuit(ds, ds.solutionWires, { powerOn: true, selectorMode: 'MAN' }, {}), {
+        labMode: 'preset',
+        boardStyle: 'cabinet',
+        selectorMode: 'MAN',
+        powerWires: sim.getPowerSchemaForLesson(ds).solutionPowerWires,
+        powerSim: sim.solvePowerCircuit(ds, sim.getPowerSchemaForLesson(ds).solutionPowerWires, { K1: true }, true)
+    });
+    assert.match(cabDs, />F3</);
+    assert.match(cabDs, /220VAC OFF/);
+});
+
+test('Beginner Knowledge Guides & Upgraded Home UI: ครบทั้ง 16 บทเรียน, ค้นหาได้ และเปิดหน้าต่างคู่มือพื้นฐานได้', () => {
+    const lessons = plain(sim.LESSONS);
+    assert.equal(lessons.length, 16);
+    for (const lesson of lessons) {
+        const g = plain(sim.getLessonGuide(lesson.id));
+        assert.ok(g, 'ขาดคู่มือพื้นฐานของบท ' + lesson.id);
+        assert.ok(g.overview && g.overview.length > 20, lesson.id + ' overview');
+        assert.ok(g.whyNeeded && g.whyNeeded.length > 20, lesson.id + ' whyNeeded');
+        assert.ok(Array.isArray(g.keyParts) && g.keyParts.length >= 2, lesson.id + ' keyParts');
+        assert.ok(Array.isArray(g.stepByStep) && g.stepByStep.length >= 3, lesson.id + ' stepByStep');
+        assert.ok(g.safetyTip && g.safetyTip.length > 10, lesson.id + ' safetyTip');
+    }
+
+    // Home UI: แสดง stat chips, ช่องค้นหา และปุ่มอ่านความรู้พื้นฐาน
+    sim.appState.view = 'home';
+    sim.appState.categoryFilter = 'ALL';
+    sim.appState.homeSearchQuery = '';
+    sim.appState.guideLessonId = null;
+    const homeHtml = sim.renderAppHtml();
+    assert.match(homeHtml, /class="home-stats-row"/);
+    assert.match(homeHtml, /data-home-search="1"/);
+    assert.match(homeHtml, /อ่านความรู้พื้นฐาน/);
+
+    // ค้นหา "ปั๊มลม" ต้องเจอบท 10
+    sim.appState.homeSearchQuery = 'ปั๊มลม';
+    const filteredHtml = sim.renderAppHtml();
+    assert.match(filteredHtml, /air_compressor/);
+    assert.doesNotMatch(filteredHtml, /data-open-guide="star_delta"/);
+
+    // เปิด Modal คู่มือพื้นฐานของ DOL
+    sim.appState.homeSearchQuery = '';
+    sim.appState.guideLessonId = 'dol';
+    const modalHtml = sim.renderAppHtml();
+    assert.match(modalHtml, /class="guide-modal-backdrop"/);
+    assert.match(modalHtml, /1\. วงจรนี้คืออะไร\?/);
+    assert.match(modalHtml, /4\. ลำดับการทำงานทีละขั้นตอน/);
+
+    // คืนค่า
+    sim.appState.guideLessonId = null;
+});

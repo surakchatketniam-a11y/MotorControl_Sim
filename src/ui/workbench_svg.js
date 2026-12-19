@@ -199,7 +199,7 @@ function renderWorkbenchSvg(lesson, wires, sim, ui) {
 
         var isRelay = c.kind === 'relay';
         var isCoilOn = isRelay
-            ? Boolean(sim.powerOn && c.sensorKey && ui && ui[c.sensorKey])
+            ? Boolean(c.sensorKey ? (sim.powerOn && ui && ui[c.sensorKey]) : (sim.coils && sim.coils[c.id]))
             : Boolean(sim.coils && sim.coils[c.id]);
         var isTrip = (c.id === 'F2' && ui.overloadTripped) ||
             (c.id === 'F3' && ui.overload2Tripped) ||
@@ -235,7 +235,7 @@ function renderWorkbenchSvg(lesson, wires, sim, ui) {
             var pillCls = isCoilOn ? ((c.id === 'K3' || c.id === 'T1' || isRelay) ? 'wb-pill-amber' : 'wb-pill-green') : 'wb-pill-off';
             parts.push('<rect x="' + (c.x + 16) + '" y="' + (c.y + 110) + '" width="' + (c.w - 32) + '" height="26" rx="6" class="' + pillCls + '"/>');
             parts.push('<text x="' + (c.x + c.w / 2) + '" y="' + (c.y + 127) + '" text-anchor="middle" class="wb-pill-text">' + pillText + '</text>');
-            if (isRelay) {
+            if (isRelay && c.sensorKey) {
                 parts.push('<text x="' + (c.x + c.w / 2) + '" y="' + (c.y + 162) + '" text-anchor="middle" class="wb-comp-sub">คอยล์ 24VAC (ต่อผ่านหม้อแปลงแล้ว)</text>');
             }
         }

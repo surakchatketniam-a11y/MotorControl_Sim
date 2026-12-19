@@ -537,6 +537,7 @@ function renderCabinetComponent(c, sim, ui) {
     // 2. Overload Relay (F2 — เสียบต่อใต้ K1 โดยตรง)
     if (c.kind === 'overload') {
         var isTrip = Boolean(ui && ui.overloadTripped);
+        var isTrip = c.id === 'F3' ? Boolean(ui && ui.overload2Tripped) : Boolean(ui && ui.overloadTripped);
         out.push('<rect x="' + x + '" y="' + y + '" width="' + w + '" height="' + h + '" rx="6" class="cab-ol-body' + (isTrip ? ' is-trip' : '') + '"/>');
         // ปุ่มปรับกระแสสีฟ้า + ปุ่ม Reset/Test กระชับอยู่ตรงกลางไม่ทับขั้วบน-ล่าง
         out.push('<circle cx="' + (x + 26) + '" cy="' + (y + 52) + '" r="11" class="cab-ol-dial"/>');
@@ -544,11 +545,11 @@ function renderCabinetComponent(c, sim, ui) {
         out.push('<rect x="' + (x + 44) + '" y="' + (y + 41) + '" width="36" height="20" rx="3" class="cab-ol-reset"/>');
         out.push('<text x="' + (x + 62) + '" y="' + (y + 54) + '" text-anchor="middle" class="cab-mini-label">RST</text>');
         out.push('<rect x="' + (x + 84) + '" y="' + (y + 41) + '" width="36" height="20" rx="3" class="cab-ol-test' + (isTrip ? ' is-trip' : '') + '"/>');
-        out.push('<text x="' + (x + 102) + '" y="' + (y + 54) + '" text-anchor="middle" class="cab-mini-label">' + (isTrip ? 'TRIP' : 'F2') + '</text>');
+        out.push('<text x="' + (x + 102) + '" y="' + (y + 54) + '" text-anchor="middle" class="cab-mini-label">' + (isTrip ? 'TRIP' : escapeHtml(c.id)) + '</text>');
         return out.join('');
     }
 
-    // 3. Digital On-Delay Timer (T1 — นับถอยหลังเรียลไทม์ 5.0 -> 0.0s)
+    // 3. Digital On-Delay Timer (T1 / T2 — นับถอยหลังเรียลไทม์, เว้นระยะเหนือป้ายขั้ว A1/A2 ชัดเจน)
     if (c.kind === 'timer') {
         var tOn = Boolean(sim.coils && sim.coils[c.id]);
         var preset = (ui && typeof ui.presetSeconds === 'number') ? ui.presetSeconds : 5;
@@ -556,26 +557,28 @@ function renderCabinetComponent(c, sim, ui) {
         var remaining = tOn ? Math.max(0, preset - elapsed) : preset;
         var dispVal = remaining.toFixed(1);
         var timedOut = Boolean(tOn && (ui && ui.t1TimedOut || remaining <= 0.01));
+        var dispIdAttr = c.id === 'T1' ? ' id="cabTimerDisplay"' : '';
         out.push('<rect x="' + x + '" y="' + y + '" width="' + w + '" height="' + h + '" rx="6" class="cab-timer-body' + (tOn ? ' is-on' : '') + '"/>');
-        out.push('<rect x="' + (x + 10) + '" y="' + (y + 34) + '" width="' + (w - 20) + '" height="42" rx="5" class="cab-timer-screen"/>');
-        out.push('<text id="cabTimerDisplay" x="' + cx + '" y="' + (y + 62) + '" text-anchor="middle" class="cab-7seg' + (tOn ? ' is-active' : '') + '">' + escapeHtml(dispVal) + 's</text>');
+        out.push('<rect x="' + (x + 10) + '" y="' + (y + 28) + '" width="' + (w - 20) + '" height="38" rx="5" class="cab-timer-screen"/>');
+        out.push('<text' + dispIdAttr + ' x="' + cx + '" y="' + (y + 54) + '" text-anchor="middle" class="cab-7seg' + (tOn ? ' is-active' : '') + '">' + escapeHtml(dispVal) + 's</text>');
         for (var b = -1; b <= 1; b++) {
-            out.push('<rect x="' + (cx + b * 22 - 7) + '" y="' + (y + 82) + '" width="14" height="12" rx="3" class="cab-timer-btn"/>');
+            out.push('<rect x="' + (cx + b * 22 - 7) + '" y="' + (y + 72) + '" width="14" height="11" rx="3" class="cab-timer-btn"/>');
         }
-        out.push('<text x="' + cx + '" y="' + (y + 103) + '" text-anchor="middle" class="cab-comp-title">' + escapeHtml(c.label) + '</text>');
-        out.push('<text x="' + cx + '" y="' + (y + 118) + '" text-anchor="middle" class="cab-comp-sub">' + (timedOut ? 'TIME UP (0.0s)' : (tOn ? 'COUNTING...' : 'STANDBY')) + '</text>');
+        out.push('<text x="' + cx + '" y="' + (y + 96) + '" text-anchor="middle" class="cab-comp-title">' + escapeHtml(c.label) + '</text>');
+        out.push('<text x="' + cx + '" y="' + (y + 110) + '" text-anchor="middle" class="cab-comp-sub">' + (timedOut ? 'TIME UP (0.0s)' : (tOn ? 'COUNTING...' : 'STANDBY')) + '</text>');
         return out.join('');
     }
 
-    // 4. Control Relay ฝาใส (R1, R2)
+    // 4. Control Relay ฝาใส (รองรับทั้งรีเลย์เซนเซอร์ 24VAC และรีเลย์ควบคุม 220VAC)
     if (c.kind === 'relay') {
-        var rOn = Boolean(sim.powerOn && c.sensorKey && ui && ui[c.sensorKey]);
+        var rOn = Boolean(c.sensorKey ? (sim.powerOn && ui && ui[c.sensorKey]) : (sim.coils && sim.coils[c.id]));
+        var rSub = c.sensorKey ? (rOn ? '24VAC ON' : '24VAC OFF') : (rOn ? '220VAC ON' : '220VAC OFF');
         out.push('<rect x="' + x + '" y="' + y + '" width="' + w + '" height="' + h + '" rx="6" class="cab-relay-socket"/>');
         out.push('<rect x="' + (x + 10) + '" y="' + (y + 34) + '" width="' + (w - 20) + '" height="88" rx="5" class="cab-relay-cover' + (rOn ? ' is-on' : '') + '"/>');
         out.push('<rect x="' + (cx - 16) + '" y="' + (y + 44) + '" width="32" height="32" rx="4" class="cab-relay-coil"/>');
         out.push('<circle cx="' + (cx + 20) + '" cy="' + (y + 44) + '" r="4.5" class="cab-relay-led' + (rOn ? ' is-on' : '') + '"/>');
         out.push('<text x="' + cx + '" y="' + (y + 96) + '" text-anchor="middle" class="cab-comp-title is-light">' + escapeHtml(c.label) + '</text>');
-        out.push('<text x="' + cx + '" y="' + (y + 111) + '" text-anchor="middle" class="cab-comp-sub is-light">' + (rOn ? '24VAC ON' : '24VAC OFF') + '</text>');
+        out.push('<text x="' + cx + '" y="' + (y + 111) + '" text-anchor="middle" class="cab-comp-sub is-light">' + rSub + '</text>');
         return out.join('');
     }
 
