@@ -1215,8 +1215,8 @@ test('Regression (งาน A-02): เปลี่ยนบทเรียนต
 
     // กรณี 1: เลือกสายกำลังใน DOL -> เปลี่ยนไป FWD/REV -> กด Delete สายของ FWD/REV ต้องอยู่ครบ
     uiSim.switchLesson('dol');
-    uiSim.appState.powerWiresByLesson.dol = [{ from: 'QF_L1', to: 'K1_L1', phase: 'L1' }];
-    uiSim.appState.powerWiresByLesson.fwd_rev = [{ from: 'QF_L1', to: 'K1_L1', phase: 'L1' }];
+    uiSim.appState.powerWiresByLesson.dol = [{ from: 'P_L1', to: 'K1_L1', phase: 'L1' }];
+    uiSim.appState.powerWiresByLesson.fwd_rev = [{ from: 'P_L1', to: 'K1_L1', phase: 'L1' }];
     uiSim.appState.selectedPowerWireIndex = 0;
     uiSim.appState.startPressed = true;
     uiSim.renderApp();

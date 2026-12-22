@@ -3091,10 +3091,23 @@ var MOTOR_MODE_RESOLVERS = {
 
 function resolveMotorMode(lesson, coils, inp, shortCircuit, lamps) {
     if (shortCircuit) return { phaseShort: false, motorMode: 'SHORT_CIRCUIT' };
-    if (inp.overloadTripped && lesson.id !== 'duty_standby') return { phaseShort: false, motorMode: 'OVERLOAD' };
     var fn = MOTOR_MODE_RESOLVERS[lesson.id];
-    if (fn) return fn(coils, inp, lamps);
-    return { phaseShort: false, motorMode: coils.K1 ? 'RUN' : 'STOPPED' };
+    var resolved = fn ? fn(coils, inp, lamps) : { phaseShort: false, motorMode: coils.K1 ? 'RUN' : 'STOPPED' };
+    if (resolved.phaseShort) return { phaseShort: true, motorMode: 'PHASE_SHORT' };
+    if (inp.overloadTripped && lesson.id !== 'duty_standby') return { phaseShort: false, motorMode: 'OVERLOAD' };
+    return resolved;
+}
+
+// จำแนกสาเหตุการตัดเบรกเกอร์ตามลำดับความสำคัญที่แน่นอน:
+// 1. CONTROL_SHORT (L ชน N ในวงจรควบคุม — ตัดไฟควบคุมก่อน จึงต้องตรวจเป็นอันดับแรก)
+// 2. CONTACTOR_CONFLICT (คอยล์ที่ห้ามทำงานร่วมกันดูดพร้อมกันในวงจรควบคุม)
+// 3. POWER_PHASE_SHORT (วงจรกำลัง 3 เฟสลัดระหว่างเฟส เฉพาะเมื่อเปิดโหมดตู้)
+// หมายเหตุ: Overload Trip (F2/F3) ไม่ถือเป็น Breaker Trip
+function classifyBreakerTrip(sim, powerSim, checkPower) {
+    if (sim && sim.shortCircuit) return 'CONTROL_SHORT';
+    if (sim && sim.phaseShort) return 'CONTACTOR_CONFLICT';
+    if (checkPower && powerSim && powerSim.phaseShort) return 'POWER_PHASE_SHORT';
+    return null;
 }
 
 function pushPilotLampChecks(checks, lessonId, standbyState, runStates, olState) {
@@ -7812,6 +7825,8 @@ var appState = {
     guideLessonId: null,
     homeSearchQuery: '',
     wiringNotice: null,
+    breakerTrip: null, // { active: true, reason, trigger, lessonId }
+    lastSimTrigger: null,
     faultIndexByLesson: {},
     faultRepaired: false,
     selectedDiagnosisId: null,
@@ -8048,6 +8063,8 @@ function setLabMode(nextMode) {
     if (appState.labMode === nextMode) return;
     appState.labMode = nextMode;
     appState.powerOn = false;
+    appState.breakerTrip = null;
+    appState.lastSimTrigger = null;
     appState.selectedTerminal = null;
     appState.selectedWireIndex = null;
     appState.selectedPowerTerminal = null;
@@ -8094,6 +8111,8 @@ function selectFaultScenario(randomMode) {
     appState.diagnosisResult = null;
     appState.probedTerminal = null;
     appState.powerOn = false;
+    appState.breakerTrip = null;
+    appState.lastSimTrigger = null;
     appState.coils = {};
     appState.elapsedSeconds = 0;
     appState.t1TimedOut = false;
@@ -8167,6 +8186,8 @@ function reopenToolRoom() {
     appState.requisitionApprovedByLesson[lesson.id] = false;
     appState.requisitionFeedback = null;
     appState.powerOn = false;
+    appState.breakerTrip = null;
+    appState.lastSimTrigger = null;
     appState.selectedTerminal = null;
     appState.selectedWireIndex = null;
     appState.coils = {};
@@ -8211,12 +8232,54 @@ function inferWireColor(fromId, toId, wires) {
     return 'live';
 }
 
-function evaluateNow() {
-    var lesson = currentLesson();
-    var placedArg = appState.labMode === 'assembly' ? currentPlacedIds(lesson) : null;
-    var activeFault = currentActiveFault(lesson);
-    var sim = solveCircuit(lesson, currentWires(), {
-        powerOn: appState.powerOn,
+function getBreakerTripReasonText(reason) {
+    if (reason === 'CONTROL_SHORT') return 'วงจรควบคุม L ชน N';
+    if (reason === 'CONTACTOR_CONFLICT') return 'คอนแทคเตอร์ทำงานขัดกัน';
+    if (reason === 'POWER_PHASE_SHORT') return 'ลัดวงจรระหว่างเฟสในวงจรกำลัง';
+    return 'ตรวจพบความผิดปกติทางไฟฟ้า';
+}
+
+function getBreakerTripTriggerText(trigger) {
+    switch (trigger) {
+        case 'POWER_ON': return 'เปิดเบรกเกอร์';
+        case 'START': return 'กดปุ่ม START';
+        case 'START2': return 'กดปุ่ม START 2';
+        case 'REV': return 'กดปุ่ม REV';
+        case 'JOG': return 'กดปุ่ม JOG';
+        case 'STOP': return 'กดปุ่ม STOP';
+        case 'STOP2': return 'กดปุ่ม STOP 2';
+        case 'SELECTOR': return 'เปลี่ยนสวิตช์เลือกโหมด';
+        case 'SENSOR': return 'เปลี่ยนสถานะเซนเซอร์/สวิตช์';
+        case 'TIMER': return 'Timer ครบเวลา';
+        case 'OVERLOAD': return 'เปลี่ยนสถานะโอเวอร์โหลด F2';
+        case 'OVERLOAD2': return 'เปลี่ยนสถานะโอเวอร์โหลด F3';
+        default: return '';
+    }
+}
+
+function getBreakerTripMessage(trip) {
+    if (!trip || !trip.active) return '';
+    var reasonText = getBreakerTripReasonText(trip.reason);
+    var triggerText = getBreakerTripTriggerText(trip.trigger);
+    return 'เบรกเกอร์ตัดอัตโนมัติ: ' + reasonText +
+        (triggerText ? ' (หลังเหตุการณ์: ' + triggerText + ')' : '') +
+        ' — กรุณาตรวจสอบและแก้ไขสายก่อนเปิดเบรกเกอร์ใหม่';
+}
+
+function renderBreakerTripNoticeHtml() {
+    if (!appState.breakerTrip || !appState.breakerTrip.active) return '';
+    var msg = getBreakerTripMessage(appState.breakerTrip);
+    return '<div class="wiring-notice is-danger breaker-trip-notice" role="alert" data-breaker-trip-notice="' + escapeHtml(appState.breakerTrip.reason || '') + '">' +
+        '<span class="trip-notice-body">' +
+            '<span class="trip-badge">' + escapeHtml('TRIP') + '</span>' +
+            '<span>' + escapeHtml(msg) + '</span>' +
+        '</span>' +
+    '</div>';
+}
+
+function currentSimInputs(powerOnOverride) {
+    return {
+        powerOn: typeof powerOnOverride === 'boolean' ? powerOnOverride : appState.powerOn,
         startPressed: appState.startPressed,
         start2Pressed: appState.start2Pressed,
         revPressed: appState.revPressed,
@@ -8234,7 +8297,42 @@ function evaluateNow() {
         flowActive: appState.flowActive,
         t1TimedOut: appState.t1TimedOut,
         t2TimedOut: appState.t2TimedOut
-    }, appState.coils, placedArg, activeFault);
+    };
+}
+
+function evaluateNow(triggerHint) {
+    var lesson = currentLesson();
+    var placedArg = appState.labMode === 'assembly' ? currentPlacedIds(lesson) : null;
+    var activeFault = currentActiveFault(lesson);
+    var wires = currentWires();
+    var trigger = triggerHint || appState.lastSimTrigger || null;
+    appState.lastSimTrigger = null;
+    var sim = solveCircuit(lesson, wires, currentSimInputs(), appState.coils, placedArg, activeFault);
+
+    if (sim.powerOn) {
+        var checkPower = appState.boardStyle === 'cabinet';
+        var powerSim = checkPower
+            ? solvePowerCircuit(lesson, currentPowerWires(), sim.coils || {}, true)
+            : null;
+        var tripReason = classifyBreakerTrip(sim, powerSim, checkPower);
+        if (tripReason) {
+            appState.breakerTrip = {
+                active: true,
+                reason: tripReason,
+                trigger: trigger,
+                lessonId: lesson.id
+            };
+            appState.powerOn = false;
+            appState.coils = {};
+            stopTimerLoop();
+            appState.elapsedSeconds = 0;
+            appState.t1TimedOut = false;
+            appState.t2TimedOut = false;
+            var offSim = solveCircuit(lesson, wires, currentSimInputs(false), {}, placedArg, activeFault);
+            appState.coils = offSim.coils;
+            return offSim;
+        }
+    }
 
     appState.coils = sim.coils;
 
@@ -8284,6 +8382,7 @@ function tickTimer(now) {
             if (lesson.hasCyclicTimers) {
                 appState.elapsedSeconds = 0;
             }
+            appState.lastSimTrigger = 'TIMER';
             renderApp();
             return;
         }
@@ -8295,6 +8394,7 @@ function tickTimer(now) {
             appState.t1TimedOut = false;
             appState.t2TimedOut = false;
             appState.elapsedSeconds = 0;
+            appState.lastSimTrigger = 'TIMER';
             renderApp();
             return;
         }
@@ -8358,7 +8458,10 @@ function renderWireInspector(lesson, wires, sim) {
 function renderBanner(sim) {
     var text = 'โหมดต่อสาย (เบรกเกอร์ปิด) — คลิกขั้วต่อสายได้เลย';
     var stateAttr = 'OFF';
-    if (sim.powerOn) {
+    if (!sim.powerOn && appState.breakerTrip && appState.breakerTrip.active) {
+        stateAttr = 'DANGER';
+        text = '[TRIP] ' + getBreakerTripMessage(appState.breakerTrip);
+    } else if (sim.powerOn) {
         if (sim.shortCircuit) {
             stateAttr = 'DANGER';
             text = 'ลัดวงจร! L ชน N โดยตรง — กรุณาปิดเบรกเกอร์และตรวจสายใหม่';
@@ -9109,11 +9212,12 @@ function renderLabHtml() {
     var historyInfo = historyCounts(wiringHistory, lesson.id);
     var wireInspectorHtml = renderWireInspector(lesson, wires, sim);
     var isToolRoomPhase = appState.labMode === 'assembly' && !isRequisitionApproved(lesson);
+    var breakerTripNoticeHtml = renderBreakerTripNoticeHtml();
     var boardBodyHtml = '';
     if (appState.showDiagram) {
-        boardBodyHtml = renderSingleLineViewHtml(lesson);
+        boardBodyHtml = breakerTripNoticeHtml + renderSingleLineViewHtml(lesson);
     } else if (isToolRoomPhase) {
-        boardBodyHtml = renderToolRoomHtml(lesson);
+        boardBodyHtml = breakerTripNoticeHtml + renderToolRoomHtml(lesson);
     } else {
         var approvedBarHtml = appState.labMode === 'assembly' ? renderApprovedRequisitionBar(lesson) : '';
         var troubleshootHtml = renderTroubleshootPanel(lesson, sim);
@@ -9165,7 +9269,7 @@ function renderLabHtml() {
         var svgHtml = appState.boardStyle === 'cabinet'
             ? renderCabinetSvg(lesson, wires, sim, svgUi)
             : renderWorkbenchSvg(lesson, wires, sim, svgUi);
-        boardBodyHtml = approvedBarHtml + troubleshootHtml + cabinetBarHtml + powerInspectorHtml + flowNoteHtml + wiringNoticeHtml + wireInspectorHtml + '<div class="svg-wrap">' + svgHtml + '</div>';
+        boardBodyHtml = approvedBarHtml + troubleshootHtml + cabinetBarHtml + powerInspectorHtml + flowNoteHtml + breakerTripNoticeHtml + wiringNoticeHtml + wireInspectorHtml + '<div class="svg-wrap">' + svgHtml + '</div>';
     }
 
     // ตัวเลือกบทเรียนแบบ Dropdown จัดกลุ่มตามหมวด + ปุ่มก่อนหน้า/ถัดไป (กะทัดรัดบนจอ 1280-1920px+)
@@ -9403,6 +9507,8 @@ function switchLesson(nextLessonId) {
     appState.selectedPowerWireIndex = null;
     appState.startPressed = false;
     appState.wiringNotice = null;
+    appState.breakerTrip = null;
+    appState.lastSimTrigger = null;
     appState.powerOn = false;
     appState.overloadTripped = false;
     appState.overload2Tripped = false;
@@ -9461,6 +9567,8 @@ function resetProgressState() {
     appState.selectedPowerTerminal = null;
     appState.selectedPowerWireIndex = null;
     appState.powerOn = false;
+    appState.breakerTrip = null;
+    appState.lastSimTrigger = null;
     appState.coils = {};
 }
 
@@ -9682,6 +9790,7 @@ function onDocClick(event) {
     var selBtn = target.closest('[data-selector]');
     if (selBtn) {
         appState.selectorMode = selBtn.getAttribute('data-selector');
+        appState.lastSimTrigger = 'SELECTOR';
         renderApp();
         return;
     }
@@ -9694,6 +9803,7 @@ function onDocClick(event) {
         else if (key === 'ls1Tripped') appState.ls1Tripped = !appState.ls1Tripped;
         else if (key === 'ls2Tripped') appState.ls2Tripped = !appState.ls2Tripped;
         else if (key === 'pressureFull') appState.pressureFull = !appState.pressureFull;
+        appState.lastSimTrigger = 'SENSOR';
         renderApp();
         return;
     }
@@ -9706,27 +9816,17 @@ function onDocClick(event) {
 
     if (target.closest('[data-toggle-power]')) {
         if (!appState.powerOn) {
-            var lessonCheck = currentLesson();
-            var placedCheck = appState.labMode === 'assembly' ? currentPlacedIds(lessonCheck) : null;
-            var testSim = solveCircuit(lessonCheck, currentWires(), { powerOn: true, selectorMode: appState.selectorMode }, {}, placedCheck, currentActiveFault(lessonCheck));
-            if (testSim.shortCircuit) {
-                appState.powerOn = false;
-                appState.coils = {};
-                stopTimerLoop();
-                appState.wiringNotice = {
-                    type: 'danger',
-                    text: 'เบรกเกอร์ตัดอัตโนมัติ! ตรวจพบการลัดวงจร L ชน N — กรุณาตรวจสอบและลบสายที่ต่อชนกันก่อนเปิดเบรกเกอร์ใหม่'
-                };
-                renderApp();
-                return;
-            }
             appState.powerOn = true;
+            appState.breakerTrip = null;
             appState.wiringNotice = null;
+            appState.lastSimTrigger = 'POWER_ON';
         } else {
             appState.powerOn = false;
+            appState.lastSimTrigger = null;
             appState.coils = {};
             appState.elapsedSeconds = 0;
             appState.t1TimedOut = false;
+            appState.t2TimedOut = false;
             stopTimerLoop();
         }
         appState.selectedTerminal = null;
@@ -9849,25 +9949,31 @@ function onDocClick(event) {
         var ctrl = ctrlBtn.getAttribute('data-ctrl');
         if (ctrl === 'overload') {
             appState.overloadTripped = !appState.overloadTripped;
+            appState.lastSimTrigger = 'OVERLOAD';
             renderApp();
         } else if (ctrl === 'overload2') {
             appState.overload2Tripped = !appState.overload2Tripped;
+            appState.lastSimTrigger = 'OVERLOAD2';
             renderApp();
         } else if (ctrl === 'start' && appState.powerOn && !appState.overloadTripped) {
             appState.startPressed = true;
+            appState.lastSimTrigger = 'START';
             renderApp();
             setTimeout(function () { appState.startPressed = false; renderApp(); }, 200);
         } else if (ctrl === 'start2' && appState.powerOn && !appState.overloadTripped) {
             appState.start2Pressed = true;
+            appState.lastSimTrigger = 'START2';
             renderApp();
             setTimeout(function () { appState.start2Pressed = false; renderApp(); }, 200);
         } else if (ctrl === 'rev' && appState.powerOn && !appState.overloadTripped) {
             appState.revPressed = true;
+            appState.lastSimTrigger = 'REV';
             renderApp();
             setTimeout(function () { appState.revPressed = false; renderApp(); }, 200);
         } else if (ctrl === 'jog' && appState.powerOn && !appState.overloadTripped) {
             appState.jogPressed = true;
             appState.jogReleasing = false;
+            appState.lastSimTrigger = 'JOG';
             renderApp();
             setTimeout(function () {
                 appState.jogPressed = false;
@@ -9880,10 +9986,12 @@ function onDocClick(event) {
             }, 550);
         } else if (ctrl === 'stop' && appState.powerOn) {
             appState.stopPressed = true;
+            appState.lastSimTrigger = 'STOP';
             renderApp();
             setTimeout(function () { appState.stopPressed = false; renderApp(); }, 200);
         } else if (ctrl === 'stop2' && appState.powerOn) {
             appState.stop2Pressed = true;
+            appState.lastSimTrigger = 'STOP2';
             renderApp();
             setTimeout(function () { appState.stop2Pressed = false; renderApp(); }, 200);
         }

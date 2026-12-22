@@ -357,10 +357,23 @@ var MOTOR_MODE_RESOLVERS = {
 
 function resolveMotorMode(lesson, coils, inp, shortCircuit, lamps) {
     if (shortCircuit) return { phaseShort: false, motorMode: 'SHORT_CIRCUIT' };
-    if (inp.overloadTripped && lesson.id !== 'duty_standby') return { phaseShort: false, motorMode: 'OVERLOAD' };
     var fn = MOTOR_MODE_RESOLVERS[lesson.id];
-    if (fn) return fn(coils, inp, lamps);
-    return { phaseShort: false, motorMode: coils.K1 ? 'RUN' : 'STOPPED' };
+    var resolved = fn ? fn(coils, inp, lamps) : { phaseShort: false, motorMode: coils.K1 ? 'RUN' : 'STOPPED' };
+    if (resolved.phaseShort) return { phaseShort: true, motorMode: 'PHASE_SHORT' };
+    if (inp.overloadTripped && lesson.id !== 'duty_standby') return { phaseShort: false, motorMode: 'OVERLOAD' };
+    return resolved;
+}
+
+// จำแนกสาเหตุการตัดเบรกเกอร์ตามลำดับความสำคัญที่แน่นอน:
+// 1. CONTROL_SHORT (L ชน N ในวงจรควบคุม — ตัดไฟควบคุมก่อน จึงต้องตรวจเป็นอันดับแรก)
+// 2. CONTACTOR_CONFLICT (คอยล์ที่ห้ามทำงานร่วมกันดูดพร้อมกันในวงจรควบคุม)
+// 3. POWER_PHASE_SHORT (วงจรกำลัง 3 เฟสลัดระหว่างเฟส เฉพาะเมื่อเปิดโหมดตู้)
+// หมายเหตุ: Overload Trip (F2/F3) ไม่ถือเป็น Breaker Trip
+function classifyBreakerTrip(sim, powerSim, checkPower) {
+    if (sim && sim.shortCircuit) return 'CONTROL_SHORT';
+    if (sim && sim.phaseShort) return 'CONTACTOR_CONFLICT';
+    if (checkPower && powerSim && powerSim.phaseShort) return 'POWER_PHASE_SHORT';
+    return null;
 }
 
 function pushPilotLampChecks(checks, lessonId, standbyState, runStates, olState) {

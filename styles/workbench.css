@@ -2036,6 +2036,19 @@ body {
 .wiring-notice.is-info { border-color: rgba(56, 189, 248, 0.5); background: rgba(56, 189, 248, 0.12); }
 .wiring-notice.is-warn { border-color: rgba(245, 158, 11, 0.55); background: rgba(245, 158, 11, 0.14); }
 .wiring-notice.is-danger { border-color: rgba(239, 68, 68, 0.7); background: rgba(239, 68, 68, 0.16); font-weight: 600; }
+.breaker-trip-notice { margin-bottom: 10px; }
+.trip-notice-body { display: inline-flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.trip-badge {
+    display: inline-block;
+    padding: 2px 8px;
+    border-radius: 4px;
+    background: var(--red);
+    color: #fff;
+    font-family: var(--font-mono);
+    font-size: 0.75rem;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+}
 .notice-close-btn {
     border: none;
     background: transparent;
