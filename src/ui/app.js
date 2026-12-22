@@ -972,7 +972,8 @@ function shouldHideLegacyHints(lesson) {
     return Boolean(
         shouldUseGuidedWiring(lesson) ||
         appState.labMode === 'troubleshoot' ||
-        (isToolRoomPhase && hasLessonWiringSteps(lesson))
+        (isToolRoomPhase && hasLessonWiringSteps(lesson)) ||
+        (appState.showDiagram && hasLessonWiringSteps(lesson))
     );
 }
 
@@ -1134,7 +1135,8 @@ function renderGuidedWiringSidebarDetail(lesson, evalResult) {
 }
 
 function renderNetNumberToggleBtn(lesson) {
-    if (appState.showDiagram || appState.boardStyle === 'cabinet' || !lesson || lesson.id !== 'dol') return '';
+    if (!lesson || lesson.id !== 'dol') return '';
+    if (!appState.showDiagram && appState.boardStyle === 'cabinet') return '';
     var active = Boolean(appState.showNetNumbers);
     var label = active ? '# เลขสาย: เปิด' : '# เลขสาย';
     var tip = 'เปิด/ปิดหมายเลขสายตามกลุ่มจุดต่อร่วมในแบบอ้างอิง (ไม่เปลี่ยนสายจริงหรือผลตรวจ)';
@@ -1143,19 +1145,25 @@ function renderNetNumberToggleBtn(lesson) {
     '</button>';
 }
 
-function renderSingleLineViewHtml(lesson) {
-    var backLabel = (appState.labMode === 'assembly' && !isRequisitionApproved(lesson))
+function renderSingleLineViewHtml(lesson, live) {
+    var isToolRoomPhase = appState.labMode === 'assembly' && !isRequisitionApproved(lesson);
+    var backLabel = isToolRoomPhase
         ? '← กลับไปห้องเครื่องมือ (เลือกใส่ตะกร้า)'
         : '← กลับไปแผงฝึกต่อสาย';
-    return '<div class="sld-view-shell" role="region" aria-label="แบบวงจร Single Line Diagram">' +
+    var subtitle = (live && lesson && lesson.id === 'dol')
+        ? (isToolRoomPhase
+            ? 'ใช้วิเคราะห์ชนิดและจำนวนอุปกรณ์ทั้งหมดในวงจรก่อนเบิกจากห้องเครื่องมือ · แบบอ้างอิง - ไม่ได้วาดจากสายที่ผู้เรียนต่อ'
+            : 'แบบอ้างอิง - ไม่ได้วาดจากสายที่ผู้เรียนต่อ · แสดงสถานะคอยล์ หน้าสัมผัส และหลอดไฟสดตามการจำลอง')
+        : 'ใช้วิเคราะห์ชนิดและจำนวนอุปกรณ์ทั้งหมดในวงจร (เช่น คอยล์ K, ไทเมอร์ T1, รีเลย์ R, ปุ่มกด, โอเวอร์โหลด และหลอดไฟสัญญาณ) ก่อนไปเบิกจากห้องเครื่องมือ';
+    return '<div class="sld-view-shell" role="region" aria-label="' + escapeHtml('แบบวงจร Single Line Diagram') + '">' +
         '<div class="sld-view-bar">' +
             '<div>' +
-                '<strong>แบบวงจร Single-Line (Power 3~) และวงจรควบคุม (Control 220VAC)</strong>' +
-                '<p>ใช้วิเคราะห์ชนิดและจำนวนอุปกรณ์ทั้งหมดในวงจร (เช่น คอยล์ K, ไทเมอร์ T1, รีเลย์ R, ปุ่มกด, โอเวอร์โหลด และหลอดไฟสัญญาณ) ก่อนไปเบิกจากห้องเครื่องมือ</p>' +
+                '<strong>' + escapeHtml('แบบวงจร Single-Line (Power 3~) และวงจรควบคุม (Control 220VAC)') + '</strong>' +
+                '<p>' + escapeHtml(subtitle) + '</p>' +
             '</div>' +
             '<button type="button" class="primary-btn" data-toggle-diagram="1">' + escapeHtml(backLabel) + '</button>' +
         '</div>' +
-        '<div class="svg-wrap">' + renderSingleLineDiagramSvg(lesson) + '</div>' +
+        '<div class="svg-wrap">' + renderSingleLineDiagramSvg(lesson, live) + '</div>' +
     '</div>';
 }
 
@@ -1819,7 +1827,24 @@ function renderLabHtml() {
     var breakerTripNoticeHtml = renderBreakerTripNoticeHtml();
     var boardBodyHtml = '';
     if (appState.showDiagram) {
-        boardBodyHtml = breakerTripNoticeHtml + renderSingleLineViewHtml(lesson);
+        var diagramLive = null;
+        if (lesson.id === 'dol') {
+            var dInputs = currentSimInputs(sim.powerOn);
+            var dPowerSim = appState.boardStyle === 'cabinet'
+                ? solvePowerCircuit(lesson, currentPowerWires(), sim.coils || {}, sim.powerOn)
+                : null;
+            var dShowNet = Boolean(appState.showNetNumbers);
+            diagramLive = {
+                sim: sim,
+                contacts: getContactStates(lesson, dInputs, sim.coils || {}),
+                powerSim: dPowerSim,
+                boardStyle: appState.boardStyle,
+                showNetNumbers: dShowNet,
+                netMap: dShowNet ? buildReferenceNetMap(lesson) : null,
+                breakerTrip: appState.breakerTrip
+            };
+        }
+        boardBodyHtml = breakerTripNoticeHtml + renderSingleLineViewHtml(lesson, diagramLive);
     } else if (isToolRoomPhase) {
         boardBodyHtml = breakerTripNoticeHtml + renderToolRoomHtml(lesson);
     } else {

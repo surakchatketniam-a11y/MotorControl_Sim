@@ -1397,6 +1397,46 @@ body {
 .sld-pin { fill: var(--muted); font-family: var(--font-mono); font-size: 10px; }
 .sld-legend-bar { fill: var(--surface); stroke: var(--border); stroke-width: 1; }
 .sld-legend-text { fill: var(--muted); font-size: 11.5px; }
+.sld-ref-badge { fill: var(--amber); font-size: 10.5px; font-weight: 700; }
+.sld-state-bg { fill: #1e293b; stroke: #475569; stroke-width: 1.1; }
+.sld-state-text { fill: #cbd5e1; font-family: var(--font-mono); font-size: 11px; font-weight: 700; }
+.sld-state-tag.is-on .sld-state-bg,
+.sld-state-tag.is-closed .sld-state-bg,
+.sld-state-tag.is-running .sld-state-bg { stroke: #4ade80; fill: #0f2a1d; }
+.sld-state-tag.is-on .sld-state-text,
+.sld-state-tag.is-closed .sld-state-text,
+.sld-state-tag.is-running .sld-state-text { fill: #4ade80; }
+.sld-state-tag.is-warn .sld-state-bg { stroke: #facc15; fill: #3a2a0a; }
+.sld-state-tag.is-warn .sld-state-text { fill: #fde047; }
+.sld-state-tag.is-danger .sld-state-bg { stroke: #f87171; fill: #3f1414; }
+.sld-state-tag.is-danger .sld-state-text { fill: #fca5a5; }
+.sld-coil-box.is-on { fill: rgba(34, 197, 94, 0.18); stroke: #22c55e; stroke-width: 2.6; }
+.sld-coil-box.is-off { stroke: var(--border); }
+.sld-lamp-circle.color-green.is-on { fill: rgba(34, 197, 94, 0.45); stroke: #22c55e; stroke-width: 2.8; }
+.sld-lamp-circle.color-red.is-on { fill: rgba(239, 68, 68, 0.45); stroke: #ef4444; stroke-width: 2.8; }
+.sld-lamp-circle.color-amber.is-on { fill: rgba(250, 204, 21, 0.45); stroke: #facc15; stroke-width: 2.8; }
+.sld-motor-circle.is-running { fill: rgba(34, 197, 94, 0.22); stroke: #22c55e; }
+.sld-motor-circle.is-warn { stroke: var(--amber); }
+.sld-motor-circle.is-danger { stroke: var(--red); }
+.sld-contact-arm.is-closed { stroke: #22c55e; stroke-width: 2.8; }
+.sld-contact-arm.is-open { stroke: var(--muted); }
+.sld-net-rect { fill: #0f172a; stroke: #38bdf8; stroke-width: 1.4; }
+.sld-net-text { fill: #f8fafc; font-family: var(--font-mono); font-size: 11px; font-weight: 700; }
+[data-theme="light"] .sld-state-bg { fill: #f1f5f9; stroke: #64748b; }
+[data-theme="light"] .sld-state-text { fill: #334155; }
+[data-theme="light"] .sld-state-tag.is-on .sld-state-bg,
+[data-theme="light"] .sld-state-tag.is-closed .sld-state-bg,
+[data-theme="light"] .sld-state-tag.is-running .sld-state-bg { stroke: #15803d; fill: #dcfce7; }
+[data-theme="light"] .sld-state-tag.is-on .sld-state-text,
+[data-theme="light"] .sld-state-tag.is-closed .sld-state-text,
+[data-theme="light"] .sld-state-tag.is-running .sld-state-text { fill: #14532d; }
+[data-theme="light"] .sld-state-tag.is-warn .sld-state-bg { stroke: #b45309; fill: #fef3c7; }
+[data-theme="light"] .sld-state-tag.is-warn .sld-state-text { fill: #78350f; }
+[data-theme="light"] .sld-state-tag.is-danger .sld-state-bg { stroke: #b91c1c; fill: #fee2e2; }
+[data-theme="light"] .sld-state-tag.is-danger .sld-state-text { fill: #7f1d1d; }
+[data-theme="light"] .sld-ref-badge { fill: #b45309; }
+[data-theme="light"] .sld-net-rect { fill: #f0f9ff; stroke: #0284c7; }
+[data-theme="light"] .sld-net-text { fill: #0f172a; }
 
 /* มุมมองตู้คอนโทรลเสมือนจริง 2 ฝั่ง (Realistic Control Cabinet View) */
 .workbench-svg.cabinet-svg {

@@ -2970,6 +2970,21 @@ function solveCircuit(lesson, wires, inputs, prevCoils, placedComponentIds, faul
     };
 }
 
+// คืนสถานะเปิด/ปิด (true = CLOSED, false = OPEN) ของหน้าสัมผัสทุกตัวจากคำสั่งและสถานะคอยล์
+// ใช้ isContactClosed ร่วมกับแผงมาตรฐาน (ไม่รวม fault เพื่อไม่เปิดเผยจุดเสียบนแบบวงจรอ้างอิง)
+function getContactStates(lesson, inputs, coils) {
+    var states = {};
+    var contacts = (lesson && Array.isArray(lesson.contacts)) ? lesson.contacts : [];
+    var inp = inputs || {};
+    var coilMap = coils || {};
+    for (var i = 0; i < contacts.length; i++) {
+        var c = contacts[i];
+        if (!c || !c.id) continue;
+        states[c.id] = Boolean(isContactClosed(c, inp, coilMap));
+    }
+    return states;
+}
+
 // คำนวณทิศทางการไหลของไฟฝั่ง L (ออกจากขั้ว L ตามระยะ BFS ที่เพิ่มขึ้น) เพื่อใช้แสดงแอนิเมชันช่วยสอน
 // หมายเหตุ: ไฟ AC สลับทิศจริง แต่สมมติทิศ L -> โหลด เพื่อให้นักเรียนไล่วงจรได้เข้าใจง่าย
 function computeCurrentFlow(lesson, wires, inputs, coils, placedComponentIds, fault) {
@@ -6569,40 +6584,221 @@ function buildDiagramFrame(title, powerContent, controlContent) {
     '</svg>';
 }
 
-function renderDolDiagram() {
+function sldStateTag(x, y, text, cls) {
+    var w = Math.max(32, String(text).length * 7.4 + 10);
+    var h = 16;
+    return '<g class="sld-state-tag ' + escapeHtml(cls || '') + '">' +
+        '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h + '" rx="3.5" class="sld-state-bg"/>' +
+        '<text x="' + x + '" y="' + (y + 3.8) + '" text-anchor="middle" class="sld-state-text">' + escapeHtml(text) + '</text>' +
+    '</g>';
+}
+
+function sldNetBadge(x, y, num) {
+    if (num === undefined || num === null || num === '') return '';
+    var txt = String(num);
+    var w = Math.max(20, txt.length * 8 + 10);
+    var h = 18;
+    return '<g class="sld-net-badge" data-sld-net="' + escapeHtml(txt) + '">' +
+        '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h + '" rx="9" class="sld-net-rect"/>' +
+        '<text x="' + x + '" y="' + (y + 3.8) + '" text-anchor="middle" class="sld-net-text">' + escapeHtml(txt) + '</text>' +
+    '</g>';
+}
+
+// หน้าสัมผัสแนวตั้ง NO แบบแสดงสถานะสด (เฉพาะเมื่อส่ง stateObj)
+function sldVContactNOLive(x, y, label, pins, id, isClosed) {
+    var stateText = isClosed ? 'CLOSED' : 'OPEN';
+    var arm = isClosed
+        ? '<line x1="' + x + '" y1="' + (y + 8) + '" x2="' + x + '" y2="' + (y - 8) + '" class="sld-contact-arm is-closed"/>'
+        : '<line x1="' + x + '" y1="' + (y + 8) + '" x2="' + (x - 10) + '" y2="' + (y - 7) + '" class="sld-contact-arm is-open"/>';
+    return '<g class="sld-sym sld-live-item is-' + (isClosed ? 'closed' : 'open') + '" data-sld-id="' + escapeHtml(id) + '" data-sld-state="' + escapeHtml(stateText) + '">' +
+        sldLine(x, y - 18, x, y - 8) +
+        sldLine(x, y + 8, x, y + 18) +
+        arm +
+        '<text x="' + (x + 12) + '" y="' + (y - 7) + '" class="sld-label">' + escapeHtml(label) + '</text>' +
+        (pins ? '<text x="' + (x + 12) + '" y="' + (y + 4) + '" class="sld-pin">' + escapeHtml(pins) + '</text>' : '') +
+        sldStateTag(x + 40, y + 19, stateText, isClosed ? 'is-closed' : 'is-open') +
+    '</g>';
+}
+
+// หน้าสัมผัสแนวตั้ง NC แบบแสดงสถานะสด (คงขีด NC ไว้เสมอเพื่อแยก NO กับ NC)
+function sldVContactNCLive(x, y, label, pins, id, isClosed) {
+    var stateText = isClosed ? 'CLOSED' : 'OPEN';
+    var arm = isClosed
+        ? '<line x1="' + x + '" y1="' + (y + 8) + '" x2="' + x + '" y2="' + (y - 8) + '" class="sld-contact-arm is-nc is-closed"/>'
+        : '<line x1="' + x + '" y1="' + (y + 8) + '" x2="' + (x - 10) + '" y2="' + (y - 7) + '" class="sld-contact-arm is-nc is-open"/>';
+    return '<g class="sld-sym sld-live-item is-' + (isClosed ? 'closed' : 'open') + '" data-sld-id="' + escapeHtml(id) + '" data-sld-state="' + escapeHtml(stateText) + '">' +
+        sldLine(x, y - 18, x, y - 8) +
+        sldLine(x, y + 8, x, y + 18) +
+        '<line x1="' + (x - 6) + '" y1="' + (y - 8) + '" x2="' + (x + 4) + '" y2="' + (y - 8) + '" class="sld-wire"/>' +
+        arm +
+        '<text x="' + (x + 12) + '" y="' + (y - 7) + '" class="sld-label">' + escapeHtml(label) + '</text>' +
+        (pins ? '<text x="' + (x + 12) + '" y="' + (y + 4) + '" class="sld-pin">' + escapeHtml(pins) + '</text>' : '') +
+        sldStateTag(x + 40, y + 19, stateText, isClosed ? 'is-closed' : 'is-open') +
+    '</g>';
+}
+
+function sldCoilLive(x, y, label, sub, id, isOn) {
+    var stateText = isOn ? 'ON' : 'OFF';
+    return '<g class="sld-sym sld-live-item is-' + (isOn ? 'on' : 'off') + '" data-sld-id="' + escapeHtml(id) + '" data-sld-state="' + escapeHtml(stateText) + '">' +
+        '<rect x="' + (x - 28) + '" y="' + (y - 16) + '" width="56" height="32" rx="4" class="sld-coil-box' + (isOn ? ' is-on' : ' is-off') + '"/>' +
+        '<text x="' + x + '" y="' + (y + 4) + '" text-anchor="middle" class="sld-coil-text">' + escapeHtml(label) + '</text>' +
+        '<text x="' + (x + 6) + '" y="' + (y - 20) + '" class="sld-pin">' + escapeHtml('A1') + '</text>' +
+        '<text x="' + (x + 6) + '" y="' + (y + 27) + '" class="sld-pin">' + escapeHtml('A2') + '</text>' +
+        (sub ? '<text x="' + (x + 33) + '" y="' + (y + 4) + '" class="sld-pin">' + escapeHtml(sub) + '</text>' : '') +
+        sldStateTag(x - 50, y, stateText, isOn ? 'is-on' : 'is-off') +
+    '</g>';
+}
+
+function sldLampLive(x, y, label, color, sub, id, isOn) {
+    var r = 16;
+    var d = 11;
+    var stateText = isOn ? 'ON' : 'OFF';
+    return '<g class="sld-sym sld-live-item is-' + (isOn ? 'on' : 'off') + '" data-sld-id="' + escapeHtml(id) + '" data-sld-state="' + escapeHtml(stateText) + '">' +
+        '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" class="sld-lamp-circle color-' + escapeHtml(color || 'green') + (isOn ? ' is-on' : ' is-off') + '"/>' +
+        '<line x1="' + (x - d) + '" y1="' + (y - d) + '" x2="' + (x + d) + '" y2="' + (y + d) + '" class="sld-lamp-x"/>' +
+        '<line x1="' + (x + d) + '" y1="' + (y - d) + '" x2="' + (x - d) + '" y2="' + (y + d) + '" class="sld-lamp-x"/>' +
+        '<text x="' + (x + 21) + '" y="' + (y - 4) + '" class="sld-label">' + escapeHtml(label) + '</text>' +
+        (sub ? '<text x="' + (x + 21) + '" y="' + (y + 8) + '" class="sld-pin">' + escapeHtml(sub) + '</text>' : '') +
+        sldStateTag(x + 39, y + 25, stateText, isOn ? 'is-on' : 'is-off') +
+    '</g>';
+}
+
+function sldMotorLive(x, y, title, sub, powerState) {
+    var isRunning = powerState === 'FWD_3PHASE' || powerState === 'REV_3PHASE';
+    var isLoss = powerState === 'PHASE_LOSS';
+    var isShort = powerState === 'PHASE_SHORT';
+    var stateText = isRunning ? 'RUNNING' : (isLoss ? 'PHASE LOSS' : (isShort ? 'PHASE SHORT' : 'STOPPED'));
+    var cls = isRunning ? 'is-running' : (isLoss ? 'is-warn' : (isShort ? 'is-danger' : 'is-off'));
+    return '<g class="sld-sym sld-live-item ' + cls + '" data-sld-id="MOTOR" data-sld-state="' + escapeHtml(stateText) + '">' +
+        '<circle cx="' + x + '" cy="' + y + '" r="28" class="sld-motor-circle ' + cls + '"/>' +
+        '<text x="' + x + '" y="' + (y + 5) + '" text-anchor="middle" class="sld-motor-text">' + escapeHtml('M 3~') + '</text>' +
+        '<text x="' + x + '" y="' + (y + 42) + '" text-anchor="middle" class="sld-label">' + escapeHtml(title) + '</text>' +
+        (sub ? '<text x="' + x + '" y="' + (y + 55) + '" text-anchor="middle" class="sld-pin">' + escapeHtml(sub) + '</text>' : '') +
+        sldStateTag(x, y + 71, stateText, cls) +
+    '</g>';
+}
+
+function renderDolDiagram(live) {
+    if (!live) {
+        var staticPower =
+            '<text x="165" y="76" text-anchor="middle" class="sld-rail-label is-live">3~ 380VAC 50Hz (L1, L2, L3)</text>' +
+            sldLine(165, 86, 165, 130, 'sld-power-line') +
+            sldSlash3(165, 98) +
+            sldVContactNO(165, 148, 'MCCB', 'Q1 3P') +
+            sldLine(165, 166, 165, 214, 'sld-power-line') +
+            sldVContactNO(165, 232, 'K1 (Main)', '1-2 / 3-4 / 5-6') +
+            sldLine(165, 250, 165, 294, 'sld-power-line') +
+            sldPowerOL(165, 310, 'F2 (OL)') +
+            sldLine(165, 326, 165, 382, 'sld-power-line') +
+            sldSlash3(165, 344) +
+            sldMotor(165, 410, 'มอเตอร์ 3 เฟส', 'DOL Direct On-Line');
+
+        var staticCtrl =
+            // แขนงหลัก K1 (x=420) + Self-holding (x=540)
+            sldLine(420, 72, 420, 96) +
+            sldDot(420, 72) +
+            sldVContactNC(420, 114, 'F2 (OL)', '95-96 NC') +
+            sldLine(420, 132, 420, 168) +
+            sldVContactNC(420, 186, 'S1 (STOP)', '1-2 NC') +
+            sldLine(420, 204, 420, 248) +
+            sldDot(420, 224) +
+            sldVContactNO(420, 266, 'S2 (START)', '3-4 NO') +
+            // ขนาน K1 (13-14 NO)
+            sldLine(420, 224, 540, 224) +
+            sldLine(540, 224, 540, 248) +
+            sldVContactNO(540, 266, 'K1', '13-14 NO') +
+            sldLine(540, 284, 540, 308) +
+            sldLine(420, 308, 540, 308) +
+            sldDot(420, 308) +
+            // คอยล์ K1
+            sldLine(420, 284, 420, 366) +
+            sldCoil(420, 382, 'K1', 'Main') +
+            sldLine(420, 398, 420, 456) +
+            sldDot(420, 456) +
+
+            // แขนง H1 (RUN เขียว) ขนานคอยล์ K1 (x=665)
+            sldLine(540, 308, 665, 308) +
+            sldDot(540, 308) +
+            sldLine(665, 308, 665, 366) +
+            sldLamp(665, 382, 'H1 (RUN)', 'green', 'เขียว') +
+            sldLine(665, 398, 665, 456) +
+            sldDot(665, 456) +
+
+            // แขนง H2 (STOP แดง) ผ่าน K1 NC (x=820)
+            sldLine(420, 148, 820, 148) +
+            sldDot(420, 148) +
+            sldLine(820, 148, 820, 248) +
+            sldVContactNC(820, 266, 'K1', '21-22 NC') +
+            sldLine(820, 284, 820, 366) +
+            sldLamp(820, 382, 'H2 (STOP)', 'red', 'แดง') +
+            sldLine(820, 398, 820, 456) +
+            sldDot(820, 456) +
+
+            // แขนง H3 (TRIP เหลือง) ผ่าน F2 NO (x=975)
+            sldLine(975, 72, 975, 248) +
+            sldDot(975, 72) +
+            sldVContactNO(975, 266, 'F2 (OL)', '97-98 NO') +
+            sldLine(975, 284, 975, 366) +
+            sldLamp(975, 382, 'H3 (TRIP)', 'amber', 'เหลือง') +
+            sldLine(975, 398, 975, 456) +
+            sldDot(975, 456);
+
+        return buildDiagramFrame('DOL Direct On-Line', staticPower, staticCtrl);
+    }
+
+    var sim = live.sim || {};
+    var coils = sim.coils || {};
+    var lamps = sim.lamps || {};
+    var contacts = live.contacts || {};
+    var powerOn = Boolean(sim.powerOn);
+    var k1On = Boolean(coils.K1);
+    var isCabinet = live.boardStyle === 'cabinet';
+    var powerState = (isCabinet && live.powerSim) ? live.powerSim.powerState : 'POWER_OFF';
+    var showNet = Boolean(live.showNetNumbers && live.netMap);
+    var netMap = showNet ? live.netMap : {};
+
+    function netOf(termId) {
+        if (!showNet || !Object.prototype.hasOwnProperty.call(netMap, termId)) return '';
+        return netMap[termId];
+    }
+
     var power =
-        '<text x="165" y="76" text-anchor="middle" class="sld-rail-label is-live">3~ 380VAC 50Hz (L1, L2, L3)</text>' +
+        '<text x="165" y="76" text-anchor="middle" class="sld-rail-label is-live">' + escapeHtml('3~ 380VAC 50Hz (L1, L2, L3)') + '</text>' +
         sldLine(165, 86, 165, 130, 'sld-power-line') +
         sldSlash3(165, 98) +
-        sldVContactNO(165, 148, 'MCCB', 'Q1 3P') +
+        sldVContactNOLive(165, 148, 'MCCB', 'Q1 3P', 'Q1', powerOn) +
         sldLine(165, 166, 165, 214, 'sld-power-line') +
-        sldVContactNO(165, 232, 'K1 (Main)', '1-2 / 3-4 / 5-6') +
+        sldVContactNOLive(165, 232, 'K1 (Main)', '1-2 / 3-4 / 5-6', 'K1_POWER', k1On) +
         sldLine(165, 250, 165, 294, 'sld-power-line') +
         sldPowerOL(165, 310, 'F2 (OL)') +
         sldLine(165, 326, 165, 382, 'sld-power-line') +
         sldSlash3(165, 344) +
-        sldMotor(165, 410, 'มอเตอร์ 3 เฟส', 'DOL Direct On-Line');
+        (isCabinet
+            ? sldMotorLive(165, 410, 'มอเตอร์ 3 เฟส', 'DOL Direct On-Line', powerState)
+            : sldMotor(165, 410, 'มอเตอร์ 3 เฟส', 'DOL Direct On-Line'));
 
     var ctrl =
+        // ป้ายกำกับว่าเป็นแบบอ้างอิง ไม่ได้วาดจากสายที่ผู้เรียนต่อ
+        '<text x="1076" y="62" text-anchor="end" class="sld-ref-badge" data-sld-ref-badge="1">' + escapeHtml('แบบอ้างอิง - ไม่ได้วาดจากสายที่ผู้เรียนต่อ') + '</text>' +
         // แขนงหลัก K1 (x=420) + Self-holding (x=540)
         sldLine(420, 72, 420, 96) +
         sldDot(420, 72) +
-        sldVContactNC(420, 114, 'F2 (OL)', '95-96 NC') +
+        sldVContactNCLive(420, 114, 'F2 (OL)', '95-96 NC', 'c_F2', Boolean(contacts.c_F2)) +
         sldLine(420, 132, 420, 168) +
-        sldVContactNC(420, 186, 'S1 (STOP)', '1-2 NC') +
+        sldVContactNCLive(420, 186, 'S1 (STOP)', '1-2 NC', 'c_S1', Boolean(contacts.c_S1)) +
         sldLine(420, 204, 420, 248) +
         sldDot(420, 224) +
-        sldVContactNO(420, 266, 'S2 (START)', '3-4 NO') +
+        sldVContactNOLive(420, 266, 'S2 (START)', '3-4 NO', 'c_S2', Boolean(contacts.c_S2)) +
         // ขนาน K1 (13-14 NO)
         sldLine(420, 224, 540, 224) +
         sldLine(540, 224, 540, 248) +
-        sldVContactNO(540, 266, 'K1', '13-14 NO') +
+        sldVContactNOLive(540, 266, 'K1', '13-14 NO', 'c_K1_NO', Boolean(contacts.c_K1_NO)) +
         sldLine(540, 284, 540, 308) +
         sldLine(420, 308, 540, 308) +
         sldDot(420, 308) +
         // คอยล์ K1
         sldLine(420, 284, 420, 366) +
-        sldCoil(420, 382, 'K1', 'Main') +
+        sldCoilLive(420, 382, 'K1', 'Main', 'K1', k1On) +
         sldLine(420, 398, 420, 456) +
         sldDot(420, 456) +
 
@@ -6610,7 +6806,7 @@ function renderDolDiagram() {
         sldLine(540, 308, 665, 308) +
         sldDot(540, 308) +
         sldLine(665, 308, 665, 366) +
-        sldLamp(665, 382, 'H1 (RUN)', 'green', 'เขียว') +
+        sldLampLive(665, 382, 'H1 (RUN)', 'green', 'เขียว', 'H1', Boolean(lamps.H1)) +
         sldLine(665, 398, 665, 456) +
         sldDot(665, 456) +
 
@@ -6618,20 +6814,32 @@ function renderDolDiagram() {
         sldLine(420, 148, 820, 148) +
         sldDot(420, 148) +
         sldLine(820, 148, 820, 248) +
-        sldVContactNC(820, 266, 'K1', '21-22 NC') +
+        sldVContactNCLive(820, 266, 'K1', '21-22 NC', 'c_K1_NC', Boolean(contacts.c_K1_NC)) +
         sldLine(820, 284, 820, 366) +
-        sldLamp(820, 382, 'H2 (STOP)', 'red', 'แดง') +
+        sldLampLive(820, 382, 'H2 (STOP)', 'red', 'แดง', 'H2', Boolean(lamps.H2)) +
         sldLine(820, 398, 820, 456) +
         sldDot(820, 456) +
 
         // แขนง H3 (TRIP เหลือง) ผ่าน F2 NO (x=975)
         sldLine(975, 72, 975, 248) +
         sldDot(975, 72) +
-        sldVContactNO(975, 266, 'F2 (OL)', '97-98 NO') +
+        sldVContactNOLive(975, 266, 'F2 (OL)', '97-98 NO', 'c_F2_NO', Boolean(contacts.c_F2_NO)) +
         sldLine(975, 284, 975, 366) +
-        sldLamp(975, 382, 'H3 (TRIP)', 'amber', 'เหลือง') +
+        sldLampLive(975, 382, 'H3 (TRIP)', 'amber', 'เหลือง', 'H3', Boolean(lamps.H3)) +
         sldLine(975, 398, 975, 456) +
         sldDot(975, 456);
+
+    if (showNet) {
+        ctrl +=
+            sldNetBadge(420, 84, netOf('L')) +
+            sldNetBadge(975, 160, netOf('F2_97')) +
+            sldNetBadge(620, 148, netOf('F2_96')) +
+            sldNetBadge(480, 224, netOf('S1_2')) +
+            sldNetBadge(602, 308, netOf('S2_4')) +
+            sldNetBadge(820, 326, netOf('K1_22')) +
+            sldNetBadge(975, 326, netOf('F2_98')) +
+            sldNetBadge(542, 456, netOf('N'));
+    }
 
     return buildDiagramFrame('DOL Direct On-Line', power, ctrl);
 }
@@ -8042,7 +8250,7 @@ function renderFwdRevSdDiagram() {
     return buildDiagramFrame('FWD/REV + Star-Delta (Y-Δ)', power, ctrl);
 }
 
-function renderSingleLineDiagramSvg(lesson) {
+function renderSingleLineDiagramSvg(lesson, live) {
     if (!lesson) return '';
     if (lesson.id === 'fwd_rev') return renderFwdRevDiagram();
     if (lesson.id === 'star_delta') return renderStarDeltaDiagram();
@@ -8059,7 +8267,7 @@ function renderSingleLineDiagramSvg(lesson) {
     if (lesson.id === 'fwd_rev_pb') return renderFwdRevPbDiagram();
     if (lesson.id === 'dc_brake') return renderDcBrakeDiagram();
     if (lesson.id === 'fwd_rev_sd') return renderFwdRevSdDiagram();
-    return renderDolDiagram();
+    return renderDolDiagram(live);
 }
 
 // <<< src/ui/diagram_svg.js <<<
@@ -9039,7 +9247,8 @@ function shouldHideLegacyHints(lesson) {
     return Boolean(
         shouldUseGuidedWiring(lesson) ||
         appState.labMode === 'troubleshoot' ||
-        (isToolRoomPhase && hasLessonWiringSteps(lesson))
+        (isToolRoomPhase && hasLessonWiringSteps(lesson)) ||
+        (appState.showDiagram && hasLessonWiringSteps(lesson))
     );
 }
 
@@ -9201,7 +9410,8 @@ function renderGuidedWiringSidebarDetail(lesson, evalResult) {
 }
 
 function renderNetNumberToggleBtn(lesson) {
-    if (appState.showDiagram || appState.boardStyle === 'cabinet' || !lesson || lesson.id !== 'dol') return '';
+    if (!lesson || lesson.id !== 'dol') return '';
+    if (!appState.showDiagram && appState.boardStyle === 'cabinet') return '';
     var active = Boolean(appState.showNetNumbers);
     var label = active ? '# เลขสาย: เปิด' : '# เลขสาย';
     var tip = 'เปิด/ปิดหมายเลขสายตามกลุ่มจุดต่อร่วมในแบบอ้างอิง (ไม่เปลี่ยนสายจริงหรือผลตรวจ)';
@@ -9210,19 +9420,25 @@ function renderNetNumberToggleBtn(lesson) {
     '</button>';
 }
 
-function renderSingleLineViewHtml(lesson) {
-    var backLabel = (appState.labMode === 'assembly' && !isRequisitionApproved(lesson))
+function renderSingleLineViewHtml(lesson, live) {
+    var isToolRoomPhase = appState.labMode === 'assembly' && !isRequisitionApproved(lesson);
+    var backLabel = isToolRoomPhase
         ? '← กลับไปห้องเครื่องมือ (เลือกใส่ตะกร้า)'
         : '← กลับไปแผงฝึกต่อสาย';
-    return '<div class="sld-view-shell" role="region" aria-label="แบบวงจร Single Line Diagram">' +
+    var subtitle = (live && lesson && lesson.id === 'dol')
+        ? (isToolRoomPhase
+            ? 'ใช้วิเคราะห์ชนิดและจำนวนอุปกรณ์ทั้งหมดในวงจรก่อนเบิกจากห้องเครื่องมือ · แบบอ้างอิง - ไม่ได้วาดจากสายที่ผู้เรียนต่อ'
+            : 'แบบอ้างอิง - ไม่ได้วาดจากสายที่ผู้เรียนต่อ · แสดงสถานะคอยล์ หน้าสัมผัส และหลอดไฟสดตามการจำลอง')
+        : 'ใช้วิเคราะห์ชนิดและจำนวนอุปกรณ์ทั้งหมดในวงจร (เช่น คอยล์ K, ไทเมอร์ T1, รีเลย์ R, ปุ่มกด, โอเวอร์โหลด และหลอดไฟสัญญาณ) ก่อนไปเบิกจากห้องเครื่องมือ';
+    return '<div class="sld-view-shell" role="region" aria-label="' + escapeHtml('แบบวงจร Single Line Diagram') + '">' +
         '<div class="sld-view-bar">' +
             '<div>' +
-                '<strong>แบบวงจร Single-Line (Power 3~) และวงจรควบคุม (Control 220VAC)</strong>' +
-                '<p>ใช้วิเคราะห์ชนิดและจำนวนอุปกรณ์ทั้งหมดในวงจร (เช่น คอยล์ K, ไทเมอร์ T1, รีเลย์ R, ปุ่มกด, โอเวอร์โหลด และหลอดไฟสัญญาณ) ก่อนไปเบิกจากห้องเครื่องมือ</p>' +
+                '<strong>' + escapeHtml('แบบวงจร Single-Line (Power 3~) และวงจรควบคุม (Control 220VAC)') + '</strong>' +
+                '<p>' + escapeHtml(subtitle) + '</p>' +
             '</div>' +
             '<button type="button" class="primary-btn" data-toggle-diagram="1">' + escapeHtml(backLabel) + '</button>' +
         '</div>' +
-        '<div class="svg-wrap">' + renderSingleLineDiagramSvg(lesson) + '</div>' +
+        '<div class="svg-wrap">' + renderSingleLineDiagramSvg(lesson, live) + '</div>' +
     '</div>';
 }
 
@@ -9886,7 +10102,24 @@ function renderLabHtml() {
     var breakerTripNoticeHtml = renderBreakerTripNoticeHtml();
     var boardBodyHtml = '';
     if (appState.showDiagram) {
-        boardBodyHtml = breakerTripNoticeHtml + renderSingleLineViewHtml(lesson);
+        var diagramLive = null;
+        if (lesson.id === 'dol') {
+            var dInputs = currentSimInputs(sim.powerOn);
+            var dPowerSim = appState.boardStyle === 'cabinet'
+                ? solvePowerCircuit(lesson, currentPowerWires(), sim.coils || {}, sim.powerOn)
+                : null;
+            var dShowNet = Boolean(appState.showNetNumbers);
+            diagramLive = {
+                sim: sim,
+                contacts: getContactStates(lesson, dInputs, sim.coils || {}),
+                powerSim: dPowerSim,
+                boardStyle: appState.boardStyle,
+                showNetNumbers: dShowNet,
+                netMap: dShowNet ? buildReferenceNetMap(lesson) : null,
+                breakerTrip: appState.breakerTrip
+            };
+        }
+        boardBodyHtml = breakerTripNoticeHtml + renderSingleLineViewHtml(lesson, diagramLive);
     } else if (isToolRoomPhase) {
         boardBodyHtml = breakerTripNoticeHtml + renderToolRoomHtml(lesson);
     } else {

@@ -173,6 +173,21 @@ function solveCircuit(lesson, wires, inputs, prevCoils, placedComponentIds, faul
     };
 }
 
+// คืนสถานะเปิด/ปิด (true = CLOSED, false = OPEN) ของหน้าสัมผัสทุกตัวจากคำสั่งและสถานะคอยล์
+// ใช้ isContactClosed ร่วมกับแผงมาตรฐาน (ไม่รวม fault เพื่อไม่เปิดเผยจุดเสียบนแบบวงจรอ้างอิง)
+function getContactStates(lesson, inputs, coils) {
+    var states = {};
+    var contacts = (lesson && Array.isArray(lesson.contacts)) ? lesson.contacts : [];
+    var inp = inputs || {};
+    var coilMap = coils || {};
+    for (var i = 0; i < contacts.length; i++) {
+        var c = contacts[i];
+        if (!c || !c.id) continue;
+        states[c.id] = Boolean(isContactClosed(c, inp, coilMap));
+    }
+    return states;
+}
+
 // คำนวณทิศทางการไหลของไฟฝั่ง L (ออกจากขั้ว L ตามระยะ BFS ที่เพิ่มขึ้น) เพื่อใช้แสดงแอนิเมชันช่วยสอน
 // หมายเหตุ: ไฟ AC สลับทิศจริง แต่สมมติทิศ L -> โหลด เพื่อให้นักเรียนไล่วงจรได้เข้าใจง่าย
 function computeCurrentFlow(lesson, wires, inputs, coils, placedComponentIds, fault) {
