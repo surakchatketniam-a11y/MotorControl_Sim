@@ -2122,6 +2122,47 @@ body {
     .wb-contact-flow { stroke-dasharray: none; stroke-opacity: 0.7; }
 }
 
+.wb-net-label { cursor: pointer; }
+.wb-net-label.is-dimmed { opacity: 0.3; }
+.wb-net-label.is-inactive-run { display: none; }
+.wb-net-label.is-dimmed-run { opacity: 0.3; }
+.wb-net-badge {
+    fill: rgba(15, 23, 42, 0.94);
+    stroke: var(--cyan);
+    stroke-width: 1.3;
+}
+.wb-net-badge.is-unknown {
+    stroke: var(--amber);
+    fill: rgba(120, 53, 15, 0.92);
+}
+.wb-net-badge.is-traced {
+    stroke: var(--accent);
+    stroke-width: 2;
+}
+.wb-net-text {
+    fill: #f8fafc;
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    font-weight: 700;
+}
+.wb-net-text.is-unknown {
+    fill: #fde68a;
+}
+[data-theme="light"] .wb-net-badge {
+    fill: rgba(255, 255, 255, 0.96);
+    stroke: #0284c7;
+}
+[data-theme="light"] .wb-net-badge.is-unknown {
+    fill: #fef3c7;
+    stroke: #d97706;
+}
+[data-theme="light"] .wb-net-text {
+    fill: #0f172a;
+}
+[data-theme="light"] .wb-net-text.is-unknown {
+    fill: #92400e;
+}
+
 /* ==============================================================
    Upgraded Home Catalog & Beginner Knowledge Guide Modal
    ============================================================== */

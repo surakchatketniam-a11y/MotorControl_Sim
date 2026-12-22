@@ -246,6 +246,7 @@ var LESSONS = [
         realWorldUse: 'ปั๊มน้ำขนาดเล็ก-กลาง (≤ 5 HP), พัดลมระบายอากาศโรงงาน, เครื่องเป่าลม (Blower) และเครื่องจักรทั่วไปที่ไม่ต้องลดกระแสสตาร์ท',
         hasReverse: false,
         hasTimer: false,
+        referenceNetAnchors: ['L', 'F2_96', 'S1_2', 'S2_4', 'K1_22', 'F2_98'],
         controls: { start: true, stop: true, reverse: false, overload: true, timer: false, selector: false, sensors: false },
         components: [
             { id: 'PWR', kind: 'power', label: 'แหล่งจ่าย 220VAC', sub: 'Control Supply', x: 24, y: 30, w: 124, h: 120 },
@@ -4497,6 +4498,127 @@ function checkTroubleshootingDiagnosis(activeFault, chosenFaultId) {
     };
 }
 
+// ==============================================================
+// ระบบหมายเลขสายตามจุดต่อร่วมทางไฟฟ้า (Electrical Net Numbering)
+// คำนวณจาก lesson.solutionWires เท่านั้น ไม่รวมหน้าสัมผัส คอยล์ หลอดไฟ หรือสถานะจำลอง
+// ==============================================================
+function buildReferenceNetMap(lesson) {
+    var netMap = {};
+    if (!lesson || !Array.isArray(lesson.solutionWires)) return netMap;
+
+    var adj = {};
+    var nodeSet = {};
+    function addEdge(a, b) {
+        if (!adj[a]) adj[a] = [];
+        if (!adj[b]) adj[b] = [];
+        if (adj[a].indexOf(b) === -1) adj[a].push(b);
+        if (adj[b].indexOf(a) === -1) adj[b].push(a);
+    }
+
+    for (var i = 0; i < lesson.solutionWires.length; i++) {
+        var w = lesson.solutionWires[i];
+        if (!w || typeof w.from !== 'string' || typeof w.to !== 'string' || !w.from || !w.to) continue;
+        nodeSet[w.from] = true;
+        nodeSet[w.to] = true;
+        addEdge(w.from, w.to);
+    }
+
+    var allNodes = Object.keys(nodeSet).sort();
+    var visited = {};
+    var components = [];
+    for (var n = 0; n < allNodes.length; n++) {
+        var start = allNodes[n];
+        if (visited[start]) continue;
+        var comp = [];
+        var queue = [start];
+        visited[start] = true;
+        while (queue.length > 0) {
+            var cur = queue.shift();
+            comp.push(cur);
+            var neighbors = (adj[cur] || []).slice().sort();
+            for (var j = 0; j < neighbors.length; j++) {
+                var nxt = neighbors[j];
+                if (!visited[nxt]) {
+                    visited[nxt] = true;
+                    queue.push(nxt);
+                }
+            }
+        }
+        comp.sort();
+        components.push(comp);
+    }
+
+    var nComp = null;
+    var otherComps = [];
+    for (var c = 0; c < components.length; c++) {
+        if (components[c].indexOf('N') !== -1) {
+            nComp = components[c];
+        } else {
+            otherComps.push(components[c]);
+        }
+    }
+
+    if (nComp) {
+        for (var ni = 0; ni < nComp.length; ni++) {
+            netMap[nComp[ni]] = 'N';
+        }
+    }
+
+    var anchorOrder = (lesson.referenceNetAnchors && Array.isArray(lesson.referenceNetAnchors))
+        ? lesson.referenceNetAnchors
+        : null;
+
+    function compSortKey(comp) {
+        if (comp.indexOf('L') !== -1) return { tier: 0, idx: -1, key: '' };
+        if (anchorOrder) {
+            for (var a = 0; a < anchorOrder.length; a++) {
+                if (comp.indexOf(anchorOrder[a]) !== -1) {
+                    return { tier: 1, idx: a, key: comp[0] };
+                }
+            }
+        }
+        return { tier: 2, idx: 0, key: comp[0] };
+    }
+
+    otherComps.sort(function (ca, cb) {
+        var ka = compSortKey(ca);
+        var kb = compSortKey(cb);
+        if (ka.tier !== kb.tier) return ka.tier - kb.tier;
+        if (ka.idx !== kb.idx) return ka.idx - kb.idx;
+        if (ka.key < kb.key) return -1;
+        if (ka.key > kb.key) return 1;
+        return 0;
+    });
+
+    var num = 1;
+    for (var oi = 0; oi < otherComps.length; oi++) {
+        var group = otherComps[oi];
+        var label = String(num);
+        for (var gi = 0; gi < group.length; gi++) {
+            netMap[group[gi]] = label;
+        }
+        num++;
+    }
+
+    return netMap;
+}
+
+// คืนค่าหมายเลขสาย (netNumber) สำหรับสายไฟ 1 เส้นจาก Reference Net Map
+// - อยู่กลุ่มเดียวกัน: คืนหมายเลขกลุ่ม
+// - คนละกลุ่ม หรือไม่พบขั้วใดขั้วหนึ่ง: คืน '?' (ระวังไม่ให้ undefined === undefined)
+function getWireNetNumber(wire, netMap) {
+    if (!wire || !netMap || typeof wire.from !== 'string' || typeof wire.to !== 'string') return '?';
+    if (!Object.prototype.hasOwnProperty.call(netMap, wire.from) ||
+        !Object.prototype.hasOwnProperty.call(netMap, wire.to)) {
+        return '?';
+    }
+    var na = netMap[wire.from];
+    var nb = netMap[wire.to];
+    if (na === undefined || nb === undefined || na === null || nb === null) return '?';
+    if (na !== nb) return '?';
+    return String(na);
+}
+
 // <<< src/core/circuit_solver.js <<<
 
 // >>> src/ui/workbench_svg.js >>>
@@ -4563,8 +4685,8 @@ function pickNearestRiserX(lesson, botX, targetX, idx) {
     return bestX + laneShift;
 }
 
-// คำนวณเส้นทางสายไฟให้วิ่งอยู่ในรางเก็บสาย (Wire Duct Routing) ทั้งแนวนอนและแนวตั้ง โดยไม่พาดทับตัวอุปกรณ์
-function buildWirePath(a, b, idx, lesson) {
+// คำนวณจุดหักมุมของเส้นทางสายไฟ (single source of truth ใช้ร่วมกันทั้ง buildWirePath และการจัดวางป้ายเลขสาย)
+function getWirePoints(a, b, idx, lesson) {
     var isTopA = a.y < 200;
     var isTopB = b.y < 200;
     var isBottomA = a.y > 420;
@@ -4573,48 +4695,142 @@ function buildWirePath(a, b, idx, lesson) {
     // 1. สายแถวบนด้วยกัน (y=132 <-> y=132) -> ลงเข้าโซนบนของรางสายไฟกลาง (y=194..226)
     if (isTopA && isTopB) {
         var yTop = 194 + (idx % 5) * 8;
-        return 'M ' + a.x + ' ' + a.y + ' L ' + a.x + ' ' + yTop + ' L ' + b.x + ' ' + yTop + ' L ' + b.x + ' ' + b.y;
+        return [{ x: a.x, y: a.y }, { x: a.x, y: yTop }, { x: b.x, y: yTop }, { x: b.x, y: b.y }];
     }
 
     // 2. สายขั้วบนของอุปกรณ์แถวล่างด้วยกัน (y=335 <-> y=335) -> ขึ้นเข้าโซนล่างของรางสายไฟกลาง (y=252..282)
     if (!isTopA && !isBottomA && !isTopB && !isBottomB) {
         var yMidLow = 252 + (idx % 5) * 7;
-        return 'M ' + a.x + ' ' + a.y + ' L ' + a.x + ' ' + yMidLow + ' L ' + b.x + ' ' + yMidLow + ' L ' + b.x + ' ' + b.y;
+        return [{ x: a.x, y: a.y }, { x: a.x, y: yMidLow }, { x: b.x, y: yMidLow }, { x: b.x, y: b.y }];
     }
 
     // 3. สายแถวล่างสุดด้วยกัน (A1/A2 y=472 <-> y=472) -> ลงเข้าในรางสายไฟล่าง (y=516..544)
     if (isBottomA && isBottomB) {
         var yBot = 516 + (idx % 5) * 7;
-        return 'M ' + a.x + ' ' + a.y + ' L ' + a.x + ' ' + yBot + ' L ' + b.x + ' ' + yBot + ' L ' + b.x + ' ' + b.y;
+        return [{ x: a.x, y: a.y }, { x: a.x, y: yBot }, { x: b.x, y: yBot }, { x: b.x, y: b.y }];
     }
 
     // 4. สายเชื่อมข้ามระดับผ่านรางสายไฟกลาง (y=216..272)
     var midY = 216 + (idx % 8) * 8;
     var yBotDuct = 516 + (idx % 5) * 7;
 
-    // ถ้าปลาย A อยู่ขั้วล่าง (A1/A2) -> ลงรางล่าง -> วิ่งออกช่องรางแนวตั้งระหว่างอุปกรณ์ -> ขึ้นรางกลาง -> เข้าปลาย B
     if (isBottomA && !isBottomB) {
         var riserX1 = lesson ? pickNearestRiserX(lesson, a.x, b.x, idx) : (a.x < b.x ? 16 : 972);
-        return 'M ' + a.x + ' ' + a.y +
-            ' L ' + a.x + ' ' + yBotDuct +
-            ' L ' + riserX1 + ' ' + yBotDuct +
-            ' L ' + riserX1 + ' ' + midY +
-            ' L ' + b.x + ' ' + midY +
-            ' L ' + b.x + ' ' + b.y;
+        return [
+            { x: a.x, y: a.y },
+            { x: a.x, y: yBotDuct },
+            { x: riserX1, y: yBotDuct },
+            { x: riserX1, y: midY },
+            { x: b.x, y: midY },
+            { x: b.x, y: b.y }
+        ];
     }
 
-    // ถ้าปลาย B อยู่ขั้วล่าง (A1/A2) -> จาก A เข้ารางกลาง -> ลงช่องรางแนวตั้งระหว่างอุปกรณ์ -> เข้ารางล่าง -> ขึ้นเข้าขั้ว B
     if (isBottomB && !isBottomA) {
         var riserX2 = lesson ? pickNearestRiserX(lesson, b.x, a.x, idx) : (b.x < a.x ? 16 : 972);
-        return 'M ' + a.x + ' ' + a.y +
-            ' L ' + a.x + ' ' + midY +
-            ' L ' + riserX2 + ' ' + midY +
-            ' L ' + riserX2 + ' ' + yBotDuct +
-            ' L ' + b.x + ' ' + yBotDuct +
-            ' L ' + b.x + ' ' + b.y;
+        return [
+            { x: a.x, y: a.y },
+            { x: a.x, y: midY },
+            { x: riserX2, y: midY },
+            { x: riserX2, y: yBotDuct },
+            { x: b.x, y: yBotDuct },
+            { x: b.x, y: b.y }
+        ];
     }
 
-    return 'M ' + a.x + ' ' + a.y + ' L ' + a.x + ' ' + midY + ' L ' + b.x + ' ' + midY + ' L ' + b.x + ' ' + b.y;
+    return [{ x: a.x, y: a.y }, { x: a.x, y: midY }, { x: b.x, y: midY }, { x: b.x, y: b.y }];
+}
+
+// คำนวณเส้นทางสายไฟให้วิ่งอยู่ในรางเก็บสาย (Wire Duct Routing) ทั้งแนวนอนและแนวตั้ง โดยไม่พาดทับตัวอุปกรณ์
+function buildWirePath(a, b, idx, lesson) {
+    var pts = getWirePoints(a, b, idx, lesson);
+    var d = 'M ' + pts[0].x + ' ' + pts[0].y;
+    for (var i = 1; i < pts.length; i++) {
+        d += ' L ' + pts[i].x + ' ' + pts[i].y;
+    }
+    return d;
+}
+
+function rectsOverlap(a, b, pad) {
+    var p = pad || 0;
+    return (a.x - p) < (b.x + b.w) && (a.x + a.w + p) > b.x &&
+        (a.y - p) < (b.y + b.h) && (a.y + a.h + p) > b.y;
+}
+
+// สร้างตำแหน่งทางเลือกสำหรับป้ายเลขสายตามช่วงแนวนอน/แนวตั้งจริงของสาย และเลือกตำแหน่งที่ไม่ทับป้ายอื่นหรือขั้วต่อ
+function placeWireLabel(pts, pillW, pillH, placedBoxes, terminalBoxes) {
+    var candidates = [];
+    var ratios = [0.5, 0.35, 0.65, 0.25, 0.75, 0.15, 0.85];
+    var hSegs = [];
+    var vSegs = [];
+
+    for (var i = 0; i < pts.length - 1; i++) {
+        var p1 = pts[i];
+        var p2 = pts[i + 1];
+        var dx = p2.x - p1.x;
+        var dy = p2.y - p1.y;
+        var len = Math.abs(dx) + Math.abs(dy);
+        if (len < 16) continue;
+        if (dy === 0) hSegs.push({ p1: p1, p2: p2, len: len });
+        else if (dx === 0) vSegs.push({ p1: p1, p2: p2, len: len });
+    }
+
+    hSegs.sort(function (a, b) { return b.len - a.len; });
+    vSegs.sort(function (a, b) { return b.len - a.len; });
+
+    function pushSegmentCandidates(seg, offsets, isHoriz) {
+        for (var r = 0; r < ratios.length; r++) {
+            var t = ratios[r];
+            if (seg.len < 50 && t !== 0.5) continue;
+            var cx = Math.round(seg.p1.x + (seg.p2.x - seg.p1.x) * t);
+            var cy = Math.round(seg.p1.y + (seg.p2.y - seg.p1.y) * t);
+            for (var o = 0; o < offsets.length; o++) {
+                var off = offsets[o];
+                candidates.push({
+                    x: isHoriz ? cx : cx + off,
+                    y: isHoriz ? cy + off : cy,
+                    penalty: (o === 0 ? 0 : 10) + (isHoriz ? 0 : 5) + r
+                });
+            }
+        }
+    }
+
+    for (var hi = 0; hi < hSegs.length; hi++) pushSegmentCandidates(hSegs[hi], [0, -18, 18], true);
+    for (var vi = 0; vi < vSegs.length; vi++) pushSegmentCandidates(vSegs[vi], [0, -24, 24], false);
+
+    if (candidates.length === 0) {
+        var mp = pts[Math.floor(pts.length / 2)];
+        candidates.push({ x: mp.x, y: mp.y, penalty: 0 });
+    }
+
+    var best = null;
+    var bestScore = Infinity;
+    for (var ci = 0; ci < candidates.length; ci++) {
+        var c = candidates[ci];
+        var box = {
+            x: Math.max(12, Math.min(978 - pillW, Math.round(c.x - pillW / 2))),
+            y: Math.max(12, Math.min(560 - pillH, Math.round(c.y - pillH / 2))),
+            w: pillW,
+            h: pillH
+        };
+        var labelHits = 0;
+        for (var pb = 0; pb < placedBoxes.length; pb++) {
+            if (rectsOverlap(box, placedBoxes[pb], 2)) labelHits++;
+        }
+        var termHits = 0;
+        for (var tb = 0; tb < terminalBoxes.length; tb++) {
+            if (rectsOverlap(box, terminalBoxes[tb], 1)) termHits++;
+        }
+        var score = labelHits * 10000 + termHits * 500 + c.penalty;
+        if (score < bestScore) {
+            bestScore = score;
+            best = { x: box.x + pillW / 2, y: box.y + pillH / 2, box: box };
+            if (labelHits === 0 && termHits === 0 && c.penalty === 0) break;
+        }
+    }
+
+    placedBoxes.push(best.box);
+    return best;
 }
 
 function renderWorkbenchSvg(lesson, wires, sim, ui) {
@@ -4639,6 +4855,15 @@ function renderWorkbenchSvg(lesson, wires, sim, ui) {
     var tracedWire = selectedWireIdx !== null ? wires[selectedWireIdx] : null;
     var showFlow = Boolean(ui && ui.showCurrentFlow && sim.powerOn && !sim.shortCircuit);
     var flow = showFlow ? (ui.currentFlow || null) : null;
+    var showNetNumbers = Boolean(ui && ui.showNetNumbers && ui.netMap);
+    var netMap = showNetNumbers ? ui.netMap : null;
+    var netLabelParts = [];
+    var placedLabelBoxes = [];
+    var terminalAvoidBoxes = showNetNumbers
+        ? (lesson.terminals || []).filter(function (t) { return isCompPlaced(t.comp); }).map(function (t) {
+            return { x: t.x - 16, y: t.y - 26, w: 32, h: 42 };
+        })
+        : [];
     var flowDelayStyle = (ui && ui.flowAnimDelay) ? (' style="animation-delay:' + escapeHtml(ui.flowAnimDelay) + '"') : '';
     var contactFlowMap = {};
     var waitingTermMap = {};
@@ -4856,7 +5081,28 @@ function renderWorkbenchSvg(lesson, wires, sim, ui) {
             flowOverlay +
             '<title>คลิกเพื่อไล่สาย ' + escapeHtml(w.from) + ' ↔ ' + escapeHtml(w.to) + '</title>' +
             '</g>');
+
+        if (showNetNumbers) {
+            var netNum = getWireNetNumber(w, netMap);
+            var isUnknownNet = netNum === '?';
+            var pillW = Math.max(20, String(netNum).length * 8 + 10);
+            var pillH = 16;
+            var lpos = placeWireLabel(getWirePoints(a, b, idx, lesson), pillW, pillH, placedLabelBoxes, terminalAvoidBoxes);
+            var labelCls = 'wb-net-label' + (isTraced ? ' is-traced' : '') + (isDimmed ? ' is-dimmed' : '') + (isHiddenOnRun ? (showFlow ? ' is-dimmed-run' : ' is-inactive-run') : '');
+            var badgeCls = 'wb-net-badge' + (isUnknownNet ? ' is-unknown' : '') + (isTraced ? ' is-traced' : '');
+            netLabelParts.push(
+                '<g class="' + labelCls + '" data-select-wire="' + idx + '" data-net-wire="' + idx + '" data-net-num="' + escapeHtml(netNum) + '">' +
+                    '<rect x="' + (lpos.x - pillW / 2) + '" y="' + (lpos.y - pillH / 2) + '" width="' + pillW + '" height="' + pillH + '" rx="8" class="' + badgeCls + '"/>' +
+                    '<text x="' + lpos.x + '" y="' + (lpos.y + 3.5) + '" text-anchor="middle" class="wb-net-text' + (isUnknownNet ? ' is-unknown' : '') + '" pointer-events="none">' + escapeHtml(netNum) + '</text>' +
+                    '<title>สาย #' + escapeHtml(String(idx + 1)) + ' (' + escapeHtml(netNum) + '): ' + escapeHtml(w.from) + ' ↔ ' + escapeHtml(w.to) + '</title>' +
+                '</g>'
+            );
+        }
     });
+
+    if (showNetNumbers && netLabelParts.length > 0) {
+        parts.push('<g class="wb-net-labels">' + netLabelParts.join('') + '</g>');
+    }
 
     // วาดขั้วต่อสายไฟ (Terminals) ให้คลิกง่าย
     lesson.terminals.forEach(function (t) {
@@ -7822,6 +8068,7 @@ var appState = {
     draggingCompId: null,
     showDiagram: false,
     showCurrentFlow: false,
+    showNetNumbers: false,
     guideLessonId: null,
     homeSearchQuery: '',
     wiringNotice: null,
@@ -8544,6 +8791,16 @@ function renderCurrentFlowToggleBtn() {
     '</button>';
 }
 
+function renderNetNumberToggleBtn(lesson) {
+    if (appState.showDiagram || appState.boardStyle === 'cabinet' || !lesson || lesson.id !== 'dol') return '';
+    var active = Boolean(appState.showNetNumbers);
+    var label = active ? '# เลขสาย: เปิด' : '# เลขสาย';
+    var tip = 'เปิด/ปิดหมายเลขสายตามกลุ่มจุดต่อร่วมในแบบอ้างอิง (ไม่เปลี่ยนสายจริงหรือผลตรวจ)';
+    return '<button type="button" class="diagram-toggle-btn net-toggle-btn' + (active ? ' is-active' : '') + '" data-toggle-net-numbers="1" aria-pressed="' + active + '" title="' + escapeHtml(tip) + '">' +
+        escapeHtml(label) +
+    '</button>';
+}
+
 function renderSingleLineViewHtml(lesson) {
     var backLabel = (appState.labMode === 'assembly' && !isRequisitionApproved(lesson))
         ? '← กลับไปห้องเครื่องมือ (เลือกใส่ตะกร้า)'
@@ -9252,13 +9509,17 @@ function renderLabHtml() {
         var flowNoteHtml = (appState.showCurrentFlow && appState.boardStyle !== 'cabinet')
             ? '<div class="flow-note" role="note">หมายเหตุ: ไฟ AC สลับทิศจริง แต่สมมติทิศ <strong>L → โหลด</strong> เพื่อช่วยในการไล่วงจร (วงส้มกะพริบ = ไฟมารอหน้าสัมผัสเปิด · ไม่แสดงแอนิเมชันสาย N)</div>'
             : '';
+        var useNetNumbers = Boolean(appState.showNetNumbers && appState.boardStyle !== 'cabinet' && lesson.id === 'dol');
+        var netMap = useNetNumbers ? buildReferenceNetMap(lesson) : null;
         var svgUi = Object.assign({}, appState, {
             selectedTerminal: appState.labMode === 'troubleshoot' ? appState.probedTerminal : appState.selectedTerminal,
             placedComponentIds: currentPlacedIds(lesson),
             powerWires: powerWires,
             powerSim: powerSim,
             currentFlow: currentFlow,
-            flowAnimDelay: flowAnimDelay
+            flowAnimDelay: flowAnimDelay,
+            showNetNumbers: useNetNumbers,
+            netMap: netMap
         });
         var wiringNoticeHtml = appState.wiringNotice
             ? '<div class="wiring-notice is-' + escapeHtml(appState.wiringNotice.type || 'info') + '" role="' + (appState.wiringNotice.type === 'danger' ? 'alert' : 'status') + '">' +
@@ -9378,6 +9639,7 @@ function renderLabHtml() {
                             (appState.showDiagram || isToolRoomPhase ? '' : renderBoardStyleSwitcher()) +
                             renderDiagramToggleBtn() +
                             (isToolRoomPhase ? '' : renderCurrentFlowToggleBtn()) +
+                            (isToolRoomPhase ? '' : renderNetNumberToggleBtn(lesson)) +
                         '</div>' +
                         (appState.showDiagram || isToolRoomPhase ? '' :
                         '<div class="legend">' +
@@ -9664,6 +9926,12 @@ function onDocClick(event) {
 
     if (target.closest('[data-toggle-flow]')) {
         appState.showCurrentFlow = !appState.showCurrentFlow;
+        renderApp();
+        return;
+    }
+
+    if (target.closest('[data-toggle-net-numbers]')) {
+        appState.showNetNumbers = !appState.showNetNumbers;
         renderApp();
         return;
     }

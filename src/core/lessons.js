@@ -52,6 +52,7 @@ var LESSONS = [
         realWorldUse: 'ปั๊มน้ำขนาดเล็ก-กลาง (≤ 5 HP), พัดลมระบายอากาศโรงงาน, เครื่องเป่าลม (Blower) และเครื่องจักรทั่วไปที่ไม่ต้องลดกระแสสตาร์ท',
         hasReverse: false,
         hasTimer: false,
+        referenceNetAnchors: ['L', 'F2_96', 'S1_2', 'S2_4', 'K1_22', 'F2_98'],
         controls: { start: true, stop: true, reverse: false, overload: true, timer: false, selector: false, sensors: false },
         components: [
             { id: 'PWR', kind: 'power', label: 'แหล่งจ่าย 220VAC', sub: 'Control Supply', x: 24, y: 30, w: 124, h: 120 },

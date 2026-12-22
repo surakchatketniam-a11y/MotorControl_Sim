@@ -1762,3 +1762,124 @@ function checkTroubleshootingDiagnosis(activeFault, chosenFaultId) {
         message: 'ยังไม่ตรงกับจุดเสียจริง — ' + activeFault.probeHint
     };
 }
+
+// ==============================================================
+// ระบบหมายเลขสายตามจุดต่อร่วมทางไฟฟ้า (Electrical Net Numbering)
+// คำนวณจาก lesson.solutionWires เท่านั้น ไม่รวมหน้าสัมผัส คอยล์ หลอดไฟ หรือสถานะจำลอง
+// ==============================================================
+function buildReferenceNetMap(lesson) {
+    var netMap = {};
+    if (!lesson || !Array.isArray(lesson.solutionWires)) return netMap;
+
+    var adj = {};
+    var nodeSet = {};
+    function addEdge(a, b) {
+        if (!adj[a]) adj[a] = [];
+        if (!adj[b]) adj[b] = [];
+        if (adj[a].indexOf(b) === -1) adj[a].push(b);
+        if (adj[b].indexOf(a) === -1) adj[b].push(a);
+    }
+
+    for (var i = 0; i < lesson.solutionWires.length; i++) {
+        var w = lesson.solutionWires[i];
+        if (!w || typeof w.from !== 'string' || typeof w.to !== 'string' || !w.from || !w.to) continue;
+        nodeSet[w.from] = true;
+        nodeSet[w.to] = true;
+        addEdge(w.from, w.to);
+    }
+
+    var allNodes = Object.keys(nodeSet).sort();
+    var visited = {};
+    var components = [];
+    for (var n = 0; n < allNodes.length; n++) {
+        var start = allNodes[n];
+        if (visited[start]) continue;
+        var comp = [];
+        var queue = [start];
+        visited[start] = true;
+        while (queue.length > 0) {
+            var cur = queue.shift();
+            comp.push(cur);
+            var neighbors = (adj[cur] || []).slice().sort();
+            for (var j = 0; j < neighbors.length; j++) {
+                var nxt = neighbors[j];
+                if (!visited[nxt]) {
+                    visited[nxt] = true;
+                    queue.push(nxt);
+                }
+            }
+        }
+        comp.sort();
+        components.push(comp);
+    }
+
+    var nComp = null;
+    var otherComps = [];
+    for (var c = 0; c < components.length; c++) {
+        if (components[c].indexOf('N') !== -1) {
+            nComp = components[c];
+        } else {
+            otherComps.push(components[c]);
+        }
+    }
+
+    if (nComp) {
+        for (var ni = 0; ni < nComp.length; ni++) {
+            netMap[nComp[ni]] = 'N';
+        }
+    }
+
+    var anchorOrder = (lesson.referenceNetAnchors && Array.isArray(lesson.referenceNetAnchors))
+        ? lesson.referenceNetAnchors
+        : null;
+
+    function compSortKey(comp) {
+        if (comp.indexOf('L') !== -1) return { tier: 0, idx: -1, key: '' };
+        if (anchorOrder) {
+            for (var a = 0; a < anchorOrder.length; a++) {
+                if (comp.indexOf(anchorOrder[a]) !== -1) {
+                    return { tier: 1, idx: a, key: comp[0] };
+                }
+            }
+        }
+        return { tier: 2, idx: 0, key: comp[0] };
+    }
+
+    otherComps.sort(function (ca, cb) {
+        var ka = compSortKey(ca);
+        var kb = compSortKey(cb);
+        if (ka.tier !== kb.tier) return ka.tier - kb.tier;
+        if (ka.idx !== kb.idx) return ka.idx - kb.idx;
+        if (ka.key < kb.key) return -1;
+        if (ka.key > kb.key) return 1;
+        return 0;
+    });
+
+    var num = 1;
+    for (var oi = 0; oi < otherComps.length; oi++) {
+        var group = otherComps[oi];
+        var label = String(num);
+        for (var gi = 0; gi < group.length; gi++) {
+            netMap[group[gi]] = label;
+        }
+        num++;
+    }
+
+    return netMap;
+}
+
+// คืนค่าหมายเลขสาย (netNumber) สำหรับสายไฟ 1 เส้นจาก Reference Net Map
+// - อยู่กลุ่มเดียวกัน: คืนหมายเลขกลุ่ม
+// - คนละกลุ่ม หรือไม่พบขั้วใดขั้วหนึ่ง: คืน '?' (ระวังไม่ให้ undefined === undefined)
+function getWireNetNumber(wire, netMap) {
+    if (!wire || !netMap || typeof wire.from !== 'string' || typeof wire.to !== 'string') return '?';
+    if (!Object.prototype.hasOwnProperty.call(netMap, wire.from) ||
+        !Object.prototype.hasOwnProperty.call(netMap, wire.to)) {
+        return '?';
+    }
+    var na = netMap[wire.from];
+    var nb = netMap[wire.to];
+    if (na === undefined || nb === undefined || na === null || nb === null) return '?';
+    if (na !== nb) return '?';
+    return String(na);
+}

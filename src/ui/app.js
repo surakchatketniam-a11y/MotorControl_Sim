@@ -229,6 +229,7 @@ var appState = {
     draggingCompId: null,
     showDiagram: false,
     showCurrentFlow: false,
+    showNetNumbers: false,
     guideLessonId: null,
     homeSearchQuery: '',
     wiringNotice: null,
@@ -951,6 +952,16 @@ function renderCurrentFlowToggleBtn() {
     '</button>';
 }
 
+function renderNetNumberToggleBtn(lesson) {
+    if (appState.showDiagram || appState.boardStyle === 'cabinet' || !lesson || lesson.id !== 'dol') return '';
+    var active = Boolean(appState.showNetNumbers);
+    var label = active ? '# เลขสาย: เปิด' : '# เลขสาย';
+    var tip = 'เปิด/ปิดหมายเลขสายตามกลุ่มจุดต่อร่วมในแบบอ้างอิง (ไม่เปลี่ยนสายจริงหรือผลตรวจ)';
+    return '<button type="button" class="diagram-toggle-btn net-toggle-btn' + (active ? ' is-active' : '') + '" data-toggle-net-numbers="1" aria-pressed="' + active + '" title="' + escapeHtml(tip) + '">' +
+        escapeHtml(label) +
+    '</button>';
+}
+
 function renderSingleLineViewHtml(lesson) {
     var backLabel = (appState.labMode === 'assembly' && !isRequisitionApproved(lesson))
         ? '← กลับไปห้องเครื่องมือ (เลือกใส่ตะกร้า)'
@@ -1659,13 +1670,17 @@ function renderLabHtml() {
         var flowNoteHtml = (appState.showCurrentFlow && appState.boardStyle !== 'cabinet')
             ? '<div class="flow-note" role="note">หมายเหตุ: ไฟ AC สลับทิศจริง แต่สมมติทิศ <strong>L → โหลด</strong> เพื่อช่วยในการไล่วงจร (วงส้มกะพริบ = ไฟมารอหน้าสัมผัสเปิด · ไม่แสดงแอนิเมชันสาย N)</div>'
             : '';
+        var useNetNumbers = Boolean(appState.showNetNumbers && appState.boardStyle !== 'cabinet' && lesson.id === 'dol');
+        var netMap = useNetNumbers ? buildReferenceNetMap(lesson) : null;
         var svgUi = Object.assign({}, appState, {
             selectedTerminal: appState.labMode === 'troubleshoot' ? appState.probedTerminal : appState.selectedTerminal,
             placedComponentIds: currentPlacedIds(lesson),
             powerWires: powerWires,
             powerSim: powerSim,
             currentFlow: currentFlow,
-            flowAnimDelay: flowAnimDelay
+            flowAnimDelay: flowAnimDelay,
+            showNetNumbers: useNetNumbers,
+            netMap: netMap
         });
         var wiringNoticeHtml = appState.wiringNotice
             ? '<div class="wiring-notice is-' + escapeHtml(appState.wiringNotice.type || 'info') + '" role="' + (appState.wiringNotice.type === 'danger' ? 'alert' : 'status') + '">' +
@@ -1785,6 +1800,7 @@ function renderLabHtml() {
                             (appState.showDiagram || isToolRoomPhase ? '' : renderBoardStyleSwitcher()) +
                             renderDiagramToggleBtn() +
                             (isToolRoomPhase ? '' : renderCurrentFlowToggleBtn()) +
+                            (isToolRoomPhase ? '' : renderNetNumberToggleBtn(lesson)) +
                         '</div>' +
                         (appState.showDiagram || isToolRoomPhase ? '' :
                         '<div class="legend">' +
@@ -2071,6 +2087,12 @@ function onDocClick(event) {
 
     if (target.closest('[data-toggle-flow]')) {
         appState.showCurrentFlow = !appState.showCurrentFlow;
+        renderApp();
+        return;
+    }
+
+    if (target.closest('[data-toggle-net-numbers]')) {
+        appState.showNetNumbers = !appState.showNetNumbers;
         renderApp();
         return;
     }
