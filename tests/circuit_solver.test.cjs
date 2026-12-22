@@ -1043,3 +1043,154 @@ test('Beginner Knowledge Guides & Upgraded Home UI: ครบทั้ง 16 บ
     // คืนค่า
     sim.appState.guideLessonId = null;
 });
+
+test('Regression (งาน A): Dropdown เปลี่ยนบทเรียนผ่าน onDocChange ต้องวาดหน้าจอใหม่ทันที รีเซ็ตสถานะ และเก็บสายเดิมไว้', () => {
+    const root = { innerHTML: '' };
+    const docAttrs = {};
+    const saved = {};
+    const fakeDocument = {
+        documentElement: {
+            setAttribute(name, value) { docAttrs[name] = value; }
+        },
+        getElementById(id) {
+            return id === 'appRoot' ? root : null;
+        },
+        addEventListener() {}
+    };
+    const fakeStorage = {
+        getItem(k) { return Object.prototype.hasOwnProperty.call(saved, k) ? saved[k] : null; },
+        setItem(k, v) { saved[k] = String(v); },
+        removeItem(k) { delete saved[k]; }
+    };
+    const uiSim = loadSim({
+        document: fakeDocument,
+        localStorage: fakeStorage
+    });
+
+    function dispatchLessonChange(nextId) {
+        uiSim.onDocChange({
+            target: {
+                value: nextId,
+                matches(selector) { return selector === '[data-lesson-select]'; }
+            }
+        });
+    }
+
+    // เริ่มที่บท DOL พร้อมต่อสายบางส่วนและเปิดไฟ (ใช้สายเฉลยให้คอยล์ K1 ทำงานจริงก่อนเปลี่ยนบท)
+    uiSim.switchLesson('dol');
+    const dolWires = plain(uiSim.getLessonById('dol')).solutionWires;
+    uiSim.appState.wiresByLesson.dol = dolWires.slice(0, 2);
+    uiSim.appState.powerOn = true;
+    uiSim.renderApp();
+    assert.match(root.innerHTML, /Direct On-Line/);
+    assert.match(root.innerHTML, /<option value="dol" selected>/);
+
+    // 1. เปลี่ยน DOL -> FWD/REV ผ่าน onDocChange จริง
+    dispatchLessonChange('fwd_rev');
+    assert.equal(uiSim.appState.lessonId, 'fwd_rev');
+    assert.equal(uiSim.appState.powerOn, false);
+    assert.equal(Object.values(uiSim.appState.coils).some(Boolean), false, 'ต้องไม่มีคอยล์ทำงานค้างหลังเปลี่ยนบทเรียน');
+    assert.equal(uiSim.appState.elapsedSeconds, 0);
+    assert.equal(uiSim.appState.t1TimedOut, false);
+    assert.equal(uiSim.appState.t2TimedOut, false);
+    // หน้าจอต้องเปลี่ยนเป็น FWD/REV ทันทีโดยไม่ต้องเรียก renderApp() เอง
+    assert.match(root.innerHTML, /<option value="fwd_rev" selected>/);
+    assert.match(root.innerHTML, /K2 \(REV\)/);
+    assert.doesNotMatch(root.innerHTML, /Direct On-Line/);
+    assert.equal(JSON.parse(saved[uiSim.STORAGE_KEY]).lessonId, 'fwd_rev');
+
+    // ต่อสายใน FWD/REV แล้วเปิดไฟ
+    uiSim.appState.wiresByLesson.fwd_rev = [{ from: 'L', to: 'F2_95', color: 'live' }];
+    uiSim.appState.powerOn = true;
+
+    // 2. เปลี่ยน FWD/REV -> DOL ผ่าน onDocChange จริง
+    dispatchLessonChange('dol');
+    assert.equal(uiSim.appState.lessonId, 'dol');
+    assert.equal(uiSim.appState.powerOn, false);
+    assert.match(root.innerHTML, /<option value="dol" selected>/);
+    assert.match(root.innerHTML, /Direct On-Line/);
+    assert.doesNotMatch(root.innerHTML, /K2 \(REV\)/);
+
+    // สายของทั้งสองบทต้องไม่สูญหาย
+    assert.equal(uiSim.appState.wiresByLesson.dol.length, 2);
+    assert.equal(uiSim.appState.wiresByLesson.fwd_rev.length, 1);
+    assert.equal(JSON.parse(saved[uiSim.STORAGE_KEY]).lessonId, 'dol');
+});
+
+test('Regression (งาน A / A-01): เปลี่ยนบทเรียนจาก Star-Delta ขณะ Timer T1 ทำงานจริงต้องหยุด Timer และล้างสถานะ', () => {
+    const root = { innerHTML: '' };
+    const clearedTimers = [];
+    const saved = {};
+    let nowMs = 1000;
+    let nextRafId = 100;
+    let lastRafCallback = null;
+
+    const fakeDocument = {
+        documentElement: { setAttribute() {} },
+        getElementById(id) { return id === 'appRoot' ? root : null; },
+        addEventListener() {}
+    };
+    const fakeStorage = {
+        getItem(k) { return Object.prototype.hasOwnProperty.call(saved, k) ? saved[k] : null; },
+        setItem(k, v) { saved[k] = String(v); },
+        removeItem(k) { delete saved[k]; }
+    };
+    const uiSim = loadSim({
+        document: fakeDocument,
+        localStorage: fakeStorage,
+        performance: { now: () => nowMs },
+        requestAnimationFrame: (cb) => {
+            lastRafCallback = cb;
+            return ++nextRafId;
+        },
+        cancelAnimationFrame: (id) => clearedTimers.push(id)
+    });
+
+    function dispatchLessonChange(nextId) {
+        uiSim.onDocChange({
+            target: {
+                value: nextId,
+                matches(selector) { return selector === '[data-lesson-select]'; }
+            }
+        });
+    }
+
+    // 1. ตั้งค่า Star-Delta ด้วยสายเฉลย เปิดไฟ แล้วกด START จน T1 ทำงานและล็อกค้าง
+    uiSim.switchLesson('star_delta');
+    const starDelta = plain(uiSim.getLessonById('star_delta'));
+    uiSim.appState.wiresByLesson.star_delta = starDelta.solutionWires.map((w) => ({ ...w }));
+    uiSim.appState.powerOn = true;
+    uiSim.appState.startPressed = true;
+    uiSim.renderApp();
+    // ปล่อยปุ่ม START (Self-Holding ต้องรักษา K1 + T1 + K3 ทำงานต่อ)
+    uiSim.appState.startPressed = false;
+    uiSim.renderApp();
+
+    // ขยับเวลา 1.5 วินาทีผ่าน callback ของ rAF จริง เพื่อให้ elapsedSeconds > 0
+    assert.equal(typeof lastRafCallback, 'function', 'ต้องมีการลงทะเบียน Timer loop ผ่าน requestAnimationFrame');
+    nowMs += 1500;
+    lastRafCallback(nowMs);
+
+    // 2. ยืนยันสถานะก่อนเปลี่ยนบท: Timer T1 กำลังทำงานจริงและยังไม่ถูกยกเลิก
+    const activeRafId = uiSim.appState.rafId;
+    assert.equal(uiSim.appState.powerOn, true);
+    assert.equal(uiSim.appState.coils.T1, true);
+    assert.notEqual(activeRafId, null);
+    assert.equal(clearedTimers.length, 0, 'Timer ต้องยังไม่ถูกยกเลิกก่อนเปลี่ยนบทเรียน');
+    assert.ok(uiSim.appState.elapsedSeconds > 0, 'elapsedSeconds ต้องมากกว่า 0 ก่อนเปลี่ยนบทเรียน');
+
+    // 3. เปลี่ยนจาก Star-Delta -> DOL ผ่าน onDocChange จริง
+    dispatchLessonChange('dol');
+
+    // 4. ยืนยันผลหลังเปลี่ยนบทเรียน
+    assert.equal(uiSim.appState.lessonId, 'dol');
+    assert.equal(uiSim.appState.powerOn, false);
+    assert.equal(Object.values(uiSim.appState.coils).some(Boolean), false, 'ต้องไม่มีคอยล์ทำงานค้างหลังเปลี่ยนบทเรียน');
+    assert.equal(uiSim.appState.rafId, null);
+    assert.equal(uiSim.appState.elapsedSeconds, 0);
+    assert.equal(uiSim.appState.t1TimedOut, false);
+    assert.equal(uiSim.appState.t2TimedOut, false);
+    assert.deepEqual(clearedTimers, [activeRafId], 'ต้องยกเลิก Timer ที่กำลังทำงานระหว่างเปลี่ยนบทเรียน');
+    assert.match(root.innerHTML, /<option value="dol" selected>/);
+    assert.match(root.innerHTML, /Direct On-Line/);
+});

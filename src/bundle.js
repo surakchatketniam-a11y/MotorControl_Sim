@@ -9490,7 +9490,10 @@ function onDocChange(event) {
     if (!input || typeof input.matches !== 'function') return;
     if (input.matches('[data-lesson-select]')) {
         var nextId = input.value;
-        if (nextId) switchLesson(nextId);
+        if (nextId) {
+            switchLesson(nextId);
+            renderApp();
+        }
         return;
     }
     if (!input.matches('[data-import-file]')) return;
