@@ -9399,6 +9399,9 @@ function switchLesson(nextLessonId) {
     appState.backupNotice = null;
     appState.selectedTerminal = null;
     appState.selectedWireIndex = null;
+    appState.selectedPowerTerminal = null;
+    appState.selectedPowerWireIndex = null;
+    appState.startPressed = false;
     appState.wiringNotice = null;
     appState.powerOn = false;
     appState.overloadTripped = false;

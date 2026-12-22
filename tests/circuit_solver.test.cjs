@@ -1194,3 +1194,49 @@ test('Regression (งาน A / A-01): เปลี่ยนบทเรีย�
     assert.match(root.innerHTML, /<option value="dol" selected>/);
     assert.match(root.innerHTML, /Direct On-Line/);
 });
+
+test('Regression (งาน A-02): เปลี่ยนบทเรียนต้องล้าง selectedPowerWireIndex, selectedPowerTerminal และ startPressed', () => {
+    const root = { innerHTML: '' };
+    const fakeDocument = {
+        documentElement: { setAttribute() {} },
+        getElementById(id) { return id === 'appRoot' ? root : null; },
+        addEventListener() {}
+    };
+    const uiSim = loadSim({ document: fakeDocument });
+
+    function dispatchLessonChange(nextId) {
+        uiSim.onDocChange({
+            target: {
+                value: nextId,
+                matches(selector) { return selector === '[data-lesson-select]'; }
+            }
+        });
+    }
+
+    // กรณี 1: เลือกสายกำลังใน DOL -> เปลี่ยนไป FWD/REV -> กด Delete สายของ FWD/REV ต้องอยู่ครบ
+    uiSim.switchLesson('dol');
+    uiSim.appState.powerWiresByLesson.dol = [{ from: 'QF_L1', to: 'K1_L1', phase: 'L1' }];
+    uiSim.appState.powerWiresByLesson.fwd_rev = [{ from: 'QF_L1', to: 'K1_L1', phase: 'L1' }];
+    uiSim.appState.selectedPowerWireIndex = 0;
+    uiSim.appState.startPressed = true;
+    uiSim.renderApp();
+
+    dispatchLessonChange('fwd_rev');
+    assert.equal(uiSim.appState.selectedPowerWireIndex, null);
+    assert.equal(uiSim.appState.startPressed, false);
+
+    uiSim.onDocKeyDown({ key: 'Delete', preventDefault() {} });
+    assert.equal(uiSim.appState.powerWiresByLesson.fwd_rev.length, 1, 'กด Delete หลังเปลี่ยนบทต้องไม่ลบสายกำลังของ FWD/REV');
+
+    // กรณี 2: เลือกขั้ว K2_T1 ใน FWD/REV -> เปลี่ยนไป DOL -> คลิก F2_L1 ต้องไม่เกิดสายใหม่
+    uiSim.appState.powerWiresByLesson.dol = [];
+    uiSim.handlePowerTerminalClick('K2_T1');
+    assert.equal(uiSim.appState.selectedPowerTerminal, 'K2_T1');
+
+    dispatchLessonChange('dol');
+    assert.equal(uiSim.appState.selectedPowerTerminal, null);
+
+    uiSim.handlePowerTerminalClick('F2_L1');
+    assert.equal(uiSim.appState.powerWiresByLesson.dol.length, 0, 'คลิกขั้วแรกหลังเปลี่ยนบทต้องไม่เชื่อมกับขั้วค้างจากบทเดิม');
+    assert.equal(uiSim.appState.selectedPowerTerminal, 'F2_L1');
+});
