@@ -117,6 +117,68 @@ var LESSONS = [
             'ขั้นที่ 3 (ต่อวงจรล็อกสถานะ Self-Holding): ต่อขนาน S2 ด้วย K1 (13-14) คือ S2 (3) → K1 (13) และ S2 (4) → K1 (14) พร้อมต่อ K1 (A2) → N',
             'ขั้นที่ 4 (ต่อหลอดไฟ RUN & STOP): ต่อ K1 (A1) → H1 (X1) สำหรับไฟเขียว RUN และต่อ F2 (96) → K1 (21 NC) → K1 (22) → H2 (X1) สำหรับไฟแดง STOP',
             'ขั้นที่ 5 (ต่อหลอดไฟ TRIP และนิวทรัลหลอด): จัมพ์ F2 (95) → F2 (97 NO), ต่อ F2 (98) → H3 (X1) แล้วรวมสายนิวทรัล X2 ของ H1, H2, H3 กลับเข้าขั้ว N'
+        ],
+        wiringSteps: [
+            {
+                id: 'dol_step_1',
+                stepNo: 1,
+                title: 'สายเมนและอุปกรณ์ป้องกัน',
+                principle: 'ไฟควบคุมผ่านหน้าสัมผัสป้องกันโอเวอร์โหลดก่อนเข้าสู่วงจรหยุดและสั่งงาน',
+                componentIds: ['PWR', 'F2', 'S1'],
+                requiredConnections: [
+                    { from: 'L', to: 'F2_95' },
+                    { from: 'F2_96', to: 'S1_1' }
+                ]
+            },
+            {
+                id: 'dol_step_2',
+                stepNo: 2,
+                title: 'ปุ่ม START และคอยล์คอนแทคเตอร์',
+                principle: 'ปุ่ม START ใช้สั่งให้คอยล์ของคอนแทคเตอร์ทำงานผ่านวงจรควบคุมที่มีปุ่ม STOP อยู่ก่อนหน้า',
+                componentIds: ['S1', 'S2', 'K1'],
+                requiredConnections: [
+                    { from: 'S1_2', to: 'S2_3' },
+                    { from: 'S2_4', to: 'K1_A1' }
+                ]
+            },
+            {
+                id: 'dol_step_3',
+                stepNo: 3,
+                title: 'วงจรล็อกสถานะ Self-Holding',
+                principle: 'ใช้หน้าสัมผัสช่วย NO ของคอนแทคเตอร์ต่อขนานกับปุ่ม START เพื่อรักษาการทำงานหลังปล่อยปุ่ม พร้อมต่อวงจรกลับของคอยล์',
+                componentIds: ['S2', 'K1', 'PWR'],
+                requiredConnections: [
+                    { from: 'S2_3', to: 'K1_13' },
+                    { from: 'S2_4', to: 'K1_14' },
+                    { from: 'K1_A2', to: 'N' }
+                ]
+            },
+            {
+                id: 'dol_step_4',
+                stepNo: 4,
+                title: 'หลอดแสดงสถานะ RUN และ STOP',
+                principle: 'หลอด RUN แสดงการทำงานของคอนแทคเตอร์ ส่วนหลอด STOP แสดงสถานะผ่านหน้าสัมผัสช่วย NC',
+                componentIds: ['K1', 'H1', 'F2', 'H2'],
+                requiredConnections: [
+                    { from: 'K1_A1', to: 'H1_X1' },
+                    { from: 'F2_96', to: 'K1_21' },
+                    { from: 'K1_22', to: 'H2_X1' }
+                ]
+            },
+            {
+                id: 'dol_step_5',
+                stepNo: 5,
+                title: 'หลอด TRIP และสายนิวทรัล',
+                principle: 'ใช้หน้าสัมผัสแจ้งเตือนของโอเวอร์โหลดควบคุมหลอด TRIP และจัดทางกลับสายนิวทรัลของหลอดแสดงสถานะ',
+                componentIds: ['F2', 'H3', 'H1', 'H2', 'PWR'],
+                requiredConnections: [
+                    { from: 'F2_95', to: 'F2_97' },
+                    { from: 'F2_98', to: 'H3_X1' },
+                    { from: 'H1_X2', to: 'H2_X2' },
+                    { from: 'H2_X2', to: 'H3_X2' },
+                    { from: 'H1_X2', to: 'N' }
+                ]
+            }
         ]
     },
     {

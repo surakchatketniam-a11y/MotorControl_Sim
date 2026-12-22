@@ -311,6 +311,68 @@ var LESSONS = [
             'ขั้นที่ 3 (ต่อวงจรล็อกสถานะ Self-Holding): ต่อขนาน S2 ด้วย K1 (13-14) คือ S2 (3) → K1 (13) และ S2 (4) → K1 (14) พร้อมต่อ K1 (A2) → N',
             'ขั้นที่ 4 (ต่อหลอดไฟ RUN & STOP): ต่อ K1 (A1) → H1 (X1) สำหรับไฟเขียว RUN และต่อ F2 (96) → K1 (21 NC) → K1 (22) → H2 (X1) สำหรับไฟแดง STOP',
             'ขั้นที่ 5 (ต่อหลอดไฟ TRIP และนิวทรัลหลอด): จัมพ์ F2 (95) → F2 (97 NO), ต่อ F2 (98) → H3 (X1) แล้วรวมสายนิวทรัล X2 ของ H1, H2, H3 กลับเข้าขั้ว N'
+        ],
+        wiringSteps: [
+            {
+                id: 'dol_step_1',
+                stepNo: 1,
+                title: 'สายเมนและอุปกรณ์ป้องกัน',
+                principle: 'ไฟควบคุมผ่านหน้าสัมผัสป้องกันโอเวอร์โหลดก่อนเข้าสู่วงจรหยุดและสั่งงาน',
+                componentIds: ['PWR', 'F2', 'S1'],
+                requiredConnections: [
+                    { from: 'L', to: 'F2_95' },
+                    { from: 'F2_96', to: 'S1_1' }
+                ]
+            },
+            {
+                id: 'dol_step_2',
+                stepNo: 2,
+                title: 'ปุ่ม START และคอยล์คอนแทคเตอร์',
+                principle: 'ปุ่ม START ใช้สั่งให้คอยล์ของคอนแทคเตอร์ทำงานผ่านวงจรควบคุมที่มีปุ่ม STOP อยู่ก่อนหน้า',
+                componentIds: ['S1', 'S2', 'K1'],
+                requiredConnections: [
+                    { from: 'S1_2', to: 'S2_3' },
+                    { from: 'S2_4', to: 'K1_A1' }
+                ]
+            },
+            {
+                id: 'dol_step_3',
+                stepNo: 3,
+                title: 'วงจรล็อกสถานะ Self-Holding',
+                principle: 'ใช้หน้าสัมผัสช่วย NO ของคอนแทคเตอร์ต่อขนานกับปุ่ม START เพื่อรักษาการทำงานหลังปล่อยปุ่ม พร้อมต่อวงจรกลับของคอยล์',
+                componentIds: ['S2', 'K1', 'PWR'],
+                requiredConnections: [
+                    { from: 'S2_3', to: 'K1_13' },
+                    { from: 'S2_4', to: 'K1_14' },
+                    { from: 'K1_A2', to: 'N' }
+                ]
+            },
+            {
+                id: 'dol_step_4',
+                stepNo: 4,
+                title: 'หลอดแสดงสถานะ RUN และ STOP',
+                principle: 'หลอด RUN แสดงการทำงานของคอนแทคเตอร์ ส่วนหลอด STOP แสดงสถานะผ่านหน้าสัมผัสช่วย NC',
+                componentIds: ['K1', 'H1', 'F2', 'H2'],
+                requiredConnections: [
+                    { from: 'K1_A1', to: 'H1_X1' },
+                    { from: 'F2_96', to: 'K1_21' },
+                    { from: 'K1_22', to: 'H2_X1' }
+                ]
+            },
+            {
+                id: 'dol_step_5',
+                stepNo: 5,
+                title: 'หลอด TRIP และสายนิวทรัล',
+                principle: 'ใช้หน้าสัมผัสแจ้งเตือนของโอเวอร์โหลดควบคุมหลอด TRIP และจัดทางกลับสายนิวทรัลของหลอดแสดงสถานะ',
+                componentIds: ['F2', 'H3', 'H1', 'H2', 'PWR'],
+                requiredConnections: [
+                    { from: 'F2_95', to: 'F2_97' },
+                    { from: 'F2_98', to: 'H3_X1' },
+                    { from: 'H1_X2', to: 'H2_X2' },
+                    { from: 'H2_X2', to: 'H3_X2' },
+                    { from: 'H1_X2', to: 'N' }
+                ]
+            }
         ]
     },
     {
@@ -4619,6 +4681,166 @@ function getWireNetNumber(wire, netMap) {
     return String(na);
 }
 
+// ==============================================================
+// ระบบไกด์เดินสายทีละขั้น (Guided Wiring Evaluator - Pure Logic)
+// แยก Reference Net Map (จากงาน C) ออกจาก Student Wire Graph อย่างชัดเจน
+// ไม่รวมหน้าสัมผัส NO/NC คอยล์ หลอดไฟ หรือสถานะจำลองใดๆ
+// ==============================================================
+function buildStudentWireGraph(wires, filterFn) {
+    var adj = {};
+    function addEdge(a, b) {
+        if (!adj[a]) adj[a] = [];
+        if (!adj[b]) adj[b] = [];
+        if (adj[a].indexOf(b) === -1) adj[a].push(b);
+        if (adj[b].indexOf(a) === -1) adj[b].push(a);
+    }
+    var list = Array.isArray(wires) ? wires : [];
+    for (var i = 0; i < list.length; i++) {
+        var w = list[i];
+        if (!w || typeof w.from !== 'string' || typeof w.to !== 'string' || !w.from || !w.to) continue;
+        if (w.from === w.to) continue;
+        if (typeof filterFn === 'function' && !filterFn(w)) continue;
+        addEdge(w.from, w.to);
+    }
+    return adj;
+}
+
+function buildSameNetStudentGraph(wires, refNetMap) {
+    return buildStudentWireGraph(wires, function (w) {
+        return getWireNetNumber(w, refNetMap) !== '?';
+    });
+}
+
+function areTerminalsConnected(adj, fromId, toId) {
+    if (!adj || !fromId || !toId) return false;
+    if (!Object.prototype.hasOwnProperty.call(adj, fromId) ||
+        !Object.prototype.hasOwnProperty.call(adj, toId)) {
+        return false;
+    }
+    if (fromId === toId) return true;
+    var visited = bfsReachable(adj, fromId);
+    return Boolean(Object.prototype.hasOwnProperty.call(visited, toId) && visited[toId]);
+}
+
+function evaluateWiringSteps(lesson, wires) {
+    if (!lesson || !Array.isArray(lesson.wiringSteps) || lesson.wiringSteps.length === 0) {
+        return null;
+    }
+    var refNetMap = buildReferenceNetMap(lesson);
+    var studentWires = Array.isArray(wires) ? wires : [];
+    var sameNetAdj = buildSameNetStudentGraph(studentWires, refNetMap);
+
+    // รวบรวมสายที่ข้ามกลุ่มอ้างอิงหรือไม่รู้จักขั้ว (ต่างจากแบบอ้างอิง)
+    var crossGroupWires = [];
+    for (var wi = 0; wi < studentWires.length; wi++) {
+        var sw = studentWires[wi];
+        if (!sw || typeof sw.from !== 'string' || typeof sw.to !== 'string') continue;
+        if (getWireNetNumber(sw, refNetMap) === '?') {
+            crossGroupWires.push({ index: wi, from: sw.from, to: sw.to });
+        }
+    }
+
+    var steps = [];
+    var totalConnections = 0;
+    var completedConnections = 0;
+    var completedSteps = 0;
+
+    for (var si = 0; si < lesson.wiringSteps.length; si++) {
+        var st = lesson.wiringSteps[si];
+        var reqs = Array.isArray(st.requiredConnections) ? st.requiredConnections : [];
+        var stepNetSet = {};
+        var stepTermSet = {};
+        var connResults = [];
+        var stepCompleted = 0;
+
+        for (var ri = 0; ri < reqs.length; ri++) {
+            var req = reqs[ri];
+            var ok = areTerminalsConnected(sameNetAdj, req.from, req.to);
+            if (ok) stepCompleted++;
+            connResults.push({
+                from: req.from,
+                to: req.to,
+                completed: ok
+            });
+            stepTermSet[req.from] = true;
+            stepTermSet[req.to] = true;
+            if (Object.prototype.hasOwnProperty.call(refNetMap, req.from)) {
+                stepNetSet[refNetMap[req.from]] = true;
+            }
+            if (Object.prototype.hasOwnProperty.call(refNetMap, req.to)) {
+                stepNetSet[refNetMap[req.to]] = true;
+            }
+        }
+
+        // จับคู่สายข้ามกลุ่มที่กระทบกับขั้วหรือกลุ่มอ้างอิงของขั้นนี้
+        var warnings = [];
+        for (var ci = 0; ci < crossGroupWires.length; ci++) {
+            var cw = crossGroupWires[ci];
+            var fromInStep = Boolean(stepTermSet[cw.from]);
+            var toInStep = Boolean(stepTermSet[cw.to]);
+            var fromNetInStep = Object.prototype.hasOwnProperty.call(refNetMap, cw.from) && Boolean(stepNetSet[refNetMap[cw.from]]);
+            var toNetInStep = Object.prototype.hasOwnProperty.call(refNetMap, cw.to) && Boolean(stepNetSet[refNetMap[cw.to]]);
+            if (fromInStep || toInStep || fromNetInStep || toNetInStep) {
+                warnings.push({
+                    index: cw.index,
+                    from: cw.from,
+                    to: cw.to,
+                    message: 'ต่างจากแบบอ้างอิง: สาย ' + cw.from + ' ↔ ' + cw.to + ' เชื่อมข้ามกลุ่มอ้างอิง'
+                });
+            }
+        }
+
+        var total = reqs.length;
+        var status = 'pending';
+        if (warnings.length > 0) {
+            status = 'warning';
+        } else if (total > 0 && stepCompleted === total) {
+            status = 'completed';
+            completedSteps++;
+        } else if (stepCompleted > 0) {
+            status = 'in_progress';
+        }
+
+        totalConnections += total;
+        completedConnections += stepCompleted;
+
+        steps.push({
+            id: st.id,
+            stepNo: st.stepNo,
+            title: st.title,
+            principle: st.principle,
+            componentIds: Array.isArray(st.componentIds) ? st.componentIds.slice() : [],
+            completed: stepCompleted,
+            total: total,
+            status: status,
+            connections: connResults,
+            warnings: warnings
+        });
+    }
+
+    var globalWarnings = crossGroupWires.map(function (cw) {
+        return {
+            index: cw.index,
+            from: cw.from,
+            to: cw.to,
+            message: 'ต่างจากแบบอ้างอิง: สาย ' + cw.from + ' ↔ ' + cw.to + ' เชื่อมข้ามกลุ่มอ้างอิง'
+        };
+    });
+
+    var totalSteps = steps.length;
+    return {
+        totalSteps: totalSteps,
+        completedSteps: completedSteps,
+        totalConnections: totalConnections,
+        completedConnections: completedConnections,
+        progressPercent: totalSteps > 0 ? Math.round((completedSteps / totalSteps) * 100) : 0,
+        hasWarnings: globalWarnings.length > 0,
+        globalWarnings: globalWarnings,
+        allCompleteClean: totalSteps > 0 && completedSteps === totalSteps && globalWarnings.length === 0,
+        steps: steps
+    };
+}
+
 // <<< src/core/circuit_solver.js <<<
 
 // >>> src/ui/workbench_svg.js >>>
@@ -4858,6 +5080,8 @@ function renderWorkbenchSvg(lesson, wires, sim, ui) {
     var showNetNumbers = Boolean(ui && ui.showNetNumbers && ui.netMap);
     var netMap = showNetNumbers ? ui.netMap : null;
     var netLabelParts = [];
+    var guideHighlightComps = (ui && ui.guideHighlightComps) ? ui.guideHighlightComps : null;
+    var guideHighlightTerms = (ui && ui.guideHighlightTerms) ? ui.guideHighlightTerms : null;
     var placedLabelBoxes = [];
     var terminalAvoidBoxes = showNetNumbers
         ? (lesson.terminals || []).filter(function (t) { return isCompPlaced(t.comp); }).map(function (t) {
@@ -4907,11 +5131,12 @@ function renderWorkbenchSvg(lesson, wires, sim, ui) {
         if (c.kind === 'lamp') {
             var isLampOn = Boolean(sim.lamps && sim.lamps[c.id]);
             var lampColor = c.lampColor || 'green';
-            var lampBoxCls = 'wb-comp wb-lamp-box' + (isLampOn ? (' is-lamp-' + lampColor) : '');
+            var isLampGuided = Boolean(guideHighlightComps && guideHighlightComps[c.id]);
+            var lampBoxCls = 'wb-comp wb-lamp-box' + (isLampOn ? (' is-lamp-' + lampColor) : '') + (isLampGuided ? ' is-guide-highlight' : '');
             var cx = c.x + c.w / 2;
             var cy = c.y + 62;
 
-            parts.push('<rect x="' + c.x + '" y="' + c.y + '" width="' + c.w + '" height="' + c.h + '" rx="8" class="' + lampBoxCls + '"/>');
+            parts.push('<rect data-comp-id="' + escapeHtml(c.id) + '" x="' + c.x + '" y="' + c.y + '" width="' + c.w + '" height="' + c.h + '" rx="8" class="' + lampBoxCls + '"/>');
             parts.push('<text x="' + cx + '" y="' + (c.y + 20) + '" text-anchor="middle" class="wb-comp-title">' + escapeHtml(c.label) + '</text>');
             parts.push('<text x="' + cx + '" y="' + (c.y + 34) + '" text-anchor="middle" class="wb-comp-sub">' + escapeHtml(c.sub) + '</text>');
             if (isLampOn) {
@@ -4936,6 +5161,7 @@ function renderWorkbenchSvg(lesson, wires, sim, ui) {
         var boxCls = 'wb-comp';
         if (isTrip) boxCls += ' is-trip';
         else if (isCoilOn) boxCls += (c.id === 'K3' || c.id === 'T1' || isRelay) ? ' is-amber' : ' is-green';
+        if (guideHighlightComps && guideHighlightComps[c.id]) boxCls += ' is-guide-highlight';
 
         var isBottomComp = c.kind === 'contactor' || c.kind === 'timer' || isRelay;
         var titleY = isBottomComp ? (c.y + 82) : (c.y + 24);
@@ -4952,7 +5178,7 @@ function renderWorkbenchSvg(lesson, wires, sim, ui) {
             subText = ui.pressureFull ? 'แรงดันเต็ม (ตัด)' : 'ลมต่ำ (ต่อ NC)';
         }
 
-        parts.push('<rect x="' + c.x + '" y="' + c.y + '" width="' + c.w + '" height="' + c.h + '" rx="8" class="' + boxCls + '"/>');
+        parts.push('<rect data-comp-id="' + escapeHtml(c.id) + '" x="' + c.x + '" y="' + c.y + '" width="' + c.w + '" height="' + c.h + '" rx="8" class="' + boxCls + '"/>');
         parts.push('<text x="' + (c.x + c.w / 2) + '" y="' + titleY + '" text-anchor="middle" class="wb-comp-title">' + escapeHtml(c.label) + '</text>');
         parts.push('<text x="' + (c.x + c.w / 2) + '" y="' + subY + '" text-anchor="middle" class="wb-comp-sub">' + escapeHtml(subText) + '</text>');
 
@@ -5120,9 +5346,11 @@ function renderWorkbenchSvg(lesson, wires, sim, ui) {
         else if (t.role === 'neutral') pinCls += ' role-neutral';
 
         var isWaiting = Boolean(showFlow && waitingTermMap[t.id]);
+        var isGuideTerm = Boolean(guideHighlightTerms && guideHighlightTerms[t.id]);
         var labelY = t.y - 13;
         parts.push('<g class="wb-term" data-term="' + escapeHtml(t.id) + '" role="button" tabindex="0" aria-label="ขั้วต่อ ' + escapeHtml(t.id) + '">' +
             '<circle cx="' + t.x + '" cy="' + t.y + '" r="15" class="wb-pin-hit"/>' +
+            (isGuideTerm ? '<circle cx="' + t.x + '" cy="' + t.y + '" r="14" class="wb-pin-guide-ring" pointer-events="none"/>' : '') +
             (isWaiting ? '<circle cx="' + t.x + '" cy="' + t.y + '" r="12" class="wb-pin-wait-ring"' + flowDelayStyle + '/>' : '') +
             (isSelected ? '<circle cx="' + t.x + '" cy="' + t.y + '" r="13" class="wb-pin-ring"/>' : '') +
             (isTraceEnd ? '<circle cx="' + t.x + '" cy="' + t.y + '" r="14" class="wb-pin-trace-ring"/>' : '') +
@@ -8069,6 +8297,9 @@ var appState = {
     showDiagram: false,
     showCurrentFlow: false,
     showNetNumbers: false,
+    guideStepIndex: 0,
+    guideHintLevel: 1,
+    guideExpanded: true,
     guideLessonId: null,
     homeSearchQuery: '',
     wiringNotice: null,
@@ -8312,6 +8543,7 @@ function setLabMode(nextMode) {
     appState.powerOn = false;
     appState.breakerTrip = null;
     appState.lastSimTrigger = null;
+    appState.guideHintLevel = 1;
     appState.selectedTerminal = null;
     appState.selectedWireIndex = null;
     appState.selectedPowerTerminal = null;
@@ -8435,6 +8667,7 @@ function reopenToolRoom() {
     appState.powerOn = false;
     appState.breakerTrip = null;
     appState.lastSimTrigger = null;
+    appState.guideHintLevel = 1;
     appState.selectedTerminal = null;
     appState.selectedWireIndex = null;
     appState.coils = {};
@@ -8789,6 +9022,182 @@ function renderCurrentFlowToggleBtn() {
     return '<button type="button" class="diagram-toggle-btn flow-toggle-btn' + (active ? ' is-active' : '') + '" data-toggle-flow="1" aria-pressed="' + active + '">' +
         (active ? 'กำลังแสดงทิศทางกระแส' : 'แสดงทิศทางกระแส') +
     '</button>';
+}
+
+function hasLessonWiringSteps(lesson) {
+    return Boolean(lesson && Array.isArray(lesson.wiringSteps) && lesson.wiringSteps.length > 0);
+}
+
+function shouldUseGuidedWiring(lesson) {
+    var isToolRoomPhase = appState.labMode === 'assembly' && !isRequisitionApproved(lesson);
+    return Boolean(!isToolRoomPhase && !appState.showDiagram && appState.labMode !== 'troubleshoot' &&
+        appState.boardStyle !== 'cabinet' && hasLessonWiringSteps(lesson));
+}
+
+function shouldHideLegacyHints(lesson) {
+    var isToolRoomPhase = appState.labMode === 'assembly' && !isRequisitionApproved(lesson);
+    return Boolean(
+        shouldUseGuidedWiring(lesson) ||
+        appState.labMode === 'troubleshoot' ||
+        (isToolRoomPhase && hasLessonWiringSteps(lesson))
+    );
+}
+
+function getGuideStepStatusMeta(status) {
+    if (status === 'completed') return { icon: '✓', text: 'ต่อครบ' };
+    if (status === 'in_progress') return { icon: '●', text: 'กำลังทำ' };
+    if (status === 'warning') return { icon: '⚠', text: 'ต่างจากแบบอ้างอิง' };
+    return { icon: '○', text: 'ยังไม่เริ่ม' };
+}
+
+function getGuideHighlightState(lesson, evalResult) {
+    var compMap = {};
+    var termMap = {};
+    if (!evalResult || appState.labMode === 'troubleshoot' || appState.showDiagram ||
+        appState.boardStyle === 'cabinet' || !appState.guideExpanded) {
+        return { comps: null, terms: null };
+    }
+    var idx = Math.max(0, Math.min(evalResult.steps.length - 1, appState.guideStepIndex || 0));
+    var step = evalResult.steps[idx];
+    if (!step) return { comps: null, terms: null };
+    if (appState.guideHintLevel >= 2) {
+        for (var c = 0; c < step.componentIds.length; c++) {
+            compMap[step.componentIds[c]] = true;
+        }
+    }
+    if (appState.guideHintLevel >= 3) {
+        var conns = step.connections || [];
+        var hasIncomplete = false;
+        for (var i = 0; i < conns.length; i++) {
+            if (!conns[i].completed) {
+                hasIncomplete = true;
+                termMap[conns[i].from] = true;
+                termMap[conns[i].to] = true;
+            }
+        }
+        if (!hasIncomplete) {
+            for (var j = 0; j < conns.length; j++) {
+                termMap[conns[j].from] = true;
+                termMap[conns[j].to] = true;
+            }
+        }
+    }
+    return {
+        comps: appState.guideHintLevel >= 2 ? compMap : null,
+        terms: appState.guideHintLevel >= 3 ? termMap : null
+    };
+}
+
+function getComponentLabelById(lesson, compId) {
+    var list = (lesson && lesson.components) || [];
+    for (var i = 0; i < list.length; i++) {
+        if (list[i].id === compId) return list[i].label || compId;
+    }
+    return compId;
+}
+
+function renderGuidedWiringStrip(lesson, evalResult) {
+    if (!evalResult || appState.labMode === 'troubleshoot' || appState.showDiagram || appState.boardStyle === 'cabinet') {
+        return '';
+    }
+    var stepIdx = Math.max(0, Math.min(evalResult.steps.length - 1, appState.guideStepIndex || 0));
+    var step = evalResult.steps[stepIdx];
+    var curMeta = getGuideStepStatusMeta(step.status);
+    var expanded = Boolean(appState.guideExpanded);
+    var panelCls = 'guided-panel' + (evalResult.hasWarnings ? ' is-warning' : (evalResult.allCompleteClean ? ' is-complete' : ''));
+
+    var pillsHtml = evalResult.steps.map(function (st, i) {
+        var meta = getGuideStepStatusMeta(st.status);
+        var active = i === stepIdx;
+        var pillAria = 'ขั้นที่ ' + st.stepNo + ': ' + st.title + ' (' + meta.text + ')';
+        var pillTitle = 'ขั้นที่ ' + st.stepNo + ' · ' + meta.text;
+        return '<button type="button" class="guided-pill status-' + escapeHtml(st.status) + (active ? ' is-active' : '') +
+            '" data-guide-step="' + i + '" aria-pressed="' + active + '" aria-label="' + escapeHtml(pillAria) + '" title="' + escapeHtml(pillTitle) + '">' +
+            '<span>' + escapeHtml(meta.icon) + '</span><span>' + escapeHtml(String(st.stepNo)) + '</span></button>';
+    }).join('');
+
+    var summaryText = evalResult.hasWarnings
+        ? '⚠ ต่างจากแบบอ้างอิง (' + evalResult.globalWarnings.length + ')'
+        : (evalResult.allCompleteClean ? '✓ ต่อครบตามแบบ' : ('ขั้น ' + step.stepNo + ': ' + curMeta.icon + ' ' + curMeta.text));
+
+    return '<div class="' + panelCls + '" role="region" aria-label="' + escapeHtml('ไกด์เดินสายทีละขั้น') + '" data-guided-wiring="1" data-guide-complete-steps="' + evalResult.completedSteps + '" data-guide-total-steps="' + evalResult.totalSteps + '" data-guide-has-warnings="' + (evalResult.hasWarnings ? '1' : '0') + '">' +
+        '<div class="guided-head">' +
+            '<div class="guided-title-group">' +
+                '<span class="guided-title">' + escapeHtml('ไกด์เดินสาย') + '</span>' +
+                '<span class="guided-progress-pill mono">' + escapeHtml('สำเร็จ ' + evalResult.completedSteps + '/' + evalResult.totalSteps + ' ขั้น (' + evalResult.progressPercent + '%) · ' + evalResult.completedConnections + '/' + evalResult.totalConnections + ' คู่') + '</span>' +
+                '<progress class="guided-progress-bar" max="100" value="' + evalResult.progressPercent + '" aria-label="' + escapeHtml('ความคืบหน้าไกด์เดินสาย') + '"></progress>' +
+                '<span class="guided-progress-pill">' + escapeHtml(summaryText) + '</span>' +
+            '</div>' +
+            '<div class="guided-nav-right">' +
+                '<div class="guided-pills" role="group" aria-label="' + escapeHtml('เลือกขั้นตอนการเดินสาย') + '">' + pillsHtml + '</div>' +
+                '<button type="button" class="mini-btn" data-guide-toggle="1" aria-expanded="' + expanded + '">' + escapeHtml(expanded ? 'ย่อไกด์' : 'ขยายไกด์') + '</button>' +
+            '</div>' +
+        '</div>' +
+    '</div>';
+}
+
+function renderGuidedWiringSidebarDetail(lesson, evalResult) {
+    if (!evalResult || appState.labMode === 'troubleshoot' || appState.showDiagram || appState.boardStyle === 'cabinet' || !appState.guideExpanded) {
+        return '';
+    }
+    var stepIdx = Math.max(0, Math.min(evalResult.steps.length - 1, appState.guideStepIndex || 0));
+    var step = evalResult.steps[stepIdx];
+    var level = Math.max(1, Math.min(3, appState.guideHintLevel || 1));
+    var curMeta = getGuideStepStatusMeta(step.status);
+    var hintLevelText = level === 1 ? 'ระดับ 1: หลักการ' : (level === 2 ? 'ระดับ 2: อุปกรณ์ที่เกี่ยวข้อง' : 'ระดับ 3: คู่ขั้ว');
+
+    var partsHtml = '';
+    if (level >= 2) {
+        partsHtml = '<div class="guided-parts-row">' +
+            '<strong>' + escapeHtml('อุปกรณ์ที่เกี่ยวข้อง:') + '</strong>' +
+            step.componentIds.map(function (cid) {
+                return '<span class="guided-part-chip">' + escapeHtml(getComponentLabelById(lesson, cid)) + '</span>';
+            }).join('') +
+        '</div>';
+    }
+    var connsHtml = '';
+    if (level >= 3) {
+        connsHtml = '<ul class="guided-conn-list">' + step.connections.map(function (cn) {
+            var cIcon = cn.completed ? '✓' : '○';
+            var cState = cn.completed ? 'ต่อถึงกันแล้ว' : 'ยังไม่ครบ';
+            return '<li class="guided-conn-item mono' + (cn.completed ? ' is-done' : '') + '">' +
+                '<span>' + escapeHtml(cIcon) + '</span>' +
+                '<span>' + escapeHtml(cn.from + ' ↔ ' + cn.to) + '</span>' +
+                '<span>' + escapeHtml('(' + cState + ')') + '</span></li>';
+        }).join('') + '</ul>';
+    }
+    var warnHtml = '';
+    if (step.warnings.length > 0) {
+        warnHtml = '<div class="guided-warn-box" role="status">' +
+            step.warnings.map(function (w) {
+                return '<div>' + escapeHtml('⚠ ' + w.message) + '</div>';
+            }).join('') +
+        '</div>';
+    } else if (evalResult.hasWarnings) {
+        warnHtml = '<div class="guided-warn-box" role="status">' +
+            '<div>' + escapeHtml('⚠ พบสายต่างจากแบบอ้างอิงในวงจร กรุณาตรวจสอบสายที่มีเครื่องหมาย ?') + '</div></div>';
+    }
+
+    var nextHintLabel = level === 1 ? 'ดูอุปกรณ์ที่เกี่ยวข้อง (ระดับ 2)' : (level === 2 ? 'ดูคู่ขั้ว (ระดับ 3)' : 'แสดงครบถึงระดับ 3 แล้ว');
+    return '<div class="guided-body" data-guide-hint-level-current="' + level + '">' +
+        '<div class="guided-step-row">' +
+            '<span class="guided-step-name">' + escapeHtml('ขั้นที่ ' + step.stepNo + ': ' + step.title + ' · ' + curMeta.icon + ' ' + curMeta.text) + '</span>' +
+            '<span class="guided-step-meta mono">' + escapeHtml(step.completed + '/' + step.total + ' คู่ · ' + hintLevelText) + '</span>' +
+        '</div>' +
+        '<p class="guided-hint-text">' + escapeHtml(step.principle) + '</p>' +
+        partsHtml +
+        connsHtml +
+        warnHtml +
+        '<div class="guided-nav-row">' +
+            '<div class="guided-nav-left">' +
+                '<button type="button" class="mini-btn" data-guide-prev="1"' + (stepIdx === 0 ? ' disabled' : '') + '>' + escapeHtml('← ก่อนหน้า') + '</button>' +
+                '<button type="button" class="mini-btn" data-guide-next="1"' + (stepIdx >= evalResult.steps.length - 1 ? ' disabled' : '') + '>' + escapeHtml('ถัดไป →') + '</button>' +
+            '</div>' +
+            '<div class="guided-nav-right">' +
+                '<button type="button" class="mini-btn" data-guide-hint-level="' + Math.min(3, level + 1) + '"' + (level >= 3 ? ' disabled' : '') + '>' + escapeHtml(nextHintLabel) + '</button>' +
+            '</div>' +
+        '</div>' +
+    '</div>';
 }
 
 function renderNetNumberToggleBtn(lesson) {
@@ -9469,6 +9878,11 @@ function renderLabHtml() {
     var historyInfo = historyCounts(wiringHistory, lesson.id);
     var wireInspectorHtml = renderWireInspector(lesson, wires, sim);
     var isToolRoomPhase = appState.labMode === 'assembly' && !isRequisitionApproved(lesson);
+    var useGuidedWiring = shouldUseGuidedWiring(lesson);
+    var guideEval = useGuidedWiring ? evaluateWiringSteps(lesson, wires) : null;
+    var guideStripHtml = renderGuidedWiringStrip(lesson, guideEval);
+    var guideDetailHtml = renderGuidedWiringSidebarDetail(lesson, guideEval);
+    var hideLegacyHints = shouldHideLegacyHints(lesson);
     var breakerTripNoticeHtml = renderBreakerTripNoticeHtml();
     var boardBodyHtml = '';
     if (appState.showDiagram) {
@@ -9511,6 +9925,7 @@ function renderLabHtml() {
             : '';
         var useNetNumbers = Boolean(appState.showNetNumbers && appState.boardStyle !== 'cabinet' && lesson.id === 'dol');
         var netMap = useNetNumbers ? buildReferenceNetMap(lesson) : null;
+        var guideHighlights = getGuideHighlightState(lesson, guideEval);
         var svgUi = Object.assign({}, appState, {
             selectedTerminal: appState.labMode === 'troubleshoot' ? appState.probedTerminal : appState.selectedTerminal,
             placedComponentIds: currentPlacedIds(lesson),
@@ -9519,7 +9934,9 @@ function renderLabHtml() {
             currentFlow: currentFlow,
             flowAnimDelay: flowAnimDelay,
             showNetNumbers: useNetNumbers,
-            netMap: netMap
+            netMap: netMap,
+            guideHighlightComps: guideHighlights.comps,
+            guideHighlightTerms: guideHighlights.terms
         });
         var wiringNoticeHtml = appState.wiringNotice
             ? '<div class="wiring-notice is-' + escapeHtml(appState.wiringNotice.type || 'info') + '" role="' + (appState.wiringNotice.type === 'danger' ? 'alert' : 'status') + '">' +
@@ -9530,7 +9947,7 @@ function renderLabHtml() {
         var svgHtml = appState.boardStyle === 'cabinet'
             ? renderCabinetSvg(lesson, wires, sim, svgUi)
             : renderWorkbenchSvg(lesson, wires, sim, svgUi);
-        boardBodyHtml = approvedBarHtml + troubleshootHtml + cabinetBarHtml + powerInspectorHtml + flowNoteHtml + breakerTripNoticeHtml + wiringNoticeHtml + wireInspectorHtml + '<div class="svg-wrap">' + svgHtml + '</div>';
+        boardBodyHtml = approvedBarHtml + troubleshootHtml + cabinetBarHtml + powerInspectorHtml + flowNoteHtml + breakerTripNoticeHtml + wiringNoticeHtml + guideStripHtml + wireInspectorHtml + '<div class="svg-wrap">' + svgHtml + '</div>';
     }
 
     // ตัวเลือกบทเรียนแบบ Dropdown จัดกลุ่มตามหมวด + ปุ่มก่อนหน้า/ถัดไป (กะทัดรัดบนจอ 1280-1920px+)
@@ -9615,13 +10032,15 @@ function renderLabHtml() {
                     (appState.editNotice ? '<p class="edit-notice" role="status">' + escapeHtml(appState.editNotice) + '</p>' : '') +
                     '<div class="action-stack">' +
                         '<button type="button" class="primary-btn" data-action="grade">ตรวจวงจรอัตโนมัติ (Grade)</button>' +
-                        '<button type="button" class="tool-btn" data-action="hint">ขอคำใบ้ทีละขั้น (' + appState.hintStep + '/' + lesson.hints.length + ')</button>' +
+                        (hideLegacyHints ? '' : '<button type="button" class="tool-btn" data-action="hint">ขอคำใบ้ทีละขั้น (' + appState.hintStep + '/' + lesson.hints.length + ')</button>') +
                         (appState.teacherMode
                             ? '<button type="button" class="tool-btn" data-action="autowire" title="โหมดครู: ใส่สายเฉลย (บทนี้จะไม่นับเป็นผ่านด้วยตนเอง)">เฉลยสายทั้งหมด (Auto-Wire)</button>'
                             : '') +
                         '<button type="button" class="tool-btn danger-outline" data-action="clear">ล้างสายทั้งหมด</button>' +
                     '</div>' +
-                    '<div class="hint-box"><strong>คำแนะนำครูช่างไฟฟ้า:</strong><p>' + escapeHtml(hintText) + '</p></div>' +
+                    (useGuidedWiring
+                        ? guideDetailHtml
+                        : (hideLegacyHints ? '' : '<div class="hint-box"><strong>คำแนะนำครูช่างไฟฟ้า:</strong><p>' + escapeHtml(hintText) + '</p></div>')) +
                     gradeHtml +
                 '</section>' +
             '</aside>' +
@@ -9771,6 +10190,9 @@ function switchLesson(nextLessonId) {
     appState.wiringNotice = null;
     appState.breakerTrip = null;
     appState.lastSimTrigger = null;
+    appState.guideStepIndex = 0;
+    appState.guideHintLevel = 1;
+    appState.guideExpanded = true;
     appState.powerOn = false;
     appState.overloadTripped = false;
     appState.overload2Tripped = false;
@@ -9932,6 +10354,49 @@ function onDocClick(event) {
 
     if (target.closest('[data-toggle-net-numbers]')) {
         appState.showNetNumbers = !appState.showNetNumbers;
+        renderApp();
+        return;
+    }
+
+    var guideStepBtn = target.closest('[data-guide-step]');
+    if (guideStepBtn) {
+        var nextStepIdx = Number(guideStepBtn.getAttribute('data-guide-step'));
+        if (!isNaN(nextStepIdx) && nextStepIdx >= 0) {
+            appState.guideStepIndex = nextStepIdx;
+            appState.guideHintLevel = 1;
+            renderApp();
+        }
+        return;
+    }
+
+    if (target.closest('[data-guide-prev]')) {
+        appState.guideStepIndex = Math.max(0, (appState.guideStepIndex || 0) - 1);
+        appState.guideHintLevel = 1;
+        renderApp();
+        return;
+    }
+
+    if (target.closest('[data-guide-next]')) {
+        var curSteps = currentLesson().wiringSteps || [];
+        var maxIdx = Math.max(0, curSteps.length - 1);
+        appState.guideStepIndex = Math.min(maxIdx, (appState.guideStepIndex || 0) + 1);
+        appState.guideHintLevel = 1;
+        renderApp();
+        return;
+    }
+
+    var guideHintBtn = target.closest('[data-guide-hint-level]');
+    if (guideHintBtn) {
+        var nextLevel = Number(guideHintBtn.getAttribute('data-guide-hint-level'));
+        if (!isNaN(nextLevel) && nextLevel >= 1 && nextLevel <= 3) {
+            appState.guideHintLevel = nextLevel;
+            renderApp();
+        }
+        return;
+    }
+
+    if (target.closest('[data-guide-toggle]')) {
+        appState.guideExpanded = !appState.guideExpanded;
         renderApp();
         return;
     }
@@ -10185,7 +10650,9 @@ function onDocClick(event) {
         } else if (act === 'clear-board') {
             clearPlacedComponents();
         } else if (act === 'hint') {
-            appState.hintStep = (appState.hintStep % lesson.hints.length) + 1;
+            if (!shouldHideLegacyHints(lesson)) {
+                appState.hintStep = (appState.hintStep % lesson.hints.length) + 1;
+            }
         } else if (act === 'grade') {
             appState.gradeResult = gradeWiring(lesson, currentWires(), {
                 mode: appState.labMode,

@@ -234,6 +234,8 @@ function renderWorkbenchSvg(lesson, wires, sim, ui) {
     var showNetNumbers = Boolean(ui && ui.showNetNumbers && ui.netMap);
     var netMap = showNetNumbers ? ui.netMap : null;
     var netLabelParts = [];
+    var guideHighlightComps = (ui && ui.guideHighlightComps) ? ui.guideHighlightComps : null;
+    var guideHighlightTerms = (ui && ui.guideHighlightTerms) ? ui.guideHighlightTerms : null;
     var placedLabelBoxes = [];
     var terminalAvoidBoxes = showNetNumbers
         ? (lesson.terminals || []).filter(function (t) { return isCompPlaced(t.comp); }).map(function (t) {
@@ -283,11 +285,12 @@ function renderWorkbenchSvg(lesson, wires, sim, ui) {
         if (c.kind === 'lamp') {
             var isLampOn = Boolean(sim.lamps && sim.lamps[c.id]);
             var lampColor = c.lampColor || 'green';
-            var lampBoxCls = 'wb-comp wb-lamp-box' + (isLampOn ? (' is-lamp-' + lampColor) : '');
+            var isLampGuided = Boolean(guideHighlightComps && guideHighlightComps[c.id]);
+            var lampBoxCls = 'wb-comp wb-lamp-box' + (isLampOn ? (' is-lamp-' + lampColor) : '') + (isLampGuided ? ' is-guide-highlight' : '');
             var cx = c.x + c.w / 2;
             var cy = c.y + 62;
 
-            parts.push('<rect x="' + c.x + '" y="' + c.y + '" width="' + c.w + '" height="' + c.h + '" rx="8" class="' + lampBoxCls + '"/>');
+            parts.push('<rect data-comp-id="' + escapeHtml(c.id) + '" x="' + c.x + '" y="' + c.y + '" width="' + c.w + '" height="' + c.h + '" rx="8" class="' + lampBoxCls + '"/>');
             parts.push('<text x="' + cx + '" y="' + (c.y + 20) + '" text-anchor="middle" class="wb-comp-title">' + escapeHtml(c.label) + '</text>');
             parts.push('<text x="' + cx + '" y="' + (c.y + 34) + '" text-anchor="middle" class="wb-comp-sub">' + escapeHtml(c.sub) + '</text>');
             if (isLampOn) {
@@ -312,6 +315,7 @@ function renderWorkbenchSvg(lesson, wires, sim, ui) {
         var boxCls = 'wb-comp';
         if (isTrip) boxCls += ' is-trip';
         else if (isCoilOn) boxCls += (c.id === 'K3' || c.id === 'T1' || isRelay) ? ' is-amber' : ' is-green';
+        if (guideHighlightComps && guideHighlightComps[c.id]) boxCls += ' is-guide-highlight';
 
         var isBottomComp = c.kind === 'contactor' || c.kind === 'timer' || isRelay;
         var titleY = isBottomComp ? (c.y + 82) : (c.y + 24);
@@ -328,7 +332,7 @@ function renderWorkbenchSvg(lesson, wires, sim, ui) {
             subText = ui.pressureFull ? 'แรงดันเต็ม (ตัด)' : 'ลมต่ำ (ต่อ NC)';
         }
 
-        parts.push('<rect x="' + c.x + '" y="' + c.y + '" width="' + c.w + '" height="' + c.h + '" rx="8" class="' + boxCls + '"/>');
+        parts.push('<rect data-comp-id="' + escapeHtml(c.id) + '" x="' + c.x + '" y="' + c.y + '" width="' + c.w + '" height="' + c.h + '" rx="8" class="' + boxCls + '"/>');
         parts.push('<text x="' + (c.x + c.w / 2) + '" y="' + titleY + '" text-anchor="middle" class="wb-comp-title">' + escapeHtml(c.label) + '</text>');
         parts.push('<text x="' + (c.x + c.w / 2) + '" y="' + subY + '" text-anchor="middle" class="wb-comp-sub">' + escapeHtml(subText) + '</text>');
 
@@ -496,9 +500,11 @@ function renderWorkbenchSvg(lesson, wires, sim, ui) {
         else if (t.role === 'neutral') pinCls += ' role-neutral';
 
         var isWaiting = Boolean(showFlow && waitingTermMap[t.id]);
+        var isGuideTerm = Boolean(guideHighlightTerms && guideHighlightTerms[t.id]);
         var labelY = t.y - 13;
         parts.push('<g class="wb-term" data-term="' + escapeHtml(t.id) + '" role="button" tabindex="0" aria-label="ขั้วต่อ ' + escapeHtml(t.id) + '">' +
             '<circle cx="' + t.x + '" cy="' + t.y + '" r="15" class="wb-pin-hit"/>' +
+            (isGuideTerm ? '<circle cx="' + t.x + '" cy="' + t.y + '" r="14" class="wb-pin-guide-ring" pointer-events="none"/>' : '') +
             (isWaiting ? '<circle cx="' + t.x + '" cy="' + t.y + '" r="12" class="wb-pin-wait-ring"' + flowDelayStyle + '/>' : '') +
             (isSelected ? '<circle cx="' + t.x + '" cy="' + t.y + '" r="13" class="wb-pin-ring"/>' : '') +
             (isTraceEnd ? '<circle cx="' + t.x + '" cy="' + t.y + '" r="14" class="wb-pin-trace-ring"/>' : '') +

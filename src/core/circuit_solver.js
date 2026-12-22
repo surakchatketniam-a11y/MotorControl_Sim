@@ -1883,3 +1883,163 @@ function getWireNetNumber(wire, netMap) {
     if (na !== nb) return '?';
     return String(na);
 }
+
+// ==============================================================
+// ระบบไกด์เดินสายทีละขั้น (Guided Wiring Evaluator - Pure Logic)
+// แยก Reference Net Map (จากงาน C) ออกจาก Student Wire Graph อย่างชัดเจน
+// ไม่รวมหน้าสัมผัส NO/NC คอยล์ หลอดไฟ หรือสถานะจำลองใดๆ
+// ==============================================================
+function buildStudentWireGraph(wires, filterFn) {
+    var adj = {};
+    function addEdge(a, b) {
+        if (!adj[a]) adj[a] = [];
+        if (!adj[b]) adj[b] = [];
+        if (adj[a].indexOf(b) === -1) adj[a].push(b);
+        if (adj[b].indexOf(a) === -1) adj[b].push(a);
+    }
+    var list = Array.isArray(wires) ? wires : [];
+    for (var i = 0; i < list.length; i++) {
+        var w = list[i];
+        if (!w || typeof w.from !== 'string' || typeof w.to !== 'string' || !w.from || !w.to) continue;
+        if (w.from === w.to) continue;
+        if (typeof filterFn === 'function' && !filterFn(w)) continue;
+        addEdge(w.from, w.to);
+    }
+    return adj;
+}
+
+function buildSameNetStudentGraph(wires, refNetMap) {
+    return buildStudentWireGraph(wires, function (w) {
+        return getWireNetNumber(w, refNetMap) !== '?';
+    });
+}
+
+function areTerminalsConnected(adj, fromId, toId) {
+    if (!adj || !fromId || !toId) return false;
+    if (!Object.prototype.hasOwnProperty.call(adj, fromId) ||
+        !Object.prototype.hasOwnProperty.call(adj, toId)) {
+        return false;
+    }
+    if (fromId === toId) return true;
+    var visited = bfsReachable(adj, fromId);
+    return Boolean(Object.prototype.hasOwnProperty.call(visited, toId) && visited[toId]);
+}
+
+function evaluateWiringSteps(lesson, wires) {
+    if (!lesson || !Array.isArray(lesson.wiringSteps) || lesson.wiringSteps.length === 0) {
+        return null;
+    }
+    var refNetMap = buildReferenceNetMap(lesson);
+    var studentWires = Array.isArray(wires) ? wires : [];
+    var sameNetAdj = buildSameNetStudentGraph(studentWires, refNetMap);
+
+    // รวบรวมสายที่ข้ามกลุ่มอ้างอิงหรือไม่รู้จักขั้ว (ต่างจากแบบอ้างอิง)
+    var crossGroupWires = [];
+    for (var wi = 0; wi < studentWires.length; wi++) {
+        var sw = studentWires[wi];
+        if (!sw || typeof sw.from !== 'string' || typeof sw.to !== 'string') continue;
+        if (getWireNetNumber(sw, refNetMap) === '?') {
+            crossGroupWires.push({ index: wi, from: sw.from, to: sw.to });
+        }
+    }
+
+    var steps = [];
+    var totalConnections = 0;
+    var completedConnections = 0;
+    var completedSteps = 0;
+
+    for (var si = 0; si < lesson.wiringSteps.length; si++) {
+        var st = lesson.wiringSteps[si];
+        var reqs = Array.isArray(st.requiredConnections) ? st.requiredConnections : [];
+        var stepNetSet = {};
+        var stepTermSet = {};
+        var connResults = [];
+        var stepCompleted = 0;
+
+        for (var ri = 0; ri < reqs.length; ri++) {
+            var req = reqs[ri];
+            var ok = areTerminalsConnected(sameNetAdj, req.from, req.to);
+            if (ok) stepCompleted++;
+            connResults.push({
+                from: req.from,
+                to: req.to,
+                completed: ok
+            });
+            stepTermSet[req.from] = true;
+            stepTermSet[req.to] = true;
+            if (Object.prototype.hasOwnProperty.call(refNetMap, req.from)) {
+                stepNetSet[refNetMap[req.from]] = true;
+            }
+            if (Object.prototype.hasOwnProperty.call(refNetMap, req.to)) {
+                stepNetSet[refNetMap[req.to]] = true;
+            }
+        }
+
+        // จับคู่สายข้ามกลุ่มที่กระทบกับขั้วหรือกลุ่มอ้างอิงของขั้นนี้
+        var warnings = [];
+        for (var ci = 0; ci < crossGroupWires.length; ci++) {
+            var cw = crossGroupWires[ci];
+            var fromInStep = Boolean(stepTermSet[cw.from]);
+            var toInStep = Boolean(stepTermSet[cw.to]);
+            var fromNetInStep = Object.prototype.hasOwnProperty.call(refNetMap, cw.from) && Boolean(stepNetSet[refNetMap[cw.from]]);
+            var toNetInStep = Object.prototype.hasOwnProperty.call(refNetMap, cw.to) && Boolean(stepNetSet[refNetMap[cw.to]]);
+            if (fromInStep || toInStep || fromNetInStep || toNetInStep) {
+                warnings.push({
+                    index: cw.index,
+                    from: cw.from,
+                    to: cw.to,
+                    message: 'ต่างจากแบบอ้างอิง: สาย ' + cw.from + ' ↔ ' + cw.to + ' เชื่อมข้ามกลุ่มอ้างอิง'
+                });
+            }
+        }
+
+        var total = reqs.length;
+        var status = 'pending';
+        if (warnings.length > 0) {
+            status = 'warning';
+        } else if (total > 0 && stepCompleted === total) {
+            status = 'completed';
+            completedSteps++;
+        } else if (stepCompleted > 0) {
+            status = 'in_progress';
+        }
+
+        totalConnections += total;
+        completedConnections += stepCompleted;
+
+        steps.push({
+            id: st.id,
+            stepNo: st.stepNo,
+            title: st.title,
+            principle: st.principle,
+            componentIds: Array.isArray(st.componentIds) ? st.componentIds.slice() : [],
+            completed: stepCompleted,
+            total: total,
+            status: status,
+            connections: connResults,
+            warnings: warnings
+        });
+    }
+
+    var globalWarnings = crossGroupWires.map(function (cw) {
+        return {
+            index: cw.index,
+            from: cw.from,
+            to: cw.to,
+            message: 'ต่างจากแบบอ้างอิง: สาย ' + cw.from + ' ↔ ' + cw.to + ' เชื่อมข้ามกลุ่มอ้างอิง'
+        };
+    });
+
+    var totalSteps = steps.length;
+    return {
+        totalSteps: totalSteps,
+        completedSteps: completedSteps,
+        totalConnections: totalConnections,
+        completedConnections: completedConnections,
+        progressPercent: totalSteps > 0 ? Math.round((completedSteps / totalSteps) * 100) : 0,
+        hasWarnings: globalWarnings.length > 0,
+        globalWarnings: globalWarnings,
+        allCompleteClean: totalSteps > 0 && completedSteps === totalSteps && globalWarnings.length === 0,
+        steps: steps
+    };
+}
