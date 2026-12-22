@@ -550,6 +550,238 @@ body {
     }
 }
 
+/* Split-View Mode (งาน E2 · เฉพาะ DOL แผงมาตรฐาน >= 1800px) */
+.top-bar.is-split-view {
+    padding: 4px 12px;
+}
+.top-bar.is-split-view h1 {
+    font-size: 1rem;
+    line-height: 1.2;
+    margin: 0;
+}
+.top-bar.is-split-view .subtitle {
+    display: none;
+}
+.top-bar.is-split-view .back-home-btn,
+.top-bar.is-split-view .mini-btn {
+    padding: 3px 8px;
+    font-size: 0.78rem;
+}
+.top-bar.is-split-view .catalog-bar {
+    margin-top: 3px;
+    padding-top: 3px;
+    gap: 8px;
+}
+.top-bar.is-split-view .lesson-select {
+    padding: 3px 8px;
+    font-size: 0.8rem;
+}
+.top-bar.is-split-view .progress-pill {
+    padding: 2px 8px;
+    font-size: 0.78rem;
+}
+.lab-layout.is-split-view {
+    max-width: none;
+    grid-template-columns: 1fr;
+    padding: 6px 12px 8px;
+    gap: 6px;
+}
+.lab-layout.is-split-view .side-panel {
+    display: grid;
+    grid-template-columns: minmax(420px, 0.8fr) minmax(760px, 1.7fr);
+    gap: 8px;
+    align-items: stretch;
+}
+.lab-layout.is-split-view .side-panel > .card {
+    padding: 6px 10px;
+    margin: 0;
+}
+.lab-layout.is-split-view .side-panel > .card h2 {
+    margin: 0 0 4px;
+    font-size: 0.84rem;
+}
+.lab-layout.is-split-view .breaker-btn {
+    padding: 5px 10px;
+    font-size: 0.8rem;
+    margin-bottom: 4px;
+}
+.lab-layout.is-split-view .pilot-strip {
+    margin: 3px 0;
+    gap: 4px;
+}
+.lab-layout.is-split-view .pilot-chip {
+    padding: 2px 6px;
+    font-size: 0.74rem;
+}
+.lab-layout.is-split-view .ctrl-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+}
+.lab-layout.is-split-view .ctrl-btn {
+    padding: 5px 6px;
+    font-size: 0.8rem;
+}
+.lab-layout.is-split-view .auto-color-note {
+    display: none;
+}
+.lab-layout.is-split-view .split-tools-layout {
+    display: grid;
+    grid-template-columns: minmax(260px, 0.65fr) minmax(440px, 1.55fr);
+    gap: 8px;
+    align-items: start;
+}
+.lab-layout.is-split-view .split-tools-left,
+.lab-layout.is-split-view .split-tools-right {
+    min-width: 0;
+}
+.lab-layout.is-split-view .split-tools-right {
+    display: flex;
+    gap: 8px;
+    align-items: start;
+}
+.lab-layout.is-split-view .undo-row {
+    margin: 0 0 4px;
+}
+.lab-layout.is-split-view .undo-row .mini-btn {
+    padding: 3px 8px;
+    font-size: 0.76rem;
+}
+.lab-layout.is-split-view .action-stack {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+    margin-top: 0;
+}
+.lab-layout.is-split-view .action-stack .primary-btn,
+.lab-layout.is-split-view .action-stack .tool-btn {
+    width: auto;
+    flex: 0 1 auto;
+    margin-top: 0;
+    padding: 4px 10px;
+    font-size: 0.78rem;
+    white-space: nowrap;
+}
+.lab-layout.is-split-view .guided-body {
+    margin-top: 0;
+    padding: 4px 8px;
+    gap: 2px;
+    flex: 1 1 0;
+    min-width: 0;
+}
+.lab-layout.is-split-view .guided-step-name {
+    font-size: 0.8rem;
+}
+.lab-layout.is-split-view .guided-hint-text {
+    font-size: 0.77rem;
+    line-height: 1.3;
+}
+.lab-layout.is-split-view .guided-parts-row {
+    font-size: 0.74rem;
+    gap: 4px;
+}
+.lab-layout.is-split-view .guided-conn-list {
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: 3px;
+}
+.lab-layout.is-split-view .grade-box {
+    margin-top: 0;
+    padding: 5px 8px;
+    max-height: 108px;
+    overflow-y: auto;
+    flex: 1 1 0;
+    min-width: 0;
+}
+.lab-layout.is-split-view .grade-box:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+}
+.lab-layout.is-split-view .grade-box h3 {
+    margin: 0 0 3px;
+    font-size: 0.78rem;
+}
+.lab-layout.is-split-view .grade-list {
+    font-size: 0.74rem;
+    gap: 2px;
+}
+.lab-layout.is-split-view .board-panel {
+    position: static;
+    top: auto;
+    align-self: stretch;
+}
+.lab-layout.is-split-view .board-panel > .card {
+    padding: 6px 10px;
+}
+.lab-layout.is-split-view .board-head {
+    margin-bottom: 4px;
+    gap: 6px;
+}
+.lab-layout.is-split-view .board-head h2 {
+    margin: 0;
+    font-size: 0.88rem;
+}
+.lab-layout.is-split-view .guided-panel {
+    padding: 3px 8px;
+    margin-bottom: 4px;
+}
+.lab-layout.is-split-view .breaker-trip-notice {
+    margin-bottom: 4px;
+    padding: 4px 10px;
+    font-size: 0.8rem;
+}
+.lab-layout.is-split-view .flow-note {
+    margin: 2px 0 4px;
+    padding: 3px 8px;
+    font-size: 0.74rem;
+}
+.split-view-grid {
+    display: grid;
+    grid-template-columns: minmax(820px, 1.04fr) minmax(790px, 1fr);
+    gap: 10px;
+    align-items: start;
+}
+.split-panel-col,
+.split-diagram-col {
+    min-width: 0;
+}
+.split-view-grid .workbench-svg {
+    width: 100%;
+    min-width: 820px;
+    height: auto;
+}
+.split-view-grid .sld-view-shell.is-split {
+    gap: 4px;
+}
+.split-view-grid .sld-view-shell.is-split .sld-view-bar {
+    flex-wrap: nowrap;
+    padding: 3px 8px;
+    gap: 8px;
+    align-items: center;
+    justify-content: space-between;
+}
+.split-view-grid .sld-view-shell.is-split .sld-view-bar strong {
+    font-size: 0.8rem;
+    margin: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.split-view-grid .sld-view-shell.is-split .sld-view-bar p {
+    display: none;
+}
+.split-view-grid .sld-view-shell.is-split .sld-view-bar .primary-btn {
+    width: auto;
+    flex: 0 0 auto;
+    margin-top: 0;
+    padding: 3px 10px;
+    font-size: 0.78rem;
+    white-space: nowrap;
+}
+.split-view-grid .sld-view-shell.is-split .sld-svg {
+    width: 100%;
+    height: auto;
+}
+
 .card {
     background: var(--surface);
     border: 1px solid var(--border);

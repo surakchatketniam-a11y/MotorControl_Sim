@@ -942,15 +942,88 @@ function renderBanner(sim) {
         '<span class="status-dot"></span><span>' + escapeHtml(text) + '</span></div>';
 }
 
-function renderDiagramToggleBtn() {
-    var active = Boolean(appState.showDiagram);
+var SPLIT_VIEW_MEDIA_QUERY = '(min-width: 1800px)';
+var splitViewMql = null;
+var splitViewListenerBound = false;
+
+function isSplitViewportWide() {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
+    try {
+        return Boolean(window.matchMedia(SPLIT_VIEW_MEDIA_QUERY).matches);
+    } catch (e) {
+        return false;
+    }
+}
+
+// แหล่งความจริงจุดเดียวสำหรับโหมดแสดงแบบวงจร: 'none' | 'replace' | 'split'
+function getDiagramViewMode(lesson) {
+    if (!appState.showDiagram) return 'none';
+    var les = lesson || currentLesson();
+    var isToolRoomPhase = appState.labMode === 'assembly' && !isRequisitionApproved(les);
+    var canSplit = Boolean(
+        les && les.id === 'dol' &&
+        appState.boardStyle !== 'cabinet' &&
+        appState.labMode !== 'troubleshoot' &&
+        !isToolRoomPhase &&
+        isSplitViewportWide()
+    );
+    return canSplit ? 'split' : 'replace';
+}
+
+function buildDiagramLiveState(lesson, sim) {
+    if (!lesson || lesson.id !== 'dol') return null;
+    var dInputs = currentSimInputs(sim.powerOn);
+    var dPowerSim = appState.boardStyle === 'cabinet'
+        ? solvePowerCircuit(lesson, currentPowerWires(), sim.coils || {}, sim.powerOn)
+        : null;
+    var dShowNet = Boolean(appState.showNetNumbers);
+    return {
+        sim: sim,
+        contacts: getContactStates(lesson, dInputs, sim.coils || {}),
+        powerSim: dPowerSim,
+        boardStyle: appState.boardStyle,
+        showNetNumbers: dShowNet,
+        netMap: dShowNet ? buildReferenceNetMap(lesson) : null,
+        breakerTrip: appState.breakerTrip
+    };
+}
+
+function onSplitMediaChange() {
+    if (appState.view === 'lab' && appState.showDiagram) {
+        renderApp();
+    }
+}
+
+function bindSplitMediaListener() {
+    if (splitViewListenerBound) return;
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    try {
+        splitViewMql = window.matchMedia(SPLIT_VIEW_MEDIA_QUERY);
+        if (splitViewMql && typeof splitViewMql.addEventListener === 'function') {
+            splitViewMql.addEventListener('change', onSplitMediaChange);
+            splitViewListenerBound = true;
+        } else if (splitViewMql && typeof splitViewMql.addListener === 'function') {
+            splitViewMql.addListener(onSplitMediaChange);
+            splitViewListenerBound = true;
+        }
+    } catch (e) {
+        // ignore unsupported matchMedia
+    }
+}
+
+function renderDiagramToggleBtn(lesson) {
+    var mode = getDiagramViewMode(lesson);
+    var active = mode !== 'none';
+    var label = mode === 'split'
+        ? 'ปิดแบบวงจร (กลับแผงเต็ม)'
+        : (mode === 'replace' ? '← กลับไปหน้าปฏิบัติการ' : 'ดูแบบวงจร (Single Line)');
     return '<button type="button" class="diagram-toggle-btn' + (active ? ' is-active' : '') + '" data-toggle-diagram="1" aria-pressed="' + active + '">' +
-        (active ? '← กลับไปหน้าปฏิบัติการ' : 'ดูแบบวงจร (Single Line)') +
+        escapeHtml(label) +
     '</button>';
 }
 
-function renderCurrentFlowToggleBtn() {
-    if (appState.showDiagram || appState.boardStyle === 'cabinet') return '';
+function renderCurrentFlowToggleBtn(lesson) {
+    if (getDiagramViewMode(lesson) === 'replace' || appState.boardStyle === 'cabinet') return '';
     var active = Boolean(appState.showCurrentFlow);
     return '<button type="button" class="diagram-toggle-btn flow-toggle-btn' + (active ? ' is-active' : '') + '" data-toggle-flow="1" aria-pressed="' + active + '">' +
         (active ? 'กำลังแสดงทิศทางกระแส' : 'แสดงทิศทางกระแส') +
@@ -963,17 +1036,19 @@ function hasLessonWiringSteps(lesson) {
 
 function shouldUseGuidedWiring(lesson) {
     var isToolRoomPhase = appState.labMode === 'assembly' && !isRequisitionApproved(lesson);
-    return Boolean(!isToolRoomPhase && !appState.showDiagram && appState.labMode !== 'troubleshoot' &&
+    var diagramMode = getDiagramViewMode(lesson);
+    return Boolean(diagramMode !== 'replace' && !isToolRoomPhase && appState.labMode !== 'troubleshoot' &&
         appState.boardStyle !== 'cabinet' && hasLessonWiringSteps(lesson));
 }
 
 function shouldHideLegacyHints(lesson) {
     var isToolRoomPhase = appState.labMode === 'assembly' && !isRequisitionApproved(lesson);
+    var diagramMode = getDiagramViewMode(lesson);
     return Boolean(
         shouldUseGuidedWiring(lesson) ||
         appState.labMode === 'troubleshoot' ||
         (isToolRoomPhase && hasLessonWiringSteps(lesson)) ||
-        (appState.showDiagram && hasLessonWiringSteps(lesson))
+        (diagramMode === 'replace' && hasLessonWiringSteps(lesson))
     );
 }
 
@@ -987,7 +1062,7 @@ function getGuideStepStatusMeta(status) {
 function getGuideHighlightState(lesson, evalResult) {
     var compMap = {};
     var termMap = {};
-    if (!evalResult || appState.labMode === 'troubleshoot' || appState.showDiagram ||
+    if (!evalResult || appState.labMode === 'troubleshoot' || getDiagramViewMode(lesson) === 'replace' ||
         appState.boardStyle === 'cabinet' || !appState.guideExpanded) {
         return { comps: null, terms: null };
     }
@@ -1031,7 +1106,7 @@ function getComponentLabelById(lesson, compId) {
 }
 
 function renderGuidedWiringStrip(lesson, evalResult) {
-    if (!evalResult || appState.labMode === 'troubleshoot' || appState.showDiagram || appState.boardStyle === 'cabinet') {
+    if (!evalResult || appState.labMode === 'troubleshoot' || getDiagramViewMode(lesson) === 'replace' || appState.boardStyle === 'cabinet') {
         return '';
     }
     var stepIdx = Math.max(0, Math.min(evalResult.steps.length - 1, appState.guideStepIndex || 0));
@@ -1071,7 +1146,7 @@ function renderGuidedWiringStrip(lesson, evalResult) {
 }
 
 function renderGuidedWiringSidebarDetail(lesson, evalResult) {
-    if (!evalResult || appState.labMode === 'troubleshoot' || appState.showDiagram || appState.boardStyle === 'cabinet' || !appState.guideExpanded) {
+    if (!evalResult || appState.labMode === 'troubleshoot' || getDiagramViewMode(lesson) === 'replace' || appState.boardStyle === 'cabinet' || !appState.guideExpanded) {
         return '';
     }
     var stepIdx = Math.max(0, Math.min(evalResult.steps.length - 1, appState.guideStepIndex || 0));
@@ -1136,7 +1211,8 @@ function renderGuidedWiringSidebarDetail(lesson, evalResult) {
 
 function renderNetNumberToggleBtn(lesson) {
     if (!lesson || lesson.id !== 'dol') return '';
-    if (!appState.showDiagram && appState.boardStyle === 'cabinet') return '';
+    var diagramMode = getDiagramViewMode(lesson);
+    if (diagramMode === 'none' && appState.boardStyle === 'cabinet') return '';
     var active = Boolean(appState.showNetNumbers);
     var label = active ? '# เลขสาย: เปิด' : '# เลขสาย';
     var tip = 'เปิด/ปิดหมายเลขสายตามกลุ่มจุดต่อร่วมในแบบอ้างอิง (ไม่เปลี่ยนสายจริงหรือผลตรวจ)';
@@ -1145,20 +1221,23 @@ function renderNetNumberToggleBtn(lesson) {
     '</button>';
 }
 
-function renderSingleLineViewHtml(lesson, live) {
+function renderSingleLineViewHtml(lesson, live, diagramMode) {
+    var isSplit = diagramMode === 'split';
     var isToolRoomPhase = appState.labMode === 'assembly' && !isRequisitionApproved(lesson);
-    var backLabel = isToolRoomPhase
-        ? '← กลับไปห้องเครื่องมือ (เลือกใส่ตะกร้า)'
-        : '← กลับไปแผงฝึกต่อสาย';
+    var backLabel = isSplit
+        ? 'ปิดแบบวงจร'
+        : (isToolRoomPhase
+            ? '← กลับไปห้องเครื่องมือ (เลือกใส่ตะกร้า)'
+            : '← กลับไปแผงฝึกต่อสาย');
     var subtitle = (live && lesson && lesson.id === 'dol')
         ? (isToolRoomPhase
             ? 'ใช้วิเคราะห์ชนิดและจำนวนอุปกรณ์ทั้งหมดในวงจรก่อนเบิกจากห้องเครื่องมือ · แบบอ้างอิง - ไม่ได้วาดจากสายที่ผู้เรียนต่อ'
             : 'แบบอ้างอิง - ไม่ได้วาดจากสายที่ผู้เรียนต่อ · แสดงสถานะคอยล์ หน้าสัมผัส และหลอดไฟสดตามการจำลอง')
         : 'ใช้วิเคราะห์ชนิดและจำนวนอุปกรณ์ทั้งหมดในวงจร (เช่น คอยล์ K, ไทเมอร์ T1, รีเลย์ R, ปุ่มกด, โอเวอร์โหลด และหลอดไฟสัญญาณ) ก่อนไปเบิกจากห้องเครื่องมือ';
-    return '<div class="sld-view-shell" role="region" aria-label="' + escapeHtml('แบบวงจร Single Line Diagram') + '">' +
+    return '<div class="sld-view-shell' + (isSplit ? ' is-split' : '') + '" role="region" aria-label="' + escapeHtml('แบบวงจร Single Line Diagram') + '">' +
         '<div class="sld-view-bar">' +
             '<div>' +
-                '<strong>' + escapeHtml('แบบวงจร Single-Line (Power 3~) และวงจรควบคุม (Control 220VAC)') + '</strong>' +
+                '<strong>' + escapeHtml(isSplit ? 'แบบวงจรอ้างอิง (DOL · แสดงสถานะสด)' : 'แบบวงจร Single-Line (Power 3~) และวงจรควบคุม (Control 220VAC)') + '</strong>' +
                 '<p>' + escapeHtml(subtitle) + '</p>' +
             '</div>' +
             '<button type="button" class="primary-btn" data-toggle-diagram="1">' + escapeHtml(backLabel) + '</button>' +
@@ -1792,10 +1871,13 @@ function renderLabHtml() {
                     ? '<button type="button" class="ctrl-btn btn-start" data-ctrl="start2"' + (!appState.powerOn || appState.overloadTripped ? ' disabled' : '') + '>START M2 (S4)<span class="ctrl-sub">NO เครื่องที่ 2</span></button>'
                     : '')));
 
+    var diagramMode = getDiagramViewMode(lesson);
+    var isSplitView = diagramMode === 'split';
     var gradeHtml = '';
     if (appState.gradeResult) {
         var g = appState.gradeResult;
-        gradeHtml = '<section class="grade-box ' + (g.allPassed ? 'is-pass' : 'is-fail') + '">' +
+        var gradeA11y = isSplitView ? ' tabindex="0" role="region" aria-label="' + escapeHtml('ผลการตรวจวงจร เลื่อนดูได้') + '"' : '';
+        gradeHtml = '<section class="grade-box ' + (g.allPassed ? 'is-pass' : 'is-fail') + '"' + gradeA11y + '>' +
             '<h3>' + (g.allPassed ? 'ผ่านครบทุกเงื่อนไข! วงจรทำงานถูกต้องปลอดภัย' : 'ผลการตรวจวงจร (ยังมีจุดที่ต้องแก้ไข)') + '</h3>' +
             (g.allPassed && isAssistedAttempt(lesson.id)
                 ? '<p class="grade-assist-note">บทนี้ใช้เฉลยช่วย จึงยังไม่นับเป็น “ผ่านด้วยตนเอง” — กด “ล้างสายทั้งหมด” แล้วต่อสายเองอีกครั้งเพื่อรับการนับ</p>'
@@ -1826,25 +1908,9 @@ function renderLabHtml() {
     var hideLegacyHints = shouldHideLegacyHints(lesson);
     var breakerTripNoticeHtml = renderBreakerTripNoticeHtml();
     var boardBodyHtml = '';
-    if (appState.showDiagram) {
-        var diagramLive = null;
-        if (lesson.id === 'dol') {
-            var dInputs = currentSimInputs(sim.powerOn);
-            var dPowerSim = appState.boardStyle === 'cabinet'
-                ? solvePowerCircuit(lesson, currentPowerWires(), sim.coils || {}, sim.powerOn)
-                : null;
-            var dShowNet = Boolean(appState.showNetNumbers);
-            diagramLive = {
-                sim: sim,
-                contacts: getContactStates(lesson, dInputs, sim.coils || {}),
-                powerSim: dPowerSim,
-                boardStyle: appState.boardStyle,
-                showNetNumbers: dShowNet,
-                netMap: dShowNet ? buildReferenceNetMap(lesson) : null,
-                breakerTrip: appState.breakerTrip
-            };
-        }
-        boardBodyHtml = breakerTripNoticeHtml + renderSingleLineViewHtml(lesson, diagramLive);
+    if (diagramMode === 'replace') {
+        var diagramLiveReplace = buildDiagramLiveState(lesson, sim);
+        boardBodyHtml = breakerTripNoticeHtml + renderSingleLineViewHtml(lesson, diagramLiveReplace, diagramMode);
     } else if (isToolRoomPhase) {
         boardBodyHtml = breakerTripNoticeHtml + renderToolRoomHtml(lesson);
     } else {
@@ -1905,7 +1971,17 @@ function renderLabHtml() {
         var svgHtml = appState.boardStyle === 'cabinet'
             ? renderCabinetSvg(lesson, wires, sim, svgUi)
             : renderWorkbenchSvg(lesson, wires, sim, svgUi);
-        boardBodyHtml = approvedBarHtml + troubleshootHtml + cabinetBarHtml + powerInspectorHtml + flowNoteHtml + breakerTripNoticeHtml + wiringNoticeHtml + guideStripHtml + wireInspectorHtml + '<div class="svg-wrap">' + svgHtml + '</div>';
+        if (isSplitView) {
+            var diagramLiveSplit = buildDiagramLiveState(lesson, sim);
+            var splitDiagramHtml = renderSingleLineViewHtml(lesson, diagramLiveSplit, diagramMode);
+            boardBodyHtml = approvedBarHtml + troubleshootHtml + cabinetBarHtml + powerInspectorHtml + flowNoteHtml + breakerTripNoticeHtml + wiringNoticeHtml + guideStripHtml + wireInspectorHtml +
+                '<div class="split-view-grid" data-split-view="1">' +
+                    '<div class="split-panel-col"><div class="svg-wrap">' + svgHtml + '</div></div>' +
+                    '<div class="split-diagram-col">' + splitDiagramHtml + '</div>' +
+                '</div>';
+        } else {
+            boardBodyHtml = approvedBarHtml + troubleshootHtml + cabinetBarHtml + powerInspectorHtml + flowNoteHtml + breakerTripNoticeHtml + wiringNoticeHtml + guideStripHtml + wireInspectorHtml + '<div class="svg-wrap">' + svgHtml + '</div>';
+        }
     }
 
     // ตัวเลือกบทเรียนแบบ Dropdown จัดกลุ่มตามหมวด + ปุ่มก่อนหน้า/ถัดไป (กะทัดรัดบนจอ 1280-1920px+)
@@ -1925,7 +2001,7 @@ function renderLabHtml() {
         return '<optgroup label="' + escapeHtml(cat) + '">' + opts + '</optgroup>';
     }).join('');
 
-    return '<header class="top-bar top-bar-compact">' +
+    return '<header class="top-bar top-bar-compact' + (isSplitView ? ' is-split-view' : '') + '">' +
             '<div class="top-bar-inner">' +
                 '<div class="lab-title-row">' +
                     '<button type="button" class="back-home-btn" data-go-home="1">← หน้าโฮม</button>' +
@@ -1950,7 +2026,7 @@ function renderLabHtml() {
                     (labPassCounts.assisted > 0 ? ' <span class="mono">(+ ใช้เฉลย ' + labPassCounts.assisted + ')</span>' : '') + '</div>' +
             '</div>' +
         '</header>' +
-        '<main class="lab-layout">' +
+        '<main class="lab-layout' + (isSplitView ? ' is-split-view' : '') + '" data-diagram-mode="' + escapeHtml(diagramMode) + '">' +
             '<aside class="side-panel">' +
                 '<section class="card">' +
                     '<h2>1. แหล่งจ่ายและแผงควบคุม</h2>' +
@@ -1982,6 +2058,7 @@ function renderLabHtml() {
                         '<span class="leg-item"><span class="swatch sw-cable-live"></span>สายไฟ (L) เปลี่ยนสีอัตโนมัติ</span>' +
                         '<span class="leg-item"><span class="swatch sw-cable-neutral"></span>สายนิวทรัล (N / A2 / X2)</span>' +
                     '</div>' +
+                    (isSplitView ? '<div class="split-tools-layout"><div class="split-tools-left">' : '') +
                     (appState.labMode === 'troubleshoot' ? '' :
                     '<div class="undo-row" role="group" aria-label="เลิกทำและทำซ้ำการเดินสาย">' +
                         '<button type="button" class="mini-btn" data-action="undo-wiring"' + (historyInfo.undo === 0 ? ' disabled' : '') + ' title="เลิกทำ (Ctrl+Z)">↶ เลิกทำ' + (historyInfo.undo > 0 ? ' (' + historyInfo.undo + ')' : '') + '</button>' +
@@ -1996,29 +2073,33 @@ function renderLabHtml() {
                             : '') +
                         '<button type="button" class="tool-btn danger-outline" data-action="clear">ล้างสายทั้งหมด</button>' +
                     '</div>' +
+                    (isSplitView ? '</div><div class="split-tools-right">' : '') +
                     (useGuidedWiring
                         ? guideDetailHtml
                         : (hideLegacyHints ? '' : '<div class="hint-box"><strong>คำแนะนำครูช่างไฟฟ้า:</strong><p>' + escapeHtml(hintText) + '</p></div>')) +
                     gradeHtml +
+                    (isSplitView ? '</div></div>' : '') +
                 '</section>' +
             '</aside>' +
             '<section class="board-panel">' +
                 '<div class="card">' +
                     '<div class="board-head">' +
                         '<div class="board-head-left">' +
-                            '<h2>' + (appState.showDiagram
+                            '<h2>' + (diagramMode === 'replace'
                                 ? 'แบบวงจร Single Line & Control Diagram'
-                                : (isToolRoomPhase
-                                    ? 'ห้องเครื่องมือเบิกอุปกรณ์ (เลือกสินค้าใส่ตะกร้าตามแบบวงจร)'
-                                    : ('แผงฝึกต่อสาย (คลิกขั้วต้นทาง → ขั้วปลายทาง' + (appState.selectedTerminal ? ' · กำลังลอกจากขั้ว ' + escapeHtml(appState.selectedTerminal) : '') + ')'))) +
+                                : (diagramMode === 'split'
+                                    ? ('แผงฝึกต่อสายคู่แบบวงจรอ้างอิง (Split-View)' + (appState.selectedTerminal ? ' · กำลังลอกจากขั้ว ' + escapeHtml(appState.selectedTerminal) : ''))
+                                    : (isToolRoomPhase
+                                        ? 'ห้องเครื่องมือเบิกอุปกรณ์ (เลือกสินค้าใส่ตะกร้าตามแบบวงจร)'
+                                        : ('แผงฝึกต่อสาย (คลิกขั้วต้นทาง → ขั้วปลายทาง' + (appState.selectedTerminal ? ' · กำลังลอกจากขั้ว ' + escapeHtml(appState.selectedTerminal) : '') + ')')))) +
                             '</h2>' +
                             renderModeSwitcher() +
-                            (appState.showDiagram || isToolRoomPhase ? '' : renderBoardStyleSwitcher()) +
-                            renderDiagramToggleBtn() +
-                            (isToolRoomPhase ? '' : renderCurrentFlowToggleBtn()) +
+                            (diagramMode === 'replace' || isToolRoomPhase ? '' : renderBoardStyleSwitcher()) +
+                            renderDiagramToggleBtn(lesson) +
+                            (isToolRoomPhase ? '' : renderCurrentFlowToggleBtn(lesson)) +
                             (isToolRoomPhase ? '' : renderNetNumberToggleBtn(lesson)) +
                         '</div>' +
-                        (appState.showDiagram || isToolRoomPhase ? '' :
+                        (diagramMode === 'replace' || isToolRoomPhase ? '' :
                         '<div class="legend">' +
                             '<span class="leg-item"><span class="swatch sw-live"></span>ไฟวิ่ง (Live 220V)</span>' +
                             '<span class="leg-item"><span class="swatch sw-neutral"></span>สายนิวทรัล (N แสดงตลอด)</span>' +
@@ -2754,13 +2835,22 @@ function onDocKeyDown(event) {
             renderApp();
             return;
         }
+        var hasSelection = appState.selectedWireIndex !== null || appState.selectedTerminal !== null ||
+            appState.selectedPowerWireIndex !== null || appState.selectedPowerTerminal !== null;
+        if (getDiagramViewMode() === 'split' && hasSelection) {
+            appState.selectedWireIndex = null;
+            appState.selectedTerminal = null;
+            appState.selectedPowerWireIndex = null;
+            appState.selectedPowerTerminal = null;
+            renderApp();
+            return;
+        }
         if (appState.showDiagram) {
             appState.showDiagram = false;
             renderApp();
             return;
         }
-        if (appState.selectedWireIndex !== null || appState.selectedTerminal !== null ||
-            appState.selectedPowerWireIndex !== null || appState.selectedPowerTerminal !== null) {
+        if (hasSelection) {
             appState.selectedWireIndex = null;
             appState.selectedTerminal = null;
             appState.selectedPowerWireIndex = null;
@@ -2881,6 +2971,7 @@ if (typeof document !== 'undefined') {
     if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
         window.addEventListener('storage', onWindowStorage);
     }
+    bindSplitMediaListener();
     document.addEventListener('dragstart', onDocDragStart);
     document.addEventListener('dragover', onDocDragOver);
     document.addEventListener('drop', onDocDrop);
