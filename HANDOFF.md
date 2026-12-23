@@ -11,18 +11,22 @@
 ## 2. วิธีรันและสถานะล่าสุด
 ```
 node scripts/build.cjs          # สร้าง src/bundle.js (ห้ามแก้ bundle.js ตรงๆ)
-node --test "tests/*.test.cjs"  # หลังรับงาน E2 ผ่าน 110/110
+node --test "tests/*.test.cjs"  # หลังรับงาน F ผ่าน 115/115
 npm run check                   # build + test
 npm run serve                   # เซิร์ฟเวอร์ที่พอร์ต 8125
 ```
-- **สถานะ Git** ตรวจ `git log -1 --oneline` และ `git status --short` ทุกครั้ง งาน A อยู่ที่ `bc84944` งาน A-02 อยู่ที่ `25e32fc` และงาน B อยู่ที่ `d7ddab4` งาน C อยู่ที่ `d972a27` งาน D อยู่ที่ `1b2da5b` งาน E1 อยู่ที่ `b9c389c` ใช้จุดตรวจหลังรับงาน E2 เป็นฐานงาน F
+- **สถานะ Git** ตรวจ `git log -1 --oneline` และ `git status --short` ทุกครั้ง งาน A อยู่ที่ `bc84944` งาน A-02 อยู่ที่ `25e32fc` และงาน B อยู่ที่ `d7ddab4` งาน C อยู่ที่ `d972a27` งาน D อยู่ที่ `1b2da5b` งาน E1 อยู่ที่ `b9c389c` งาน E2 อยู่ที่ `deb8266` ใช้จุดตรวจหลังรับงาน F เป็นฐานตรวจรับรวม 0.5.8
 - การแก้เทสต์ใน `tests/*.test.cjs` ให้ยึดขอบเขตที่เจ้าของอนุญาตในคำสั่งของงานนั้น
 - **กติกาสำคัญ:** แก้เฉพาะ `src/` และ `styles/` เท่านั้น ไม่ใช้ ES modules ใช้ `var` และ `function` ระดับบนสุด ทุกข้อความใน HTML/SVG ต้องผ่าน `escapeHtml`
 - ไฟล์ใหม่ใน `src/` ต้องเพิ่มใน `sourceFiles` ของ `scripts/build.cjs` (ปัจจุบันมี 10 ไฟล์: `formatters → progress_io → edit_history → lessons → lesson_guides → circuit_solver → ui/workbench_svg → ui/cabinet_svg → ui/diagram_svg → ui/app`)
 - build บน Windows บางครั้งเขียน `bundle.js` ไม่ได้ชั่วคราวเมื่อเซิร์ฟเวอร์กำลังอ่านไฟล์ รันซ้ำอีกครั้งก็ผ่าน
 - ห้าม commit/push จนกว่าเจ้าของโปรเจกต์สั่ง
 
-## 3. สิ่งที่ทำเสร็จแล้วถึงเฟส 0.5.6
+## 3. สิ่งที่ทำเสร็จแล้วถึงเฟส 0.5.7
+- **งาน F เจ้าของตรวจรับแล้ว 2026-12-23** มิเตอร์ V~ สองจุดของวงจรควบคุม DOL คลิกแรกเป็นสายแดง คลิกที่สองเป็นสายดำ อ่านค่าในการ์ดแหล่งจ่าย ใช้ได้ทั้งแผงมาตรฐาน ตู้ (เฉพาะขั้วควบคุม) และโหมดซ่อมบำรุงซึ่งยังเริ่มที่โพรบจุดเดียวเดิม มีปุ่ม “กด START ค้าง” สำหรับวัดขณะวงจรทำงาน
+- `measureTwoPointVoltage(lesson, wires, inputs, sim, red, black, opts)` เป็นฟังก์ชัน pure คิดผ่านคอยล์และหลอด คืน `VALUE` / `POWER_OFF` / `TRIPPED` / `SHORT` / `FLOATING` / `UNDETERMINED` / `IDLE` ห้ามแสดง 0V แทนขั้วลอยหรือค่าที่ระบุไม่ได้ และยังไม่วัดข้ามวงจรกำลัง
+- โค้ดใหม่ที่ปิดเบรกเกอร์หรือออกจากหน้าฝึกต้องเรียก `releaseStartHold()` หรือ `resetMeterState()` มิฉะนั้น START ที่ค้างจะทำให้มอเตอร์เดินเองเมื่อเปิดไฟใหม่ (F-R01)
+- ตรวจซ้ำ F-R01–03 ผ่านแล้ว ข้อสังเกตที่ยังเปิดอยู่: วงมิเตอร์ทับเลขขั้วบางส่วน (F-N01) โหมดคู่ที่ความสูง 940px ล้นจอ 18–20px เมื่อเปิดมิเตอร์ (F-N02) ตัววัดสร้างกราฟวงจรซ้ำกับ `buildAdjacency` (F-N03) และเทสต์บางบรรทัดค้นหา “0 VAC” ซึ่งตรงกับ “220 VAC” ด้วย (F-N04) ยังไม่ได้ลองกับโปรแกรมอ่านหน้าจอ
 - **งาน E2 เจ้าของตรวจรับแล้ว 2026-12-23** จอกว้างตั้งแต่ 1800px เปิดแบบวงจร DOL คู่กับแผงมาตรฐาน จอแคบกว่านั้นสลับมุมมองแบบเดิม ตู้ ซ่อมบำรุง ห้องเครื่องมือก่อนอนุมัติใบเบิก และบทอื่นไม่เข้าโหมดคู่
 - `getDiagramViewMode(lesson)` คืน `none` / `replace` / `split` เป็นจุดเดียวที่ตัดสินมุมมอง ห้ามตรวจ `showDiagram` แยกเอง ทั้งสองฝั่งใช้ผล `evaluateNow()` รอบเดียวกัน ในโหมดคู่ Esc ยกเลิกการเลือกก่อนแล้วจึงปิดแบบ
 - ตรวจซ้ำ E-R04–06 และ E-N04 ผ่านแล้ว ข้อสังเกตที่ยังเปิดอยู่: ปุ่ม “กำลังแสดงทิศทางกระแส” อ่านยากในธีมสว่าง (E-N06) กล่องผลตรวจในโหมดคู่เห็นทีละ 1–2 ข้อ (E-N07) และโหมดคู่ที่ความสูง 1080px เหลือพื้นที่เพียง 5–8px เมื่อเปิด Trip คำใบ้ระดับ 3 ทิศทางกระแส และเลขสายพร้อมกัน การเพิ่มข้อความด้านบนอาจทำให้ล้นจอ (E-N08)
@@ -60,7 +64,7 @@ npm run serve                   # เซิร์ฟเวอร์ที่พ�
 | `src/ui/cabinet_svg.js` | ตู้คอนโทรล 2 ฝั่ง |
 | `src/ui/diagram_svg.js` | Single Line Diagram |
 | `src/ui/app.js` | state (`appState`), event, หน้า Home/แล็บ, localStorage |
-| `tests/*.test.cjs` | เทสต์ 110 ตัวด้วย `node --test` รวม `tests/breaker_trip.test.cjs`, `tests/wire_numbering.test.cjs`, `tests/guided_wiring.test.cjs`, `tests/live_diagram.test.cjs` และ `tests/split_view.test.cjs` (โหลด bundle ผ่าน `tests/load.cjs`) |
+| `tests/*.test.cjs` | เทสต์ 115 ตัวด้วย `node --test` รวม `tests/breaker_trip.test.cjs`, `tests/wire_numbering.test.cjs`, `tests/guided_wiring.test.cjs`, `tests/live_diagram.test.cjs`, `tests/split_view.test.cjs` และ `tests/two_point_meter.test.cjs` (โหลด bundle ผ่าน `tests/load.cjs`) |
 
 ## 5. เป้าหมายถัดไป — พัฒนาสู่แนว WP Panel Designer WEB / WP SIM
 รายละเอียดทั้งหมดและเช็กลิสต์ติดตามงานอยู่ใน **[`wp_panel_roadmap.md`](./wp_panel_roadmap.md)**
@@ -97,5 +101,5 @@ npm run serve                   # เซิร์ฟเวอร์ที่พ�
 
 ## 7. ขั้นตอนแรกสำหรับเซสชันใหม่
 1. อ่าน `AGENTS.md`, `HANDOFF.md`, `docs/gemini_handoff.md` และเฟส 0.5 ใน `wp_panel_roadmap.md`
-2. ดูบทบาทในหัวข้อ 5 แล้วรัน `npm run check` ยืนยันผลพื้นฐานก่อนงาน F ที่ 110/110
-3. **งานถัดไปคือ F (0.5.7) วัดแรงดัน V~ สองจุดในวงจรควบคุม DOL** ใช้หัวข้อ 4 งาน F ใน [เอกสารส่งงาน](docs/gemini_handoff.md) ระวังพื้นที่โหมดคู่ตาม E-N08 เริ่มเมื่อเจ้าของสั่ง และหยุดรอตรวจหลังจบ F
+2. ดูบทบาทในหัวข้อ 5 แล้วรัน `npm run check` ยืนยันผลพื้นฐานก่อนตรวจรับรวม 0.5.8 ที่ 115/115
+3. **งานถัดไปคือ 0.5.8 ตรวจรับรวมบท DOL** Claude เป็นผู้ตรวจตามหัวข้อ 5 ใน [เอกสารส่งงาน](docs/gemini_handoff.md) เริ่มเมื่อเจ้าของสั่ง ให้เจ้าของทดลองใช้จริงก่อนเลือกงานขยายไปบทอื่น

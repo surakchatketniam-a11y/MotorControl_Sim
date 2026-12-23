@@ -2058,3 +2058,189 @@ function evaluateWiringSteps(lesson, wires) {
         steps: steps
     };
 }
+
+// วัดแรงดันไฟฟ้ากระแสสลับ (V~) แบบสองจุดในวงจรควบคุม 220V (pure · ไม่เรียก solveCircuit · ไม่แก้ข้อมูลนำเข้า)
+// ลำดับการตรวจ: Trip -> ปิดไฟ -> ลัดวงจร -> หาศักย์แต่ละขั้ว (หยุดแขนงทันทีเมื่อถึงขั้วใน liveNodes/neutralNodes)
+function measureTwoPointVoltage(lesson, wires, inputs, sim, redTerm, blackTerm, opts) {
+    var red = redTerm ? String(redTerm) : null;
+    var black = blackTerm ? String(blackTerm) : null;
+    var opt = opts || {};
+
+    if (!red || !black) {
+        return {
+            status: 'IDLE',
+            voltage: null,
+            label: 'ยังไม่ได้เลือกขั้วครบ 2 จุด',
+            detail: !red ? 'คลิกขั้วแรกเพื่อวางสายวัดแดง (R)' : 'คลิกขั้วที่สองเพื่อวางสายวัดดำ (B)',
+            redTerm: red,
+            blackTerm: black
+        };
+    }
+
+    if (opt.tripped) {
+        return {
+            status: 'TRIPPED',
+            voltage: null,
+            label: 'เบรกเกอร์ตัดวงจร',
+            detail: 'เบรกเกอร์ตัดอัตโนมัติ (Trip) — ไม่สามารถอ่านค่าแรงดันใช้งานได้',
+            redTerm: red,
+            blackTerm: black
+        };
+    }
+
+    if (!sim || !sim.powerOn) {
+        return {
+            status: 'POWER_OFF',
+            voltage: null,
+            label: 'ปิดไฟ',
+            detail: 'เบรกเกอร์ปิดอยู่ — เปิดเบรกเกอร์ 220V เพื่อวัดแรงดัน V~',
+            redTerm: red,
+            blackTerm: black
+        };
+    }
+
+    var liveNodes = (sim && sim.liveNodes) || {};
+    var neutralNodes = (sim && sim.neutralNodes) || {};
+    function hasNode(map, key) {
+        return Boolean(map && Object.prototype.hasOwnProperty.call(map, key) && map[key]);
+    }
+
+    if (sim.shortCircuit || hasNode(liveNodes, 'N') ||
+        (hasNode(liveNodes, red) && hasNode(neutralNodes, red)) ||
+        (hasNode(liveNodes, black) && hasNode(neutralNodes, black))) {
+        return {
+            status: 'SHORT',
+            voltage: null,
+            label: 'ลัดวงจร L–N',
+            detail: 'พบการลัดวงจรระหว่าง L กับ N — หยุดจ่ายไฟและตรวจสอบสาย',
+            redTerm: red,
+            blackTerm: black
+        };
+    }
+
+    var placed = Array.isArray(opt.placedComponentIds) ? opt.placedComponentIds : null;
+    var activeLesson = placed ? getEffectiveLesson(lesson, placed) : lesson;
+    var activeWires = placed ? filterActiveWires(activeLesson, wires) : (wires || []);
+    var fault = opt.fault || null;
+    var inp = inputs || {};
+    var coils = (sim && sim.coils) || {};
+
+    var adj = {};
+    function addEdge(a, b) {
+        if (!a || !b) return;
+        if (!Object.prototype.hasOwnProperty.call(adj, a)) adj[a] = [];
+        if (!Object.prototype.hasOwnProperty.call(adj, b)) adj[b] = [];
+        adj[a].push(b);
+        adj[b].push(a);
+    }
+
+    for (var wi = 0; wi < activeWires.length; wi++) {
+        var w = activeWires[wi];
+        if (w && w.from && w.to) addEdge(w.from, w.to);
+    }
+
+    var contacts = (activeLesson && Array.isArray(activeLesson.contacts)) ? activeLesson.contacts : [];
+    for (var ci = 0; ci < contacts.length; ci++) {
+        var ct = contacts[ci];
+        if (!ct) continue;
+        if (fault && fault.type === 'contact_open' && fault.contactId === ct.id) continue;
+        if (isContactClosed(ct, inp, coils)) addEdge(ct.from, ct.to);
+    }
+
+    var lessonCoils = (activeLesson && Array.isArray(activeLesson.coils)) ? activeLesson.coils : [];
+    for (var ki = 0; ki < lessonCoils.length; ki++) {
+        var cl = lessonCoils[ki];
+        if (!cl) continue;
+        if (fault && fault.type === 'coil_open' && fault.coilId === cl.id) continue;
+        addEdge(cl.a1, cl.a2);
+    }
+
+    var lessonLamps = (activeLesson && Array.isArray(activeLesson.lamps)) ? activeLesson.lamps : [];
+    for (var li = 0; li < lessonLamps.length; li++) {
+        var lp = lessonLamps[li];
+        if (!lp) continue;
+        addEdge(lp.x1, lp.x2);
+    }
+
+    function findPotential(startTerm) {
+        var sLive = hasNode(liveNodes, startTerm);
+        var sNeutral = hasNode(neutralNodes, startTerm);
+        if (sLive && sNeutral) return 'UNDETERMINED';
+        if (sLive) return 'L';
+        if (sNeutral) return 'N';
+
+        var visited = {};
+        visited[startTerm] = true;
+        var queue = [startTerm];
+        var foundL = false;
+        var foundN = false;
+
+        while (queue.length > 0) {
+            var cur = queue.shift();
+            var nexts = Object.prototype.hasOwnProperty.call(adj, cur) ? adj[cur] : [];
+            for (var i = 0; i < nexts.length; i++) {
+                var nb = nexts[i];
+                if (Object.prototype.hasOwnProperty.call(visited, nb)) continue;
+                visited[nb] = true;
+                var nbLive = hasNode(liveNodes, nb);
+                var nbNeutral = hasNode(neutralNodes, nb);
+                if (nbLive || nbNeutral) {
+                    if (nbLive) foundL = true;
+                    if (nbNeutral) foundN = true;
+                    continue;
+                }
+                queue.push(nb);
+            }
+        }
+
+        if (foundL && foundN) return 'UNDETERMINED';
+        if (foundL) return 'L';
+        if (foundN) return 'N';
+        return 'FLOATING';
+    }
+
+    var redPot = findPotential(red);
+    var blackPot = findPotential(black);
+
+    if (redPot === 'UNDETERMINED' || blackPot === 'UNDETERMINED') {
+        return {
+            status: 'UNDETERMINED',
+            voltage: null,
+            label: 'ระบุค่าไม่ได้',
+            detail: 'จุดวัดเชื่อมต่อได้ทั้งฝั่ง L และ N ผ่านโหลด (ยังไม่มีโมเดลแบ่งแรงดัน)',
+            redTerm: red,
+            blackTerm: black
+        };
+    }
+
+    if (redPot === 'FLOATING' || blackPot === 'FLOATING') {
+        return {
+            status: 'FLOATING',
+            voltage: null,
+            label: 'ขั้วลอย',
+            detail: 'มีจุดวัดที่ไม่ได้ต่อถึงทั้งฝั่ง L และ N (ขั้วลอย / วงจรเปิด)',
+            redTerm: red,
+            blackTerm: black
+        };
+    }
+
+    if (redPot === blackPot) {
+        return {
+            status: 'VALUE',
+            voltage: 0,
+            label: '0 VAC',
+            detail: 'ศักย์ไฟฟ้าเท่ากัน (' + redPot + '–' + blackPot + ')',
+            redTerm: red,
+            blackTerm: black
+        };
+    }
+
+    return {
+        status: 'VALUE',
+        voltage: 220,
+        label: '220 VAC',
+        detail: 'มีความต่างศักย์ระหว่าง L กับ N',
+        redTerm: red,
+        blackTerm: black
+    };
+}

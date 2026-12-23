@@ -4856,6 +4856,192 @@ function evaluateWiringSteps(lesson, wires) {
     };
 }
 
+// วัดแรงดันไฟฟ้ากระแสสลับ (V~) แบบสองจุดในวงจรควบคุม 220V (pure · ไม่เรียก solveCircuit · ไม่แก้ข้อมูลนำเข้า)
+// ลำดับการตรวจ: Trip -> ปิดไฟ -> ลัดวงจร -> หาศักย์แต่ละขั้ว (หยุดแขนงทันทีเมื่อถึงขั้วใน liveNodes/neutralNodes)
+function measureTwoPointVoltage(lesson, wires, inputs, sim, redTerm, blackTerm, opts) {
+    var red = redTerm ? String(redTerm) : null;
+    var black = blackTerm ? String(blackTerm) : null;
+    var opt = opts || {};
+
+    if (!red || !black) {
+        return {
+            status: 'IDLE',
+            voltage: null,
+            label: 'ยังไม่ได้เลือกขั้วครบ 2 จุด',
+            detail: !red ? 'คลิกขั้วแรกเพื่อวางสายวัดแดง (R)' : 'คลิกขั้วที่สองเพื่อวางสายวัดดำ (B)',
+            redTerm: red,
+            blackTerm: black
+        };
+    }
+
+    if (opt.tripped) {
+        return {
+            status: 'TRIPPED',
+            voltage: null,
+            label: 'เบรกเกอร์ตัดวงจร',
+            detail: 'เบรกเกอร์ตัดอัตโนมัติ (Trip) — ไม่สามารถอ่านค่าแรงดันใช้งานได้',
+            redTerm: red,
+            blackTerm: black
+        };
+    }
+
+    if (!sim || !sim.powerOn) {
+        return {
+            status: 'POWER_OFF',
+            voltage: null,
+            label: 'ปิดไฟ',
+            detail: 'เบรกเกอร์ปิดอยู่ — เปิดเบรกเกอร์ 220V เพื่อวัดแรงดัน V~',
+            redTerm: red,
+            blackTerm: black
+        };
+    }
+
+    var liveNodes = (sim && sim.liveNodes) || {};
+    var neutralNodes = (sim && sim.neutralNodes) || {};
+    function hasNode(map, key) {
+        return Boolean(map && Object.prototype.hasOwnProperty.call(map, key) && map[key]);
+    }
+
+    if (sim.shortCircuit || hasNode(liveNodes, 'N') ||
+        (hasNode(liveNodes, red) && hasNode(neutralNodes, red)) ||
+        (hasNode(liveNodes, black) && hasNode(neutralNodes, black))) {
+        return {
+            status: 'SHORT',
+            voltage: null,
+            label: 'ลัดวงจร L–N',
+            detail: 'พบการลัดวงจรระหว่าง L กับ N — หยุดจ่ายไฟและตรวจสอบสาย',
+            redTerm: red,
+            blackTerm: black
+        };
+    }
+
+    var placed = Array.isArray(opt.placedComponentIds) ? opt.placedComponentIds : null;
+    var activeLesson = placed ? getEffectiveLesson(lesson, placed) : lesson;
+    var activeWires = placed ? filterActiveWires(activeLesson, wires) : (wires || []);
+    var fault = opt.fault || null;
+    var inp = inputs || {};
+    var coils = (sim && sim.coils) || {};
+
+    var adj = {};
+    function addEdge(a, b) {
+        if (!a || !b) return;
+        if (!Object.prototype.hasOwnProperty.call(adj, a)) adj[a] = [];
+        if (!Object.prototype.hasOwnProperty.call(adj, b)) adj[b] = [];
+        adj[a].push(b);
+        adj[b].push(a);
+    }
+
+    for (var wi = 0; wi < activeWires.length; wi++) {
+        var w = activeWires[wi];
+        if (w && w.from && w.to) addEdge(w.from, w.to);
+    }
+
+    var contacts = (activeLesson && Array.isArray(activeLesson.contacts)) ? activeLesson.contacts : [];
+    for (var ci = 0; ci < contacts.length; ci++) {
+        var ct = contacts[ci];
+        if (!ct) continue;
+        if (fault && fault.type === 'contact_open' && fault.contactId === ct.id) continue;
+        if (isContactClosed(ct, inp, coils)) addEdge(ct.from, ct.to);
+    }
+
+    var lessonCoils = (activeLesson && Array.isArray(activeLesson.coils)) ? activeLesson.coils : [];
+    for (var ki = 0; ki < lessonCoils.length; ki++) {
+        var cl = lessonCoils[ki];
+        if (!cl) continue;
+        if (fault && fault.type === 'coil_open' && fault.coilId === cl.id) continue;
+        addEdge(cl.a1, cl.a2);
+    }
+
+    var lessonLamps = (activeLesson && Array.isArray(activeLesson.lamps)) ? activeLesson.lamps : [];
+    for (var li = 0; li < lessonLamps.length; li++) {
+        var lp = lessonLamps[li];
+        if (!lp) continue;
+        addEdge(lp.x1, lp.x2);
+    }
+
+    function findPotential(startTerm) {
+        var sLive = hasNode(liveNodes, startTerm);
+        var sNeutral = hasNode(neutralNodes, startTerm);
+        if (sLive && sNeutral) return 'UNDETERMINED';
+        if (sLive) return 'L';
+        if (sNeutral) return 'N';
+
+        var visited = {};
+        visited[startTerm] = true;
+        var queue = [startTerm];
+        var foundL = false;
+        var foundN = false;
+
+        while (queue.length > 0) {
+            var cur = queue.shift();
+            var nexts = Object.prototype.hasOwnProperty.call(adj, cur) ? adj[cur] : [];
+            for (var i = 0; i < nexts.length; i++) {
+                var nb = nexts[i];
+                if (Object.prototype.hasOwnProperty.call(visited, nb)) continue;
+                visited[nb] = true;
+                var nbLive = hasNode(liveNodes, nb);
+                var nbNeutral = hasNode(neutralNodes, nb);
+                if (nbLive || nbNeutral) {
+                    if (nbLive) foundL = true;
+                    if (nbNeutral) foundN = true;
+                    continue;
+                }
+                queue.push(nb);
+            }
+        }
+
+        if (foundL && foundN) return 'UNDETERMINED';
+        if (foundL) return 'L';
+        if (foundN) return 'N';
+        return 'FLOATING';
+    }
+
+    var redPot = findPotential(red);
+    var blackPot = findPotential(black);
+
+    if (redPot === 'UNDETERMINED' || blackPot === 'UNDETERMINED') {
+        return {
+            status: 'UNDETERMINED',
+            voltage: null,
+            label: 'ระบุค่าไม่ได้',
+            detail: 'จุดวัดเชื่อมต่อได้ทั้งฝั่ง L และ N ผ่านโหลด (ยังไม่มีโมเดลแบ่งแรงดัน)',
+            redTerm: red,
+            blackTerm: black
+        };
+    }
+
+    if (redPot === 'FLOATING' || blackPot === 'FLOATING') {
+        return {
+            status: 'FLOATING',
+            voltage: null,
+            label: 'ขั้วลอย',
+            detail: 'มีจุดวัดที่ไม่ได้ต่อถึงทั้งฝั่ง L และ N (ขั้วลอย / วงจรเปิด)',
+            redTerm: red,
+            blackTerm: black
+        };
+    }
+
+    if (redPot === blackPot) {
+        return {
+            status: 'VALUE',
+            voltage: 0,
+            label: '0 VAC',
+            detail: 'ศักย์ไฟฟ้าเท่ากัน (' + redPot + '–' + blackPot + ')',
+            redTerm: red,
+            blackTerm: black
+        };
+    }
+
+    return {
+        status: 'VALUE',
+        voltage: 220,
+        label: '220 VAC',
+        detail: 'มีความต่างศักย์ระหว่าง L กับ N',
+        redTerm: red,
+        blackTerm: black
+    };
+}
+
 // <<< src/core/circuit_solver.js <<<
 
 // >>> src/ui/workbench_svg.js >>>
@@ -5097,6 +5283,9 @@ function renderWorkbenchSvg(lesson, wires, sim, ui) {
     var netLabelParts = [];
     var guideHighlightComps = (ui && ui.guideHighlightComps) ? ui.guideHighlightComps : null;
     var guideHighlightTerms = (ui && ui.guideHighlightTerms) ? ui.guideHighlightTerms : null;
+    var meterActive = Boolean(ui && ui.meterActive);
+    var meterRedTerm = meterActive && ui.meterRedTerm ? ui.meterRedTerm : null;
+    var meterBlackTerm = meterActive && ui.meterBlackTerm ? ui.meterBlackTerm : null;
     var placedLabelBoxes = [];
     var terminalAvoidBoxes = showNetNumbers
         ? (lesson.terminals || []).filter(function (t) { return isCompPlaced(t.comp); }).map(function (t) {
@@ -5362,14 +5551,30 @@ function renderWorkbenchSvg(lesson, wires, sim, ui) {
 
         var isWaiting = Boolean(showFlow && waitingTermMap[t.id]);
         var isGuideTerm = Boolean(guideHighlightTerms && guideHighlightTerms[t.id]);
+        var isMeterRed = meterActive && meterRedTerm === t.id;
+        var isMeterBlack = meterActive && meterBlackTerm === t.id;
+        var meterRingHtml = isMeterRed
+            ? '<circle cx="' + t.x + '" cy="' + t.y + '" r="16.5" class="wb-pin-meter-ring is-red" pointer-events="none"/>' +
+              '<g class="wb-meter-tag is-red" pointer-events="none">' +
+                  '<rect x="' + (t.x + 8) + '" y="' + (t.y - 10) + '" width="13" height="13" rx="3" class="wb-meter-tag-bg"/>' +
+                  '<text x="' + (t.x + 14.5) + '" y="' + (t.y + 0.2) + '" text-anchor="middle" class="wb-meter-tag-text">R</text>' +
+              '</g>'
+            : (isMeterBlack
+                ? '<circle cx="' + t.x + '" cy="' + t.y + '" r="16.5" class="wb-pin-meter-ring is-black" pointer-events="none"/>' +
+                  '<g class="wb-meter-tag is-black" pointer-events="none">' +
+                      '<rect x="' + (t.x + 8) + '" y="' + (t.y - 10) + '" width="13" height="13" rx="3" class="wb-meter-tag-bg"/>' +
+                      '<text x="' + (t.x + 14.5) + '" y="' + (t.y + 0.2) + '" text-anchor="middle" class="wb-meter-tag-text">B</text>' +
+                  '</g>'
+                : '');
         var labelY = t.y - 13;
-        parts.push('<g class="wb-term" data-term="' + escapeHtml(t.id) + '" role="button" tabindex="0" aria-label="ขั้วต่อ ' + escapeHtml(t.id) + '">' +
+        parts.push('<g class="wb-term" data-term="' + escapeHtml(t.id) + '" role="button" tabindex="0" aria-label="ขั้วต่อ ' + escapeHtml(t.id) + (isMeterRed ? ' (สายแดง R)' : (isMeterBlack ? ' (สายดำ B)' : '')) + '">' +
             '<circle cx="' + t.x + '" cy="' + t.y + '" r="15" class="wb-pin-hit"/>' +
             (isGuideTerm ? '<circle cx="' + t.x + '" cy="' + t.y + '" r="14" class="wb-pin-guide-ring" pointer-events="none"/>' : '') +
             (isWaiting ? '<circle cx="' + t.x + '" cy="' + t.y + '" r="12" class="wb-pin-wait-ring"' + flowDelayStyle + '/>' : '') +
             (isSelected ? '<circle cx="' + t.x + '" cy="' + t.y + '" r="13" class="wb-pin-ring"/>' : '') +
             (isTraceEnd ? '<circle cx="' + t.x + '" cy="' + t.y + '" r="14" class="wb-pin-trace-ring"/>' : '') +
             '<circle cx="' + t.x + '" cy="' + t.y + '" r="7" class="' + pinCls + '"/>' +
+            meterRingHtml +
             '<text x="' + t.x + '" y="' + labelY + '" text-anchor="middle" class="wb-term-label' + (isTraceEnd ? ' is-traced' : '') + '">' + escapeHtml(t.label) + '</text>' +
             (isWaiting ? '<title>ไฟรออยู่ที่ขั้วนี้ (ติดหน้าสัมผัสเปิด)</title>' : '') +
             '</g>');
@@ -6379,12 +6584,29 @@ function renderCabinetSvg(lesson, wires, sim, ui) {
             labelAnchor = 'start';
         }
         var tOnDark = t.comp === 'F2' || t.comp === 'R1' || t.comp === 'R2';
-        parts.push('<g class="wb-term' + (photoControlTerm ? ' cab-contactor-terminal' : '') + '" data-term="' + escapeHtml(t.id) + '" role="button" tabindex="0" aria-label="ขั้วต่อ ' + escapeHtml(t.id) + '">' +
+        var cabMeterActive = Boolean(ui && ui.meterActive);
+        var isCabRed = cabMeterActive && ui.meterRedTerm === t.id;
+        var isCabBlack = cabMeterActive && ui.meterBlackTerm === t.id;
+        var cabMeterHtml = isCabRed
+            ? '<circle cx="' + t.x + '" cy="' + t.y + '" r="13.5" class="wb-pin-meter-ring is-red" pointer-events="none"/>' +
+              '<g class="wb-meter-tag is-red" pointer-events="none">' +
+                  '<rect x="' + (t.x + 7) + '" y="' + (t.y - 10) + '" width="12" height="12" rx="3" class="wb-meter-tag-bg"/>' +
+                  '<text x="' + (t.x + 13) + '" y="' + (t.y - 0.5) + '" text-anchor="middle" class="wb-meter-tag-text">R</text>' +
+              '</g>'
+            : (isCabBlack
+                ? '<circle cx="' + t.x + '" cy="' + t.y + '" r="13.5" class="wb-pin-meter-ring is-black" pointer-events="none"/>' +
+                  '<g class="wb-meter-tag is-black" pointer-events="none">' +
+                      '<rect x="' + (t.x + 7) + '" y="' + (t.y - 10) + '" width="12" height="12" rx="3" class="wb-meter-tag-bg"/>' +
+                      '<text x="' + (t.x + 13) + '" y="' + (t.y - 0.5) + '" text-anchor="middle" class="wb-meter-tag-text">B</text>' +
+                  '</g>'
+                : '');
+        parts.push('<g class="wb-term' + (photoControlTerm ? ' cab-contactor-terminal' : '') + '" data-term="' + escapeHtml(t.id) + '" role="button" tabindex="0" aria-label="ขั้วต่อ ' + escapeHtml(t.id) + (isCabRed ? ' (สายแดง R)' : (isCabBlack ? ' (สายดำ B)' : '')) + '">' +
             (photoControlTerm && shortLabel !== t.label ? '<title>' + escapeHtml(t.label) + '</title>' : '') +
             '<circle cx="' + t.x + '" cy="' + t.y + '" r="13" class="wb-pin-hit"/>' +
             (isSelected ? '<circle cx="' + t.x + '" cy="' + t.y + '" r="11" class="wb-pin-ring"/>' : '') +
             (isTraceEnd ? '<circle cx="' + t.x + '" cy="' + t.y + '" r="12" class="wb-pin-trace-ring"/>' : '') +
             '<circle cx="' + t.x + '" cy="' + t.y + '" r="6" class="' + pinCls + '"/>' +
+            cabMeterHtml +
             (photoControlTerm ? renderCabinetScrewSlot(t.x, t.y) : '') +
             '<text x="' + labelX + '" y="' + labelY + '" text-anchor="' + labelAnchor + '" class="wb-term-label cab-term-label' + (tOnDark ? ' is-on-dark' : '') + (isTraceEnd ? ' is-traced' : '') + '">' + escapeHtml(shortLabel) + '</text>' +
             '</g>');
@@ -8518,6 +8740,12 @@ var appState = {
     selectedDiagnosisId: null,
     diagnosisResult: null,
     probedTerminal: null,
+    meterMode: false,
+    meterRedTerm: null,
+    meterBlackTerm: null,
+    meterNotice: null,
+    startHoldActive: false,
+    tsProbeMode: 'single',
     powerOn: false, // แนะนำให้ปิดไฟก่อนต่อสาย แล้วค่อยเปิดเบรกเกอร์ทดสอบ
     startPressed: false,
     start2Pressed: false,
@@ -8765,7 +8993,39 @@ function setLabMode(nextMode) {
     appState.selectedDiagnosisId = null;
     appState.diagnosisResult = null;
     appState.probedTerminal = null;
+    resetMeterState();
     stopTimerLoop();
+}
+
+function isTwoPointMeterAvailable(lesson) {
+    var les = lesson || currentLesson();
+    if (!les || les.id !== 'dol') return false;
+    var isToolRoomPhase = appState.labMode === 'assembly' && !isRequisitionApproved(les);
+    return !isToolRoomPhase;
+}
+
+function isTwoPointMeterActive(lesson) {
+    if (!isTwoPointMeterAvailable(lesson)) return false;
+    if (appState.labMode === 'troubleshoot') {
+        return appState.tsProbeMode === 'two_point';
+    }
+    return Boolean(appState.meterMode);
+}
+
+function releaseStartHold() {
+    if (appState.startHoldActive) {
+        appState.startHoldActive = false;
+        appState.startPressed = false;
+    }
+}
+
+function resetMeterState() {
+    appState.meterMode = false;
+    appState.meterRedTerm = null;
+    appState.meterBlackTerm = null;
+    appState.meterNotice = null;
+    appState.tsProbeMode = 'single';
+    releaseStartHold();
 }
 
 function currentFaultScenario(lesson) {
@@ -8797,6 +9057,10 @@ function selectFaultScenario(randomMode) {
     appState.selectedDiagnosisId = null;
     appState.diagnosisResult = null;
     appState.probedTerminal = null;
+    appState.meterRedTerm = null;
+    appState.meterBlackTerm = null;
+    appState.meterNotice = null;
+    releaseStartHold();
     appState.powerOn = false;
     appState.breakerTrip = null;
     appState.lastSimTrigger = null;
@@ -8882,6 +9146,7 @@ function reopenToolRoom() {
     appState.elapsedSeconds = 0;
     appState.t1TimedOut = false;
     appState.gradeResult = null;
+    resetMeterState();
     stopTimerLoop();
 }
 
@@ -9010,6 +9275,7 @@ function evaluateNow(triggerHint) {
                 trigger: trigger,
                 lessonId: lesson.id
             };
+            releaseStartHold();
             appState.powerOn = false;
             appState.coils = {};
             stopTimerLoop();
@@ -9540,15 +9806,26 @@ function renderTroubleshootPanel(lesson, sim) {
     var probeInfo = appState.probedTerminal
         ? probeTerminalVoltage(sim, appState.probedTerminal)
         : null;
-    var probeHtml = probeInfo
-        ? '<div class="ts-probe-readout state-' + escapeHtml(probeInfo.state.toLowerCase()) + '">' +
-            '<span class="ts-probe-pin mono">จุดวัด: ' + escapeHtml(formatTerminalName(lesson, probeInfo.termId)) + '</span>' +
-            '<strong class="ts-probe-val mono">' + escapeHtml(probeInfo.voltage) + '</strong>' +
-            '<span class="ts-probe-desc">' + escapeHtml(probeInfo.detail) + '</span>' +
+    var isDolTs = lesson.id === 'dol';
+    var tsModeSwitcherHtml = isDolTs
+        ? '<div class="ts-probe-switcher" role="group" aria-label="เลือกเครื่องมือวัด">' +
+            '<button type="button" class="mini-btn' + (appState.tsProbeMode !== 'two_point' ? ' is-active' : '') + '" data-ts-probe-mode="single" aria-pressed="' + (appState.tsProbeMode !== 'two_point') + '">โพรบจุดเดียว</button>' +
+            '<button type="button" class="mini-btn' + (appState.tsProbeMode === 'two_point' ? ' is-active' : '') + '" data-ts-probe-mode="two_point" aria-pressed="' + (appState.tsProbeMode === 'two_point') + '">มิเตอร์สองจุด (V~)</button>' +
           '</div>'
-        : '<div class="ts-probe-readout state-idle">' +
-            '<span class="ts-probe-desc">โหมดวัดไฟ (Voltage Probe): เปิดเบรกเกอร์ 220V แล้วคลิกที่ขั้วต่อใดๆ บนแผง/ตู้ เพื่อวัดแรงดันไล่หาจุดเสีย</span>' +
-          '</div>';
+        : '';
+    var probeHtml = (isDolTs && appState.tsProbeMode === 'two_point')
+        ? '<div class="ts-probe-readout state-idle">' +
+            '<span class="ts-probe-desc">โหมดมิเตอร์สองจุด (V~): คลิกเลือกขั้วแดง (R) และดำ (B) บนแผง แล้วอ่านค่าและกด START ค้างได้ที่การ์ดแหล่งจ่าย</span>' +
+          '</div>'
+        : (probeInfo
+            ? '<div class="ts-probe-readout state-' + escapeHtml(probeInfo.state.toLowerCase()) + '">' +
+                '<span class="ts-probe-pin mono">จุดวัด: ' + escapeHtml(formatTerminalName(lesson, probeInfo.termId)) + '</span>' +
+                '<strong class="ts-probe-val mono">' + escapeHtml(probeInfo.voltage) + '</strong>' +
+                '<span class="ts-probe-desc">' + escapeHtml(probeInfo.detail) + '</span>' +
+              '</div>'
+            : '<div class="ts-probe-readout state-idle">' +
+                '<span class="ts-probe-desc">โหมดวัดไฟ (Voltage Probe): เปิดเบรกเกอร์ 220V แล้วคลิกที่ขั้วต่อใดๆ บนแผง/ตู้ เพื่อวัดแรงดันไล่หาจุดเสีย</span>' +
+              '</div>');
 
     var diagOptions = getDiagnosisOptionsForScenario(lesson, scenario);
     var optionsHtml = diagOptions.map(function (item) {
@@ -9580,6 +9857,7 @@ function renderTroubleshootPanel(lesson, sim) {
             '</div>' +
         '</div>' +
         '<div class="ts-symptom"><strong>อาการที่ผู้ควบคุมเครื่องแจ้ง:</strong> ' + escapeHtml(scenario.symptom) + '</div>' +
+        tsModeSwitcherHtml +
         probeHtml +
         '<div class="ts-diag-box">' +
             '<div class="ts-diag-head">เลือกสาเหตุของจุดเสียที่วินิจฉัยได้:</div>' +
@@ -10182,6 +10460,51 @@ function renderLabHtml() {
     var guideDetailHtml = renderGuidedWiringSidebarDetail(lesson, guideEval);
     var hideLegacyHints = shouldHideLegacyHints(lesson);
     var breakerTripNoticeHtml = renderBreakerTripNoticeHtml();
+    var meterAvailable = isTwoPointMeterAvailable(lesson);
+    var meterActive = isTwoPointMeterActive(lesson);
+    var meterPlacedArg = appState.labMode === 'assembly' ? currentPlacedIds(lesson) : null;
+    var meterFaultArg = currentActiveFault(lesson);
+    var meterHtml = '';
+    if (meterAvailable) {
+        var meterTripped = Boolean(appState.breakerTrip && appState.breakerTrip.active && appState.breakerTrip.lessonId === lesson.id);
+        var meterRes = meterActive
+            ? measureTwoPointVoltage(lesson, wires, currentSimInputs(), sim, appState.meterRedTerm, appState.meterBlackTerm, {
+                tripped: meterTripped,
+                placedComponentIds: meterPlacedArg,
+                fault: meterFaultArg
+            })
+            : null;
+        var canHoldStart = Boolean(appState.powerOn && !appState.overloadTripped);
+        var redText = appState.meterRedTerm ? (isSplitView ? appState.meterRedTerm : formatTerminalName(lesson, appState.meterRedTerm)) : '—';
+        var blackText = appState.meterBlackTerm ? (isSplitView ? appState.meterBlackTerm : formatTerminalName(lesson, appState.meterBlackTerm)) : '—';
+        var meterStatusCls = meterRes ? ('status-' + meterRes.status.toLowerCase()) : 'status-off';
+        var meterValueText = meterRes ? meterRes.label : 'ปิดโหมดวัด';
+        var meterDetailText = meterRes ? meterRes.detail : '';
+        meterHtml = '<div class="two-point-meter" data-two-point-meter="1">' +
+            '<div class="meter-toolbar">' +
+                (appState.labMode === 'troubleshoot'
+                    ? '<span class="meter-mode-label">' + escapeHtml(meterActive ? 'มิเตอร์สองจุด (V~) เปิดอยู่' : 'สลับไปมิเตอร์สองจุดในใบแจ้งซ่อม') + '</span>'
+                    : '<button type="button" class="mini-btn meter-toggle-btn' + (meterActive ? ' is-active' : '') + '" data-toggle-meter="1" aria-pressed="' + meterActive + '">' + escapeHtml(meterActive ? 'V~ มิเตอร์สองจุด: เปิด' : 'V~ มิเตอร์สองจุด') + '</button>') +
+                (meterActive
+                    ? '<button type="button" class="mini-btn meter-hold-btn' + (appState.startHoldActive ? ' is-holding' : '') + '" data-toggle-start-hold="1" aria-pressed="' + appState.startHoldActive + '"' + (!canHoldStart && !appState.startHoldActive ? ' disabled' : '') + '>' + escapeHtml(appState.startHoldActive ? 'ปล่อย START ค้าง' : 'กด START ค้าง') + '</button>'
+                    : '') +
+                (appState.startHoldActive ? '<span class="meter-hold-badge">' + escapeHtml('กำลังค้าง') + '</span>' : '') +
+            '</div>' +
+            (meterActive
+                ? '<div class="meter-readout ' + escapeHtml(meterStatusCls) + '" role="status" aria-live="polite" data-meter-status="' + escapeHtml(meterRes.status) + '">' +
+                    '<div class="meter-probes mono">' +
+                        '<span class="meter-probe-chip is-red">' + escapeHtml('R: ' + redText) + '</span>' +
+                        '<span class="meter-probe-chip is-black">' + escapeHtml('B: ' + blackText) + '</span>' +
+                    '</div>' +
+                    '<strong class="meter-value mono">' + escapeHtml(meterValueText) + '</strong>' +
+                    '<span class="meter-detail">' + escapeHtml(meterDetailText) + '</span>' +
+                  '</div>'
+                : '') +
+            (meterActive && appState.meterNotice
+                ? '<div class="meter-notice" role="status" aria-live="polite">' + escapeHtml(appState.meterNotice) + '</div>'
+                : '') +
+        '</div>';
+    }
     var boardBodyHtml = '';
     if (diagramMode === 'replace') {
         var diagramLiveReplace = buildDiagramLiveState(lesson, sim);
@@ -10226,7 +10549,7 @@ function renderLabHtml() {
         var netMap = useNetNumbers ? buildReferenceNetMap(lesson) : null;
         var guideHighlights = getGuideHighlightState(lesson, guideEval);
         var svgUi = Object.assign({}, appState, {
-            selectedTerminal: appState.labMode === 'troubleshoot' ? appState.probedTerminal : appState.selectedTerminal,
+            selectedTerminal: appState.labMode === 'troubleshoot' ? (meterActive ? null : appState.probedTerminal) : appState.selectedTerminal,
             placedComponentIds: currentPlacedIds(lesson),
             powerWires: powerWires,
             powerSim: powerSim,
@@ -10235,7 +10558,10 @@ function renderLabHtml() {
             showNetNumbers: useNetNumbers,
             netMap: netMap,
             guideHighlightComps: guideHighlights.comps,
-            guideHighlightTerms: guideHighlights.terms
+            guideHighlightTerms: guideHighlights.terms,
+            meterActive: meterActive,
+            meterRedTerm: meterActive ? appState.meterRedTerm : null,
+            meterBlackTerm: meterActive ? appState.meterBlackTerm : null
         });
         var wiringNoticeHtml = appState.wiringNotice
             ? '<div class="wiring-notice is-' + escapeHtml(appState.wiringNotice.type || 'info') + '" role="' + (appState.wiringNotice.type === 'danger' ? 'alert' : 'status') + '">' +
@@ -10326,6 +10652,7 @@ function renderLabHtml() {
                     '</div>' +
                     sensorsHtml +
                     timerHtml +
+                    (typeof meterHtml === 'string' ? meterHtml : '') +
                 '</section>' +
                 '<section class="card">' +
                     '<h2>2. เครื่องมือเดินสาย (' + wires.length + ' เส้น · บันทึกอัตโนมัติ)</h2>' +
@@ -10405,6 +10732,25 @@ function renderApp() {
 }
 
 function handleTerminalClick(termId) {
+    if (isTwoPointMeterActive(currentLesson())) {
+        appState.meterNotice = null;
+        if (!appState.meterRedTerm) {
+            appState.meterRedTerm = termId;
+            appState.meterBlackTerm = null;
+        } else if (!appState.meterBlackTerm) {
+            if (appState.meterRedTerm === termId) {
+                appState.meterRedTerm = null;
+                appState.meterBlackTerm = null;
+            } else {
+                appState.meterBlackTerm = termId;
+            }
+        } else {
+            appState.meterRedTerm = termId;
+            appState.meterBlackTerm = null;
+        }
+        renderApp();
+        return;
+    }
     if (appState.labMode === 'troubleshoot') {
         appState.probedTerminal = termId;
         renderApp();
@@ -10441,6 +10787,11 @@ function handleTerminalClick(termId) {
 }
 
 function handlePowerTerminalClick(termId) {
+    if (isTwoPointMeterActive(currentLesson())) {
+        appState.meterNotice = 'ยังไม่รองรับการวัดขั้ววงจรกำลัง 3 เฟส — กรุณาคลิกขั้ววงจรควบคุม 220V';
+        renderApp();
+        return;
+    }
     appState.selectedTerminal = null;
     appState.selectedWireIndex = null;
     appState.selectedPowerWireIndex = null;
@@ -10527,6 +10878,7 @@ function switchLesson(nextLessonId) {
     appState.selectedDiagnosisId = null;
     appState.diagnosisResult = null;
     appState.probedTerminal = null;
+    resetMeterState();
     stopTimerLoop();
 }
 
@@ -10568,6 +10920,7 @@ function resetProgressState() {
     appState.breakerTrip = null;
     appState.lastSimTrigger = null;
     appState.coils = {};
+    resetMeterState();
 }
 
 function importProgressFromText(text, fileName) {
@@ -10792,6 +11145,7 @@ function onDocClick(event) {
         appState.selectedTerminal = null;
         appState.selectedWireIndex = null;
         appState.powerOn = false;
+        releaseStartHold();
         stopTimerLoop();
         renderApp();
         return;
@@ -10861,6 +11215,59 @@ function onDocClick(event) {
         return;
     }
 
+    var tsProbeModeBtn = target.closest('[data-ts-probe-mode]');
+    if (tsProbeModeBtn) {
+        var nextProbeMode = tsProbeModeBtn.getAttribute('data-ts-probe-mode');
+        if (nextProbeMode === 'single' || nextProbeMode === 'two_point') {
+            appState.tsProbeMode = nextProbeMode;
+            appState.probedTerminal = null;
+            appState.meterRedTerm = null;
+            appState.meterBlackTerm = null;
+            appState.meterNotice = null;
+            if (nextProbeMode === 'single') {
+                releaseStartHold();
+            }
+            renderApp();
+        }
+        return;
+    }
+
+    if (target.closest('[data-toggle-meter]')) {
+        if (!isTwoPointMeterAvailable(lesson)) return;
+        if (!appState.meterMode) {
+            appState.meterMode = true;
+            appState.selectedTerminal = null;
+            appState.selectedWireIndex = null;
+            appState.selectedPowerTerminal = null;
+            appState.selectedPowerWireIndex = null;
+            appState.meterNotice = null;
+        } else {
+            appState.meterMode = false;
+            appState.meterRedTerm = null;
+            appState.meterBlackTerm = null;
+            appState.meterNotice = null;
+            releaseStartHold();
+        }
+        renderApp();
+        return;
+    }
+
+    if (target.closest('[data-toggle-start-hold]')) {
+        if (!isTwoPointMeterActive(lesson)) return;
+        if (appState.startHoldActive) {
+            releaseStartHold();
+            renderApp();
+            return;
+        }
+        if (appState.powerOn && !appState.overloadTripped) {
+            appState.startHoldActive = true;
+            appState.startPressed = true;
+            appState.lastSimTrigger = 'START';
+            renderApp();
+        }
+        return;
+    }
+
     if (target.closest('[data-toggle-power]')) {
         if (!appState.powerOn) {
             appState.powerOn = true;
@@ -10868,6 +11275,7 @@ function onDocClick(event) {
             appState.wiringNotice = null;
             appState.lastSimTrigger = 'POWER_ON';
         } else {
+            releaseStartHold();
             appState.powerOn = false;
             appState.lastSimTrigger = null;
             appState.coils = {};
@@ -10998,6 +11406,7 @@ function onDocClick(event) {
         var ctrl = ctrlBtn.getAttribute('data-ctrl');
         if (ctrl === 'overload') {
             appState.overloadTripped = !appState.overloadTripped;
+            if (appState.overloadTripped) releaseStartHold();
             appState.lastSimTrigger = 'OVERLOAD';
             renderApp();
         } else if (ctrl === 'overload2') {
@@ -11008,7 +11417,12 @@ function onDocClick(event) {
             appState.startPressed = true;
             appState.lastSimTrigger = 'START';
             renderApp();
-            setTimeout(function () { appState.startPressed = false; renderApp(); }, 200);
+            setTimeout(function () {
+                if (!appState.startHoldActive) {
+                    appState.startPressed = false;
+                    renderApp();
+                }
+            }, 200);
         } else if (ctrl === 'start2' && appState.powerOn && !appState.overloadTripped) {
             appState.start2Pressed = true;
             appState.lastSimTrigger = 'START2';
@@ -11061,6 +11475,7 @@ function onDocClick(event) {
 
     var powerWireEl = target.closest('[data-select-power-wire]');
     if (powerWireEl) {
+        if (isTwoPointMeterActive(lesson)) return;
         var pIdx = Number(powerWireEl.getAttribute('data-select-power-wire'));
         appState.selectedTerminal = null;
         appState.selectedWireIndex = null;
@@ -11072,6 +11487,7 @@ function onDocClick(event) {
 
     var wireEl = target.closest('[data-select-wire]');
     if (wireEl) {
+        if (isTwoPointMeterActive(lesson)) return;
         var idx = Number(wireEl.getAttribute('data-select-wire'));
         appState.selectedTerminal = null;
         appState.selectedPowerTerminal = null;
@@ -11107,6 +11523,16 @@ function onDocKeyDown(event) {
     if (event.key === 'Escape') {
         if (appState.guideLessonId) {
             appState.guideLessonId = null;
+            renderApp();
+            return;
+        }
+        var curLessonEsc = currentLesson();
+        var diagModeEsc = getDiagramViewMode(curLessonEsc);
+        if (diagModeEsc !== 'replace' && isTwoPointMeterActive(curLessonEsc) &&
+            (appState.meterRedTerm || appState.meterBlackTerm)) {
+            appState.meterRedTerm = null;
+            appState.meterBlackTerm = null;
+            appState.meterNotice = null;
             renderApp();
             return;
         }

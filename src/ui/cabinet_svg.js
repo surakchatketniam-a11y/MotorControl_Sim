@@ -879,12 +879,29 @@ function renderCabinetSvg(lesson, wires, sim, ui) {
             labelAnchor = 'start';
         }
         var tOnDark = t.comp === 'F2' || t.comp === 'R1' || t.comp === 'R2';
-        parts.push('<g class="wb-term' + (photoControlTerm ? ' cab-contactor-terminal' : '') + '" data-term="' + escapeHtml(t.id) + '" role="button" tabindex="0" aria-label="ขั้วต่อ ' + escapeHtml(t.id) + '">' +
+        var cabMeterActive = Boolean(ui && ui.meterActive);
+        var isCabRed = cabMeterActive && ui.meterRedTerm === t.id;
+        var isCabBlack = cabMeterActive && ui.meterBlackTerm === t.id;
+        var cabMeterHtml = isCabRed
+            ? '<circle cx="' + t.x + '" cy="' + t.y + '" r="13.5" class="wb-pin-meter-ring is-red" pointer-events="none"/>' +
+              '<g class="wb-meter-tag is-red" pointer-events="none">' +
+                  '<rect x="' + (t.x + 7) + '" y="' + (t.y - 10) + '" width="12" height="12" rx="3" class="wb-meter-tag-bg"/>' +
+                  '<text x="' + (t.x + 13) + '" y="' + (t.y - 0.5) + '" text-anchor="middle" class="wb-meter-tag-text">R</text>' +
+              '</g>'
+            : (isCabBlack
+                ? '<circle cx="' + t.x + '" cy="' + t.y + '" r="13.5" class="wb-pin-meter-ring is-black" pointer-events="none"/>' +
+                  '<g class="wb-meter-tag is-black" pointer-events="none">' +
+                      '<rect x="' + (t.x + 7) + '" y="' + (t.y - 10) + '" width="12" height="12" rx="3" class="wb-meter-tag-bg"/>' +
+                      '<text x="' + (t.x + 13) + '" y="' + (t.y - 0.5) + '" text-anchor="middle" class="wb-meter-tag-text">B</text>' +
+                  '</g>'
+                : '');
+        parts.push('<g class="wb-term' + (photoControlTerm ? ' cab-contactor-terminal' : '') + '" data-term="' + escapeHtml(t.id) + '" role="button" tabindex="0" aria-label="ขั้วต่อ ' + escapeHtml(t.id) + (isCabRed ? ' (สายแดง R)' : (isCabBlack ? ' (สายดำ B)' : '')) + '">' +
             (photoControlTerm && shortLabel !== t.label ? '<title>' + escapeHtml(t.label) + '</title>' : '') +
             '<circle cx="' + t.x + '" cy="' + t.y + '" r="13" class="wb-pin-hit"/>' +
             (isSelected ? '<circle cx="' + t.x + '" cy="' + t.y + '" r="11" class="wb-pin-ring"/>' : '') +
             (isTraceEnd ? '<circle cx="' + t.x + '" cy="' + t.y + '" r="12" class="wb-pin-trace-ring"/>' : '') +
             '<circle cx="' + t.x + '" cy="' + t.y + '" r="6" class="' + pinCls + '"/>' +
+            cabMeterHtml +
             (photoControlTerm ? renderCabinetScrewSlot(t.x, t.y) : '') +
             '<text x="' + labelX + '" y="' + labelY + '" text-anchor="' + labelAnchor + '" class="wb-term-label cab-term-label' + (tOnDark ? ' is-on-dark' : '') + (isTraceEnd ? ' is-traced' : '') + '">' + escapeHtml(shortLabel) + '</text>' +
             '</g>');
