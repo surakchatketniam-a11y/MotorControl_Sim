@@ -4922,26 +4922,13 @@ function measureTwoPointVoltage(lesson, wires, inputs, sim, redTerm, blackTerm, 
     var inp = inputs || {};
     var coils = (sim && sim.coils) || {};
 
-    var adj = {};
+    var adj = buildAdjacency(activeLesson, activeWires, inp, coils, fault);
     function addEdge(a, b) {
         if (!a || !b) return;
         if (!Object.prototype.hasOwnProperty.call(adj, a)) adj[a] = [];
         if (!Object.prototype.hasOwnProperty.call(adj, b)) adj[b] = [];
         adj[a].push(b);
         adj[b].push(a);
-    }
-
-    for (var wi = 0; wi < activeWires.length; wi++) {
-        var w = activeWires[wi];
-        if (w && w.from && w.to) addEdge(w.from, w.to);
-    }
-
-    var contacts = (activeLesson && Array.isArray(activeLesson.contacts)) ? activeLesson.contacts : [];
-    for (var ci = 0; ci < contacts.length; ci++) {
-        var ct = contacts[ci];
-        if (!ct) continue;
-        if (fault && fault.type === 'contact_open' && fault.contactId === ct.id) continue;
-        if (isContactClosed(ct, inp, coils)) addEdge(ct.from, ct.to);
     }
 
     var lessonCoils = (activeLesson && Array.isArray(activeLesson.coils)) ? activeLesson.coils : [];
@@ -5553,14 +5540,15 @@ function renderWorkbenchSvg(lesson, wires, sim, ui) {
         var isGuideTerm = Boolean(guideHighlightTerms && guideHighlightTerms[t.id]);
         var isMeterRed = meterActive && meterRedTerm === t.id;
         var isMeterBlack = meterActive && meterBlackTerm === t.id;
+        var hasMeterOnTerm = isMeterRed || isMeterBlack;
         var meterRingHtml = isMeterRed
-            ? '<circle cx="' + t.x + '" cy="' + t.y + '" r="16.5" class="wb-pin-meter-ring is-red" pointer-events="none"/>' +
+            ? '<circle cx="' + t.x + '" cy="' + t.y + '" r="9" class="wb-pin-meter-ring is-red" pointer-events="none"/>' +
               '<g class="wb-meter-tag is-red" pointer-events="none">' +
                   '<rect x="' + (t.x + 8) + '" y="' + (t.y - 10) + '" width="13" height="13" rx="3" class="wb-meter-tag-bg"/>' +
                   '<text x="' + (t.x + 14.5) + '" y="' + (t.y + 0.2) + '" text-anchor="middle" class="wb-meter-tag-text">R</text>' +
               '</g>'
             : (isMeterBlack
-                ? '<circle cx="' + t.x + '" cy="' + t.y + '" r="16.5" class="wb-pin-meter-ring is-black" pointer-events="none"/>' +
+                ? '<circle cx="' + t.x + '" cy="' + t.y + '" r="9" class="wb-pin-meter-ring is-black" pointer-events="none"/>' +
                   '<g class="wb-meter-tag is-black" pointer-events="none">' +
                       '<rect x="' + (t.x + 8) + '" y="' + (t.y - 10) + '" width="13" height="13" rx="3" class="wb-meter-tag-bg"/>' +
                       '<text x="' + (t.x + 14.5) + '" y="' + (t.y + 0.2) + '" text-anchor="middle" class="wb-meter-tag-text">B</text>' +
@@ -5569,7 +5557,7 @@ function renderWorkbenchSvg(lesson, wires, sim, ui) {
         var labelY = t.y - 13;
         parts.push('<g class="wb-term" data-term="' + escapeHtml(t.id) + '" role="button" tabindex="0" aria-label="ขั้วต่อ ' + escapeHtml(t.id) + (isMeterRed ? ' (สายแดง R)' : (isMeterBlack ? ' (สายดำ B)' : '')) + '">' +
             '<circle cx="' + t.x + '" cy="' + t.y + '" r="15" class="wb-pin-hit"/>' +
-            (isGuideTerm ? '<circle cx="' + t.x + '" cy="' + t.y + '" r="14" class="wb-pin-guide-ring" pointer-events="none"/>' : '') +
+            (isGuideTerm && !hasMeterOnTerm ? '<circle cx="' + t.x + '" cy="' + t.y + '" r="9" class="wb-pin-guide-ring" pointer-events="none"/>' : '') +
             (isWaiting ? '<circle cx="' + t.x + '" cy="' + t.y + '" r="12" class="wb-pin-wait-ring"' + flowDelayStyle + '/>' : '') +
             (isSelected ? '<circle cx="' + t.x + '" cy="' + t.y + '" r="13" class="wb-pin-ring"/>' : '') +
             (isTraceEnd ? '<circle cx="' + t.x + '" cy="' + t.y + '" r="14" class="wb-pin-trace-ring"/>' : '') +
@@ -6588,13 +6576,13 @@ function renderCabinetSvg(lesson, wires, sim, ui) {
         var isCabRed = cabMeterActive && ui.meterRedTerm === t.id;
         var isCabBlack = cabMeterActive && ui.meterBlackTerm === t.id;
         var cabMeterHtml = isCabRed
-            ? '<circle cx="' + t.x + '" cy="' + t.y + '" r="13.5" class="wb-pin-meter-ring is-red" pointer-events="none"/>' +
+            ? '<circle cx="' + t.x + '" cy="' + t.y + '" r="8" class="wb-pin-meter-ring is-red" pointer-events="none"/>' +
               '<g class="wb-meter-tag is-red" pointer-events="none">' +
                   '<rect x="' + (t.x + 7) + '" y="' + (t.y - 10) + '" width="12" height="12" rx="3" class="wb-meter-tag-bg"/>' +
                   '<text x="' + (t.x + 13) + '" y="' + (t.y - 0.5) + '" text-anchor="middle" class="wb-meter-tag-text">R</text>' +
               '</g>'
             : (isCabBlack
-                ? '<circle cx="' + t.x + '" cy="' + t.y + '" r="13.5" class="wb-pin-meter-ring is-black" pointer-events="none"/>' +
+                ? '<circle cx="' + t.x + '" cy="' + t.y + '" r="8" class="wb-pin-meter-ring is-black" pointer-events="none"/>' +
                   '<g class="wb-meter-tag is-black" pointer-events="none">' +
                       '<rect x="' + (t.x + 7) + '" y="' + (t.y - 10) + '" width="12" height="12" rx="3" class="wb-meter-tag-bg"/>' +
                       '<text x="' + (t.x + 13) + '" y="' + (t.y - 0.5) + '" text-anchor="middle" class="wb-meter-tag-text">B</text>' +
@@ -9589,7 +9577,8 @@ function shouldHideLegacyHints(lesson) {
         shouldUseGuidedWiring(lesson) ||
         appState.labMode === 'troubleshoot' ||
         (isToolRoomPhase && hasLessonWiringSteps(lesson)) ||
-        (diagramMode === 'replace' && hasLessonWiringSteps(lesson))
+        (diagramMode === 'replace' && hasLessonWiringSteps(lesson)) ||
+        (appState.boardStyle === 'cabinet' && hasLessonWiringSteps(lesson))
     );
 }
 
@@ -10429,13 +10418,30 @@ function renderLabHtml() {
     var gradeHtml = '';
     if (appState.gradeResult) {
         var g = appState.gradeResult;
+        var sortedChecks = g.checks.map(function (c, idx) {
+            var rank = c.pass ? 2 : (c.blocked ? 1 : 0);
+            return { c: c, rank: rank, idx: idx };
+        }).sort(function (a, b) {
+            return (a.rank - b.rank) || (a.idx - b.idx);
+        }).map(function (item) { return item.c; });
+        var failCount = 0;
+        var waitCount = 0;
+        var passCount = 0;
+        for (var gi = 0; gi < g.checks.length; gi++) {
+            if (g.checks[gi].pass) passCount++;
+            else if (g.checks[gi].blocked) waitCount++;
+            else failCount++;
+        }
+        var gradeTitle = g.allPassed
+            ? 'ผ่านครบทุกเงื่อนไข! วงจรทำงานถูกต้องปลอดภัย'
+            : ('ผลการตรวจวงจร — ต้องแก้ ' + failCount + ' · รอ ' + waitCount + ' · ผ่าน ' + passCount);
         var gradeA11y = isSplitView ? ' tabindex="0" role="region" aria-label="' + escapeHtml('ผลการตรวจวงจร เลื่อนดูได้') + '"' : '';
         gradeHtml = '<section class="grade-box ' + (g.allPassed ? 'is-pass' : 'is-fail') + '"' + gradeA11y + '>' +
-            '<h3>' + (g.allPassed ? 'ผ่านครบทุกเงื่อนไข! วงจรทำงานถูกต้องปลอดภัย' : 'ผลการตรวจวงจร (ยังมีจุดที่ต้องแก้ไข)') + '</h3>' +
+            '<h3>' + escapeHtml(gradeTitle) + '</h3>' +
             (g.allPassed && isAssistedAttempt(lesson.id)
                 ? '<p class="grade-assist-note">บทนี้ใช้เฉลยช่วย จึงยังไม่นับเป็น “ผ่านด้วยตนเอง” — กด “ล้างสายทั้งหมด” แล้วต่อสายเองอีกครั้งเพื่อรับการนับ</p>'
                 : '') +
-            '<ul class="grade-list">' + g.checks.map(function (c) {
+            '<ul class="grade-list">' + sortedChecks.map(function (c) {
                 var liCls = c.pass ? 'pass' : (c.blocked ? 'blocked' : 'fail');
                 var liTag = c.pass ? '[ผ่าน] ' : (c.blocked ? '[รอ] ' : '[แก้] ');
                 return '<li class="' + liCls + '"><strong>' + liTag + escapeHtml(c.label) + '</strong><span>' + escapeHtml(c.detail) + '</span></li>';
@@ -10678,7 +10684,9 @@ function renderLabHtml() {
                     (isSplitView ? '</div><div class="split-tools-right">' : '') +
                     (useGuidedWiring
                         ? guideDetailHtml
-                        : (hideLegacyHints ? '' : '<div class="hint-box"><strong>คำแนะนำครูช่างไฟฟ้า:</strong><p>' + escapeHtml(hintText) + '</p></div>')) +
+                        : ((appState.boardStyle === 'cabinet' && hasLessonWiringSteps(lesson) && appState.labMode !== 'troubleshoot' && !isToolRoomPhase && diagramMode !== 'replace')
+                            ? '<div class="cabinet-guide-note" role="note"><span>' + escapeHtml('คำใบ้ 3 ระดับอยู่ที่แผงมาตรฐาน') + '</span> <button type="button" class="mini-btn" data-board-style="schematic">' + escapeHtml('ไปแผงมาตรฐาน') + '</button></div>'
+                            : (hideLegacyHints ? '' : '<div class="hint-box"><strong>คำแนะนำครูช่างไฟฟ้า:</strong><p>' + escapeHtml(hintText) + '</p></div>'))) +
                     gradeHtml +
                     (isSplitView ? '</div></div>' : '') +
                 '</section>' +

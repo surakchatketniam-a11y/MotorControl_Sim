@@ -2125,26 +2125,13 @@ function measureTwoPointVoltage(lesson, wires, inputs, sim, redTerm, blackTerm, 
     var inp = inputs || {};
     var coils = (sim && sim.coils) || {};
 
-    var adj = {};
+    var adj = buildAdjacency(activeLesson, activeWires, inp, coils, fault);
     function addEdge(a, b) {
         if (!a || !b) return;
         if (!Object.prototype.hasOwnProperty.call(adj, a)) adj[a] = [];
         if (!Object.prototype.hasOwnProperty.call(adj, b)) adj[b] = [];
         adj[a].push(b);
         adj[b].push(a);
-    }
-
-    for (var wi = 0; wi < activeWires.length; wi++) {
-        var w = activeWires[wi];
-        if (w && w.from && w.to) addEdge(w.from, w.to);
-    }
-
-    var contacts = (activeLesson && Array.isArray(activeLesson.contacts)) ? activeLesson.contacts : [];
-    for (var ci = 0; ci < contacts.length; ci++) {
-        var ct = contacts[ci];
-        if (!ct) continue;
-        if (fault && fault.type === 'contact_open' && fault.contactId === ct.id) continue;
-        if (isContactClosed(ct, inp, coils)) addEdge(ct.from, ct.to);
     }
 
     var lessonCoils = (activeLesson && Array.isArray(activeLesson.coils)) ? activeLesson.coils : [];

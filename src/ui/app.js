@@ -1092,7 +1092,8 @@ function shouldHideLegacyHints(lesson) {
         shouldUseGuidedWiring(lesson) ||
         appState.labMode === 'troubleshoot' ||
         (isToolRoomPhase && hasLessonWiringSteps(lesson)) ||
-        (diagramMode === 'replace' && hasLessonWiringSteps(lesson))
+        (diagramMode === 'replace' && hasLessonWiringSteps(lesson)) ||
+        (appState.boardStyle === 'cabinet' && hasLessonWiringSteps(lesson))
     );
 }
 
@@ -1932,13 +1933,30 @@ function renderLabHtml() {
     var gradeHtml = '';
     if (appState.gradeResult) {
         var g = appState.gradeResult;
+        var sortedChecks = g.checks.map(function (c, idx) {
+            var rank = c.pass ? 2 : (c.blocked ? 1 : 0);
+            return { c: c, rank: rank, idx: idx };
+        }).sort(function (a, b) {
+            return (a.rank - b.rank) || (a.idx - b.idx);
+        }).map(function (item) { return item.c; });
+        var failCount = 0;
+        var waitCount = 0;
+        var passCount = 0;
+        for (var gi = 0; gi < g.checks.length; gi++) {
+            if (g.checks[gi].pass) passCount++;
+            else if (g.checks[gi].blocked) waitCount++;
+            else failCount++;
+        }
+        var gradeTitle = g.allPassed
+            ? 'ผ่านครบทุกเงื่อนไข! วงจรทำงานถูกต้องปลอดภัย'
+            : ('ผลการตรวจวงจร — ต้องแก้ ' + failCount + ' · รอ ' + waitCount + ' · ผ่าน ' + passCount);
         var gradeA11y = isSplitView ? ' tabindex="0" role="region" aria-label="' + escapeHtml('ผลการตรวจวงจร เลื่อนดูได้') + '"' : '';
         gradeHtml = '<section class="grade-box ' + (g.allPassed ? 'is-pass' : 'is-fail') + '"' + gradeA11y + '>' +
-            '<h3>' + (g.allPassed ? 'ผ่านครบทุกเงื่อนไข! วงจรทำงานถูกต้องปลอดภัย' : 'ผลการตรวจวงจร (ยังมีจุดที่ต้องแก้ไข)') + '</h3>' +
+            '<h3>' + escapeHtml(gradeTitle) + '</h3>' +
             (g.allPassed && isAssistedAttempt(lesson.id)
                 ? '<p class="grade-assist-note">บทนี้ใช้เฉลยช่วย จึงยังไม่นับเป็น “ผ่านด้วยตนเอง” — กด “ล้างสายทั้งหมด” แล้วต่อสายเองอีกครั้งเพื่อรับการนับ</p>'
                 : '') +
-            '<ul class="grade-list">' + g.checks.map(function (c) {
+            '<ul class="grade-list">' + sortedChecks.map(function (c) {
                 var liCls = c.pass ? 'pass' : (c.blocked ? 'blocked' : 'fail');
                 var liTag = c.pass ? '[ผ่าน] ' : (c.blocked ? '[รอ] ' : '[แก้] ');
                 return '<li class="' + liCls + '"><strong>' + liTag + escapeHtml(c.label) + '</strong><span>' + escapeHtml(c.detail) + '</span></li>';
@@ -2181,7 +2199,9 @@ function renderLabHtml() {
                     (isSplitView ? '</div><div class="split-tools-right">' : '') +
                     (useGuidedWiring
                         ? guideDetailHtml
-                        : (hideLegacyHints ? '' : '<div class="hint-box"><strong>คำแนะนำครูช่างไฟฟ้า:</strong><p>' + escapeHtml(hintText) + '</p></div>')) +
+                        : ((appState.boardStyle === 'cabinet' && hasLessonWiringSteps(lesson) && appState.labMode !== 'troubleshoot' && !isToolRoomPhase && diagramMode !== 'replace')
+                            ? '<div class="cabinet-guide-note" role="note"><span>' + escapeHtml('คำใบ้ 3 ระดับอยู่ที่แผงมาตรฐาน') + '</span> <button type="button" class="mini-btn" data-board-style="schematic">' + escapeHtml('ไปแผงมาตรฐาน') + '</button></div>'
+                            : (hideLegacyHints ? '' : '<div class="hint-box"><strong>คำแนะนำครูช่างไฟฟ้า:</strong><p>' + escapeHtml(hintText) + '</p></div>'))) +
                     gradeHtml +
                     (isSplitView ? '</div></div>' : '') +
                 '</section>' +

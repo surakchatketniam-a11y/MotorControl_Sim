@@ -198,13 +198,13 @@ test('F-03 & F-04 & F-05 & F-06: โหมดวัดไม่แก้สา�
 
     // เปิดไฟ -> กด START ปกติ -> กด START ค้างก่อน 200ms -> flush timer แล้วต้องยังค้าง
     h.click({ 'data-toggle-power': '1' });
-    assert.match(h.root.innerHTML, /220 VAC/);
+    assert.match(h.root.innerHTML, /class="meter-value[^"]*">220 VAC</);
     h.click({ 'data-ctrl': 'start' });
     h.click({ 'data-toggle-start-hold': '1' });
     h.flushTimers();
     assert.equal(h.sim.appState.startHoldActive, true);
     assert.equal(h.sim.appState.startPressed, true);
-    assert.match(h.root.innerHTML, /0 VAC/);
+    assert.match(h.root.innerHTML, /class="meter-value[^"]*">0 VAC</);
 
     // ไม่บันทึกลง localStorage
     const rawSaved = h.saved[Object.keys(h.saved)[0]] || '';
@@ -387,25 +387,25 @@ test('F-R01 & F-R03: START ค้างถูกปล่อยครบทุ�
     h.click({ 'data-term': 'K1_A1' });
     h.click({ 'data-term': 'K1_A2' });
     h.click({ 'data-toggle-power': '1' });
-    assert.match(h.root.innerHTML, /data-meter-status="VALUE"[^>]*>[\s\S]*?0 VAC/);
+    assert.match(h.root.innerHTML, /class="meter-value[^"]*">0 VAC</);
     h.click({ 'data-ctrl': 'start' });
     h.flushTimers();
-    assert.match(h.root.innerHTML, /data-meter-status="VALUE"[^>]*>[\s\S]*?220 VAC/);
+    assert.match(h.root.innerHTML, /class="meter-value[^"]*">220 VAC</);
     h.click({ 'data-ctrl': 'stop' });
     h.flushTimers();
-    assert.match(h.root.innerHTML, /data-meter-status="VALUE"[^>]*>[\s\S]*?0 VAC/);
+    assert.match(h.root.innerHTML, /class="meter-value[^"]*">0 VAC</);
 
     // ลบสาย S1_2 -> S2_3 และ S2_3 -> K1_13 -> S2_3 กลายเป็น FLOATING แล้ว Undo กลับมาเป็น 220 VAC
     const wWithoutS23 = dol.solutionWires.filter((w) => w.from !== 'S2_3' && w.to !== 'S2_3');
     h.click({ 'data-term': 'S2_3' });
     h.click({ 'data-term': 'N' });
-    assert.match(h.root.innerHTML, /data-meter-status="VALUE"[^>]*>[\s\S]*?220 VAC/);
+    assert.match(h.root.innerHTML, /class="meter-value[^"]*">220 VAC</);
     h.sim.beginUndoTxn();
     h.sim.setCurrentWires(wWithoutS23);
     h.sim.renderApp();
     assert.match(h.root.innerHTML, /data-meter-status="FLOATING"/);
     h.click({ 'data-action': 'undo-wiring' });
-    assert.match(h.root.innerHTML, /data-meter-status="VALUE"[^>]*>[\s\S]*?220 VAC/);
+    assert.match(h.root.innerHTML, /class="meter-value[^"]*">220 VAC</);
 
     // 11. ซ่อมบำรุง: ซ่อมสำเร็จแล้วค่าวัดกลับเป็นปกติ (โจทย์ dol_f2_nc_open)
     h.sim.switchLesson('dol');
@@ -418,11 +418,11 @@ test('F-R01 & F-R03: START ค้างถูกปล่อยครบทุ�
     h.click({ 'data-term': 'F2_95' });
     h.click({ 'data-term': 'F2_96' });
     h.click({ 'data-toggle-power': '1' });
-    assert.match(h.root.innerHTML, /data-meter-status="VALUE"[^>]*>[\s\S]*?220 VAC/);
+    assert.match(h.root.innerHTML, /class="meter-value[^"]*">220 VAC</);
     h.click({ 'data-pick-diagnosis': 'dol_f2_nc_open' });
     h.click({ 'data-action': 'submit-diagnosis' });
     assert.equal(h.sim.appState.faultRepaired, true);
-    assert.match(h.root.innerHTML, /data-meter-status="VALUE"[^>]*>[\s\S]*?0 VAC/);
+    assert.match(h.root.innerHTML, /class="meter-value[^"]*">0 VAC</);
 
     // 12. โหมดตู้: คลิกขั้วกำลังแล้วจำนวนสายกำลังไม่เปลี่ยน
     h.sim.switchLesson('dol');

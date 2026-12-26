@@ -883,13 +883,13 @@ function renderCabinetSvg(lesson, wires, sim, ui) {
         var isCabRed = cabMeterActive && ui.meterRedTerm === t.id;
         var isCabBlack = cabMeterActive && ui.meterBlackTerm === t.id;
         var cabMeterHtml = isCabRed
-            ? '<circle cx="' + t.x + '" cy="' + t.y + '" r="13.5" class="wb-pin-meter-ring is-red" pointer-events="none"/>' +
+            ? '<circle cx="' + t.x + '" cy="' + t.y + '" r="8" class="wb-pin-meter-ring is-red" pointer-events="none"/>' +
               '<g class="wb-meter-tag is-red" pointer-events="none">' +
                   '<rect x="' + (t.x + 7) + '" y="' + (t.y - 10) + '" width="12" height="12" rx="3" class="wb-meter-tag-bg"/>' +
                   '<text x="' + (t.x + 13) + '" y="' + (t.y - 0.5) + '" text-anchor="middle" class="wb-meter-tag-text">R</text>' +
               '</g>'
             : (isCabBlack
-                ? '<circle cx="' + t.x + '" cy="' + t.y + '" r="13.5" class="wb-pin-meter-ring is-black" pointer-events="none"/>' +
+                ? '<circle cx="' + t.x + '" cy="' + t.y + '" r="8" class="wb-pin-meter-ring is-black" pointer-events="none"/>' +
                   '<g class="wb-meter-tag is-black" pointer-events="none">' +
                       '<rect x="' + (t.x + 7) + '" y="' + (t.y - 10) + '" width="12" height="12" rx="3" class="wb-meter-tag-bg"/>' +
                       '<text x="' + (t.x + 13) + '" y="' + (t.y - 0.5) + '" text-anchor="middle" class="wb-meter-tag-text">B</text>' +

@@ -895,7 +895,7 @@ body {
 }
 .wb-pin-meter-ring {
     fill: none;
-    stroke-width: 2.6;
+    stroke-width: 2;
     stroke-dasharray: 4 2;
 }
 .wb-pin-meter-ring.is-red {
@@ -2462,6 +2462,26 @@ body {
     background: rgba(245, 158, 11, 0.18);
     color: var(--ink);
 }
+[data-theme="light"] .flow-toggle-btn.is-active,
+[data-theme="light"] .flow-toggle-btn.is-active:hover {
+    color: var(--ink);
+    background: rgba(245, 158, 11, 0.22);
+    border-color: #b45309;
+}
+.cabinet-guide-note {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-top: 8px;
+    padding: 8px 10px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+    color: var(--ink);
+    font-size: 0.82rem;
+}
 .top-bar-compact { padding: 8px 16px; }
 .top-bar-compact .subtitle { font-size: 0.82rem; margin: 1px 0 0; }
 .top-bar-compact .catalog-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 6px; padding-top: 6px; }
@@ -2803,7 +2823,7 @@ body {
 .wb-pin-guide-ring {
     fill: none;
     stroke: #a855f7;
-    stroke-width: 2.4;
+    stroke-width: 2;
     stroke-dasharray: 4 3;
 }
 [data-theme="light"] .guided-body {

@@ -506,14 +506,15 @@ function renderWorkbenchSvg(lesson, wires, sim, ui) {
         var isGuideTerm = Boolean(guideHighlightTerms && guideHighlightTerms[t.id]);
         var isMeterRed = meterActive && meterRedTerm === t.id;
         var isMeterBlack = meterActive && meterBlackTerm === t.id;
+        var hasMeterOnTerm = isMeterRed || isMeterBlack;
         var meterRingHtml = isMeterRed
-            ? '<circle cx="' + t.x + '" cy="' + t.y + '" r="16.5" class="wb-pin-meter-ring is-red" pointer-events="none"/>' +
+            ? '<circle cx="' + t.x + '" cy="' + t.y + '" r="9" class="wb-pin-meter-ring is-red" pointer-events="none"/>' +
               '<g class="wb-meter-tag is-red" pointer-events="none">' +
                   '<rect x="' + (t.x + 8) + '" y="' + (t.y - 10) + '" width="13" height="13" rx="3" class="wb-meter-tag-bg"/>' +
                   '<text x="' + (t.x + 14.5) + '" y="' + (t.y + 0.2) + '" text-anchor="middle" class="wb-meter-tag-text">R</text>' +
               '</g>'
             : (isMeterBlack
-                ? '<circle cx="' + t.x + '" cy="' + t.y + '" r="16.5" class="wb-pin-meter-ring is-black" pointer-events="none"/>' +
+                ? '<circle cx="' + t.x + '" cy="' + t.y + '" r="9" class="wb-pin-meter-ring is-black" pointer-events="none"/>' +
                   '<g class="wb-meter-tag is-black" pointer-events="none">' +
                       '<rect x="' + (t.x + 8) + '" y="' + (t.y - 10) + '" width="13" height="13" rx="3" class="wb-meter-tag-bg"/>' +
                       '<text x="' + (t.x + 14.5) + '" y="' + (t.y + 0.2) + '" text-anchor="middle" class="wb-meter-tag-text">B</text>' +
@@ -522,7 +523,7 @@ function renderWorkbenchSvg(lesson, wires, sim, ui) {
         var labelY = t.y - 13;
         parts.push('<g class="wb-term" data-term="' + escapeHtml(t.id) + '" role="button" tabindex="0" aria-label="ขั้วต่อ ' + escapeHtml(t.id) + (isMeterRed ? ' (สายแดง R)' : (isMeterBlack ? ' (สายดำ B)' : '')) + '">' +
             '<circle cx="' + t.x + '" cy="' + t.y + '" r="15" class="wb-pin-hit"/>' +
-            (isGuideTerm ? '<circle cx="' + t.x + '" cy="' + t.y + '" r="14" class="wb-pin-guide-ring" pointer-events="none"/>' : '') +
+            (isGuideTerm && !hasMeterOnTerm ? '<circle cx="' + t.x + '" cy="' + t.y + '" r="9" class="wb-pin-guide-ring" pointer-events="none"/>' : '') +
             (isWaiting ? '<circle cx="' + t.x + '" cy="' + t.y + '" r="12" class="wb-pin-wait-ring"' + flowDelayStyle + '/>' : '') +
             (isSelected ? '<circle cx="' + t.x + '" cy="' + t.y + '" r="13" class="wb-pin-ring"/>' : '') +
             (isTraceEnd ? '<circle cx="' + t.x + '" cy="' + t.y + '" r="14" class="wb-pin-trace-ring"/>' : '') +

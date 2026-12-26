@@ -220,18 +220,20 @@ test('E-10 & E-11: ปุ่ม # บนแบบวงจร DOL ดึงเ�
     assert.match(customSvg, /data-sld-net="Z"/);
 });
 
-test('E-12: ใน DOL มุมมองแบบวงจรซ่อนปุ่มและกล่องคำใบ้เดิม แต่มุมมองตู้และบทอื่นคงเดิม', () => {
+test('E-12: ใน DOL มุมมองแบบวงจรและมุมมองตู้ซ่อนปุ่มและกล่องคำใบ้เดิม แต่มุมมองตู้มีปุ่มกลับแผงมาตรฐานและบทอื่นคงเดิม', () => {
     const h = makeUiHarness();
     h.sim.switchLesson('dol');
     h.click({ 'data-toggle-diagram': '1' });
     assert.doesNotMatch(h.root.innerHTML, /data-action="hint"/);
     assert.doesNotMatch(h.root.innerHTML, /class="hint-box"/);
 
-    // กลับไปแผงแล้วเข้าโหมดตู้ -> คำใบ้เดิมยังคงอยู่
+    // กลับไปแผงแล้วเข้าโหมดตู้ -> ซ่อนคำใบ้เดิมและมีข้อความ/ปุ่มกลับแผงมาตรฐาน (G2)
     h.click({ 'data-toggle-diagram': '1' });
     h.click({ 'data-board-style': 'cabinet' });
-    assert.match(h.root.innerHTML, /data-action="hint"/);
-    assert.match(h.root.innerHTML, /class="hint-box"/);
+    assert.doesNotMatch(h.root.innerHTML, /data-action="hint"/);
+    assert.doesNotMatch(h.root.innerHTML, /class="hint-box"/);
+    assert.match(h.root.innerHTML, /class="cabinet-guide-note"/);
+    assert.match(h.root.innerHTML, /data-board-style="schematic"[^>]*>ไปแผงมาตรฐาน<\/button>/);
 
     // บทอื่น (fwd_rev) ในมุมมองแบบวงจร -> คำใบ้เดิมยังคงอยู่
     h.changeLesson('fwd_rev');
