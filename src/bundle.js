@@ -6559,7 +6559,10 @@ function renderCabinetSvg(lesson, wires, sim, ui) {
 
         var photoControlTerm = Boolean(contactorIds[t.comp]);
         // Stagger the coil label above the adjacent power and auxiliary labels.
-        var labelY = t.y - (photoControlTerm && /_A2$/.test(t.id) ? 22 : 10);
+        var isOverloadTopCtrl = (t.comp === 'F2' || t.comp === 'F3') && /_(95|97)$/.test(t.id);
+        var labelY = isOverloadTopCtrl
+            ? (t.y + 18)
+            : (t.y - (photoControlTerm && /_A2$/.test(t.id) ? 22 : 10));
         var shortLabel = t.zone === 'mid-top' || photoControlTerm
             ? String(t.label).replace(/\s*\((NO|NC|C)\)/g, '')
             : String(t.label);
@@ -6571,18 +6574,19 @@ function renderCabinetSvg(lesson, wires, sim, ui) {
             labelY = t.y + 11;
             labelAnchor = 'start';
         }
-        var tOnDark = t.comp === 'F2' || t.comp === 'R1' || t.comp === 'R2';
+        var tOnDark = t.comp === 'F2' || t.comp === 'F3' || t.comp === 'R1' || t.comp === 'R2';
         var cabMeterActive = Boolean(ui && ui.meterActive);
         var isCabRed = cabMeterActive && ui.meterRedTerm === t.id;
         var isCabBlack = cabMeterActive && ui.meterBlackTerm === t.id;
+        var meterRingDarkCls = tOnDark ? ' is-on-dark' : '';
         var cabMeterHtml = isCabRed
-            ? '<circle cx="' + t.x + '" cy="' + t.y + '" r="8" class="wb-pin-meter-ring is-red" pointer-events="none"/>' +
+            ? '<circle cx="' + t.x + '" cy="' + t.y + '" r="8" class="wb-pin-meter-ring is-red' + meterRingDarkCls + '" pointer-events="none"/>' +
               '<g class="wb-meter-tag is-red" pointer-events="none">' +
                   '<rect x="' + (t.x + 7) + '" y="' + (t.y - 10) + '" width="12" height="12" rx="3" class="wb-meter-tag-bg"/>' +
                   '<text x="' + (t.x + 13) + '" y="' + (t.y - 0.5) + '" text-anchor="middle" class="wb-meter-tag-text">R</text>' +
               '</g>'
             : (isCabBlack
-                ? '<circle cx="' + t.x + '" cy="' + t.y + '" r="8" class="wb-pin-meter-ring is-black" pointer-events="none"/>' +
+                ? '<circle cx="' + t.x + '" cy="' + t.y + '" r="8" class="wb-pin-meter-ring is-black' + meterRingDarkCls + '" pointer-events="none"/>' +
                   '<g class="wb-meter-tag is-black" pointer-events="none">' +
                       '<rect x="' + (t.x + 7) + '" y="' + (t.y - 10) + '" width="12" height="12" rx="3" class="wb-meter-tag-bg"/>' +
                       '<text x="' + (t.x + 13) + '" y="' + (t.y - 0.5) + '" text-anchor="middle" class="wb-meter-tag-text">B</text>' +
@@ -6659,7 +6663,7 @@ function renderCabinetSvg(lesson, wires, sim, ui) {
     parts.push('<text x="876" y="678" class="wb-motor-status">' + escapeHtml(motorStatus) + '</text>');
     parts.push('<text x="876" y="700" class="wb-comp-sub">' + escapeHtml(motorSub) + '</text>');
     parts.push('<text x="876" y="724" class="cab-pwr-status">' + escapeHtml(pwrLineText) + '</text>');
-    parts.push('<text x="876" y="748" class="cab-comp-sub">ขั้วสีทอง = สายกำลัง 3~ · ขั้วสีเงิน = สายควบคุม 220V</text>');
+    parts.push('<text x="876" y="748" class="cab-comp-sub cab-motor-note">ขั้วสีทอง = สายกำลัง 3~ · ขั้วสีเงิน = สายควบคุม 220V</text>');
 
     return '<svg class="workbench-svg cabinet-svg" viewBox="0 0 1240 820" aria-label="ตู้คอนโทรลเสมือนจริง 2 ฝั่ง">' + parts.join('') + '</svg>';
 }
@@ -9402,7 +9406,9 @@ function renderBanner(sim) {
     var stateAttr = 'OFF';
     if (!sim.powerOn && appState.breakerTrip && appState.breakerTrip.active) {
         stateAttr = 'DANGER';
-        text = '[TRIP] ' + getBreakerTripMessage(appState.breakerTrip);
+        text = getDiagramViewMode(currentLesson()) === 'split'
+            ? '[TRIP] เบรกเกอร์ตัดวงจร — ดูสาเหตุที่แผง'
+            : '[TRIP] ' + getBreakerTripMessage(appState.breakerTrip);
     } else if (sim.powerOn) {
         if (sim.shortCircuit) {
             stateAttr = 'DANGER';
@@ -10581,7 +10587,10 @@ function renderLabHtml() {
         if (isSplitView) {
             var diagramLiveSplit = buildDiagramLiveState(lesson, sim);
             var splitDiagramHtml = renderSingleLineViewHtml(lesson, diagramLiveSplit, diagramMode);
-            boardBodyHtml = approvedBarHtml + troubleshootHtml + cabinetBarHtml + powerInspectorHtml + flowNoteHtml + breakerTripNoticeHtml + wiringNoticeHtml + guideStripHtml + wireInspectorHtml +
+            var splitNoticeHtml = wiringNoticeHtml
+                ? '<div class="split-notice-row">' + flowNoteHtml + wiringNoticeHtml + '</div>'
+                : flowNoteHtml;
+            boardBodyHtml = approvedBarHtml + troubleshootHtml + cabinetBarHtml + powerInspectorHtml + splitNoticeHtml + breakerTripNoticeHtml + guideStripHtml + wireInspectorHtml +
                 '<div class="split-view-grid" data-split-view="1">' +
                     '<div class="split-panel-col"><div class="svg-wrap">' + svgHtml + '</div></div>' +
                     '<div class="split-diagram-col">' + splitDiagramHtml + '</div>' +
@@ -10681,14 +10690,13 @@ function renderLabHtml() {
                             : '') +
                         '<button type="button" class="tool-btn danger-outline" data-action="clear">ล้างสายทั้งหมด</button>' +
                     '</div>' +
-                    (isSplitView ? '</div><div class="split-tools-right">' : '') +
+                    (isSplitView ? gradeHtml + '</div><div class="split-tools-right">' : '') +
                     (useGuidedWiring
                         ? guideDetailHtml
                         : ((appState.boardStyle === 'cabinet' && hasLessonWiringSteps(lesson) && appState.labMode !== 'troubleshoot' && !isToolRoomPhase && diagramMode !== 'replace')
                             ? '<div class="cabinet-guide-note" role="note"><span>' + escapeHtml('คำใบ้ 3 ระดับอยู่ที่แผงมาตรฐาน') + '</span> <button type="button" class="mini-btn" data-board-style="schematic">' + escapeHtml('ไปแผงมาตรฐาน') + '</button></div>'
                             : (hideLegacyHints ? '' : '<div class="hint-box"><strong>คำแนะนำครูช่างไฟฟ้า:</strong><p>' + escapeHtml(hintText) + '</p></div>'))) +
-                    gradeHtml +
-                    (isSplitView ? '</div></div>' : '') +
+                    (isSplitView ? '</div></div>' : gradeHtml) +
                 '</section>' +
             '</aside>' +
             '<section class="board-panel">' +

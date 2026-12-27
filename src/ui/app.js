@@ -917,7 +917,9 @@ function renderBanner(sim) {
     var stateAttr = 'OFF';
     if (!sim.powerOn && appState.breakerTrip && appState.breakerTrip.active) {
         stateAttr = 'DANGER';
-        text = '[TRIP] ' + getBreakerTripMessage(appState.breakerTrip);
+        text = getDiagramViewMode(currentLesson()) === 'split'
+            ? '[TRIP] เบรกเกอร์ตัดวงจร — ดูสาเหตุที่แผง'
+            : '[TRIP] ' + getBreakerTripMessage(appState.breakerTrip);
     } else if (sim.powerOn) {
         if (sim.shortCircuit) {
             stateAttr = 'DANGER';
@@ -2096,7 +2098,10 @@ function renderLabHtml() {
         if (isSplitView) {
             var diagramLiveSplit = buildDiagramLiveState(lesson, sim);
             var splitDiagramHtml = renderSingleLineViewHtml(lesson, diagramLiveSplit, diagramMode);
-            boardBodyHtml = approvedBarHtml + troubleshootHtml + cabinetBarHtml + powerInspectorHtml + flowNoteHtml + breakerTripNoticeHtml + wiringNoticeHtml + guideStripHtml + wireInspectorHtml +
+            var splitNoticeHtml = wiringNoticeHtml
+                ? '<div class="split-notice-row">' + flowNoteHtml + wiringNoticeHtml + '</div>'
+                : flowNoteHtml;
+            boardBodyHtml = approvedBarHtml + troubleshootHtml + cabinetBarHtml + powerInspectorHtml + splitNoticeHtml + breakerTripNoticeHtml + guideStripHtml + wireInspectorHtml +
                 '<div class="split-view-grid" data-split-view="1">' +
                     '<div class="split-panel-col"><div class="svg-wrap">' + svgHtml + '</div></div>' +
                     '<div class="split-diagram-col">' + splitDiagramHtml + '</div>' +
@@ -2196,14 +2201,13 @@ function renderLabHtml() {
                             : '') +
                         '<button type="button" class="tool-btn danger-outline" data-action="clear">ล้างสายทั้งหมด</button>' +
                     '</div>' +
-                    (isSplitView ? '</div><div class="split-tools-right">' : '') +
+                    (isSplitView ? gradeHtml + '</div><div class="split-tools-right">' : '') +
                     (useGuidedWiring
                         ? guideDetailHtml
                         : ((appState.boardStyle === 'cabinet' && hasLessonWiringSteps(lesson) && appState.labMode !== 'troubleshoot' && !isToolRoomPhase && diagramMode !== 'replace')
                             ? '<div class="cabinet-guide-note" role="note"><span>' + escapeHtml('คำใบ้ 3 ระดับอยู่ที่แผงมาตรฐาน') + '</span> <button type="button" class="mini-btn" data-board-style="schematic">' + escapeHtml('ไปแผงมาตรฐาน') + '</button></div>'
                             : (hideLegacyHints ? '' : '<div class="hint-box"><strong>คำแนะนำครูช่างไฟฟ้า:</strong><p>' + escapeHtml(hintText) + '</p></div>'))) +
-                    gradeHtml +
-                    (isSplitView ? '</div></div>' : '') +
+                    (isSplitView ? '</div></div>' : gradeHtml) +
                 '</section>' +
             '</aside>' +
             '<section class="board-panel">' +
