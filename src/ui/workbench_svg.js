@@ -228,7 +228,17 @@ function renderWorkbenchSvg(lesson, wires, sim, ui) {
     var selectedWireIdx = (ui && typeof ui.selectedWireIndex === 'number' && wires && wires[ui.selectedWireIndex])
         ? ui.selectedWireIndex
         : null;
-    var tracedWire = selectedWireIdx !== null ? wires[selectedWireIdx] : null;
+    var wireFocus = (ui && ui.wireFocus && ui.wireFocus.from && ui.wireFocus.to) ? ui.wireFocus : null;
+    var focusIsDirect = Boolean(
+        wireFocus && wireFocus.status === 'direct' &&
+        typeof wireFocus.wireIndex === 'number' && wireFocus.wireIndex >= 0 &&
+        wires && wires[wireFocus.wireIndex]
+    );
+    // เน้นสายที่โฟกัสเฉพาะตอนปิดไฟและไม่ใช้มิเตอร์ กรณีอื่นใช้วงไกด์ เพื่อไม่ให้บังทิศทางกระแส
+    var focusTraceAllowed = !sim.powerOn && !(ui && ui.meterActive) && selectedWireIdx === null;
+    var focusDirectWireIdx = (focusIsDirect && focusTraceAllowed) ? wireFocus.wireIndex : null;
+    var effectiveTracedIdx = selectedWireIdx !== null ? selectedWireIdx : focusDirectWireIdx;
+    var tracedWire = effectiveTracedIdx !== null ? wires[effectiveTracedIdx] : null;
     var showFlow = Boolean(ui && ui.showCurrentFlow && sim.powerOn && !sim.shortCircuit);
     var flow = showFlow ? (ui.currentFlow || null) : null;
     var showNetNumbers = Boolean(ui && ui.showNetNumbers && ui.netMap);
@@ -239,6 +249,34 @@ function renderWorkbenchSvg(lesson, wires, sim, ui) {
     var meterActive = Boolean(ui && ui.meterActive);
     var meterRedTerm = meterActive && ui.meterRedTerm ? ui.meterRedTerm : null;
     var meterBlackTerm = meterActive && ui.meterBlackTerm ? ui.meterBlackTerm : null;
+    var focusDimActive = Boolean(
+        wireFocus && wireFocus.revealed &&
+        (wireFocus.status === 'pending' || wireFocus.status === 'direct') &&
+        !sim.powerOn && !meterActive && selectedWireIdx === null
+    );
+    var focusKeepComps = null;
+    var focusKeepTerms = null;
+    var focusGuideTerms = null;
+    if (wireFocus) {
+        focusGuideTerms = {};
+        focusGuideTerms[wireFocus.from] = true;
+        if (wireFocus.revealed) focusGuideTerms[wireFocus.to] = true;
+        if (focusDimActive) {
+            focusKeepComps = {};
+            focusKeepTerms = {};
+            focusKeepTerms[wireFocus.from] = true;
+            focusKeepTerms[wireFocus.to] = true;
+            var fta = findTerminal(lesson, wireFocus.from);
+            var ftb = findTerminal(lesson, wireFocus.to);
+            if (fta && fta.comp) focusKeepComps[fta.comp] = true;
+            if (ftb && ftb.comp) focusKeepComps[ftb.comp] = true;
+            if (selectedTerm) {
+                focusKeepTerms[selectedTerm] = true;
+                var fts = findTerminal(lesson, selectedTerm);
+                if (fts && fts.comp) focusKeepComps[fts.comp] = true;
+            }
+        }
+    }
     var placedLabelBoxes = [];
     var terminalAvoidBoxes = showNetNumbers
         ? (lesson.terminals || []).filter(function (t) { return isCompPlaced(t.comp); }).map(function (t) {
@@ -289,20 +327,22 @@ function renderWorkbenchSvg(lesson, wires, sim, ui) {
             var isLampOn = Boolean(sim.lamps && sim.lamps[c.id]);
             var lampColor = c.lampColor || 'green';
             var isLampGuided = Boolean(guideHighlightComps && guideHighlightComps[c.id]);
-            var lampBoxCls = 'wb-comp wb-lamp-box' + (isLampOn ? (' is-lamp-' + lampColor) : '') + (isLampGuided ? ' is-guide-highlight' : '');
+            var isLampDimmed = Boolean(focusDimActive && (!focusKeepComps || !focusKeepComps[c.id]));
+            var lampDimCls = isLampDimmed ? ' is-focus-dimmed' : '';
+            var lampBoxCls = 'wb-comp wb-lamp-box' + (isLampOn ? (' is-lamp-' + lampColor) : '') + (isLampGuided ? ' is-guide-highlight' : '') + lampDimCls;
             var cx = c.x + c.w / 2;
             var cy = c.y + 62;
 
             parts.push('<rect data-comp-id="' + escapeHtml(c.id) + '" x="' + c.x + '" y="' + c.y + '" width="' + c.w + '" height="' + c.h + '" rx="8" class="' + lampBoxCls + '"/>');
-            parts.push('<text x="' + cx + '" y="' + (c.y + 20) + '" text-anchor="middle" class="wb-comp-title">' + escapeHtml(c.label) + '</text>');
-            parts.push('<text x="' + cx + '" y="' + (c.y + 34) + '" text-anchor="middle" class="wb-comp-sub">' + escapeHtml(c.sub) + '</text>');
+            parts.push('<text x="' + cx + '" y="' + (c.y + 20) + '" text-anchor="middle" class="wb-comp-title' + lampDimCls + '">' + escapeHtml(c.label) + '</text>');
+            parts.push('<text x="' + cx + '" y="' + (c.y + 34) + '" text-anchor="middle" class="wb-comp-sub' + lampDimCls + '">' + escapeHtml(c.sub) + '</text>');
             if (isLampOn) {
-                parts.push('<circle cx="' + cx + '" cy="' + cy + '" r="20" class="wb-lamp-glow color-' + lampColor + '"/>');
+                parts.push('<circle cx="' + cx + '" cy="' + cy + '" r="20" class="wb-lamp-glow color-' + lampColor + lampDimCls + '"/>');
             }
-            parts.push('<circle cx="' + cx + '" cy="' + cy + '" r="16" class="wb-lamp-bezel"/>');
-            parts.push('<circle cx="' + cx + '" cy="' + cy + '" r="13" class="wb-lamp-lens color-' + lampColor + (isLampOn ? ' is-on' : '') + '"/>');
-            parts.push('<circle cx="' + (cx - 4) + '" cy="' + (cy - 4) + '" r="3.2" class="wb-lamp-spec"/>');
-            parts.push('<text x="' + cx + '" y="' + (cy + 3.5) + '" text-anchor="middle" class="wb-lamp-state' + (isLampOn ? ' is-on' : '') + '">' + (isLampOn ? 'ON' : 'OFF') + '</text>');
+            parts.push('<circle cx="' + cx + '" cy="' + cy + '" r="16" class="wb-lamp-bezel' + lampDimCls + '"/>');
+            parts.push('<circle cx="' + cx + '" cy="' + cy + '" r="13" class="wb-lamp-lens color-' + lampColor + (isLampOn ? ' is-on' : '') + lampDimCls + '"/>');
+            parts.push('<circle cx="' + (cx - 4) + '" cy="' + (cy - 4) + '" r="3.2" class="wb-lamp-spec' + lampDimCls + '"/>');
+            parts.push('<text x="' + cx + '" y="' + (cy + 3.5) + '" text-anchor="middle" class="wb-lamp-state' + (isLampOn ? ' is-on' : '') + lampDimCls + '">' + (isLampOn ? 'ON' : 'OFF') + '</text>');
             return;
         }
 
@@ -315,10 +355,13 @@ function renderWorkbenchSvg(lesson, wires, sim, ui) {
             (c.id === 'LS1' && ui.ls1Tripped) ||
             (c.id === 'LS2' && ui.ls2Tripped) ||
             (c.id === 'PS' && ui.pressureFull);
+        var isCompDimmed = Boolean(focusDimActive && (!focusKeepComps || !focusKeepComps[c.id]));
+        var compDimCls = isCompDimmed ? ' is-focus-dimmed' : '';
         var boxCls = 'wb-comp';
         if (isTrip) boxCls += ' is-trip';
         else if (isCoilOn) boxCls += (c.id === 'K3' || c.id === 'T1' || isRelay) ? ' is-amber' : ' is-green';
         if (guideHighlightComps && guideHighlightComps[c.id]) boxCls += ' is-guide-highlight';
+        if (isCompDimmed) boxCls += ' is-focus-dimmed';
 
         var isBottomComp = c.kind === 'contactor' || c.kind === 'timer' || isRelay;
         var titleY = isBottomComp ? (c.y + 82) : (c.y + 24);
@@ -336,17 +379,17 @@ function renderWorkbenchSvg(lesson, wires, sim, ui) {
         }
 
         parts.push('<rect data-comp-id="' + escapeHtml(c.id) + '" x="' + c.x + '" y="' + c.y + '" width="' + c.w + '" height="' + c.h + '" rx="8" class="' + boxCls + '"/>');
-        parts.push('<text x="' + (c.x + c.w / 2) + '" y="' + titleY + '" text-anchor="middle" class="wb-comp-title">' + escapeHtml(c.label) + '</text>');
-        parts.push('<text x="' + (c.x + c.w / 2) + '" y="' + subY + '" text-anchor="middle" class="wb-comp-sub">' + escapeHtml(subText) + '</text>');
+        parts.push('<text x="' + (c.x + c.w / 2) + '" y="' + titleY + '" text-anchor="middle" class="wb-comp-title' + compDimCls + '">' + escapeHtml(c.label) + '</text>');
+        parts.push('<text x="' + (c.x + c.w / 2) + '" y="' + subY + '" text-anchor="middle" class="wb-comp-sub' + compDimCls + '">' + escapeHtml(subText) + '</text>');
 
         // ป้ายสถานะคอยล์ตรงกลาง Contactor / Relay / Timer
         if (isBottomComp) {
             var pillText = isCoilOn ? 'ENERGIZED (ON)' : 'DE-ENERGIZED (OFF)';
             var pillCls = isCoilOn ? ((c.id === 'K3' || c.id === 'T1' || isRelay) ? 'wb-pill-amber' : 'wb-pill-green') : 'wb-pill-off';
-            parts.push('<rect x="' + (c.x + 16) + '" y="' + (c.y + 110) + '" width="' + (c.w - 32) + '" height="26" rx="6" class="' + pillCls + '"/>');
-            parts.push('<text x="' + (c.x + c.w / 2) + '" y="' + (c.y + 127) + '" text-anchor="middle" class="wb-pill-text">' + pillText + '</text>');
+            parts.push('<rect x="' + (c.x + 16) + '" y="' + (c.y + 110) + '" width="' + (c.w - 32) + '" height="26" rx="6" class="' + pillCls + compDimCls + '"/>');
+            parts.push('<text x="' + (c.x + c.w / 2) + '" y="' + (c.y + 127) + '" text-anchor="middle" class="wb-pill-text' + compDimCls + '">' + pillText + '</text>');
             if (isRelay && c.sensorKey) {
-                parts.push('<text x="' + (c.x + c.w / 2) + '" y="' + (c.y + 162) + '" text-anchor="middle" class="wb-comp-sub">คอยล์ 24VAC (ต่อผ่านหม้อแปลงแล้ว)</text>');
+                parts.push('<text x="' + (c.x + c.w / 2) + '" y="' + (c.y + 162) + '" text-anchor="middle" class="wb-comp-sub' + compDimCls + '">คอยล์ 24VAC (ต่อผ่านหม้อแปลงแล้ว)</text>');
             }
         }
     });
@@ -384,19 +427,21 @@ function renderWorkbenchSvg(lesson, wires, sim, ui) {
         var x2 = rightT.x - 7;
         var lineCls = 'wb-contact' + (closed ? ' is-closed' : ' is-open');
         var isNcType = ct.type.indexOf('_nc') !== -1;
+        var isContactDimmed = Boolean(focusDimActive && (!focusKeepComps || (!focusKeepComps[t1.comp] && !focusKeepComps[t2.comp])));
+        var ctDimCls = isContactDimmed ? ' is-focus-dimmed' : '';
 
         // ขาตั้งเชื่อมจากขั้วต่อแต่ละฝั่งไปยังชุดหน้าสัมผัส
-        parts.push('<line x1="' + leftT.x + '" y1="' + stemY + '" x2="' + leftT.x + '" y2="' + cy + '" class="wb-contact-stem"/>');
-        parts.push('<line x1="' + rightT.x + '" y1="' + stemY + '" x2="' + rightT.x + '" y2="' + cy + '" class="wb-contact-stem"/>');
-        parts.push('<circle cx="' + x1 + '" cy="' + cy + '" r="2.2" class="wb-contact-dot"/>');
-        parts.push('<circle cx="' + x2 + '" cy="' + cy + '" r="2.2" class="wb-contact-dot"/>');
+        parts.push('<line x1="' + leftT.x + '" y1="' + stemY + '" x2="' + leftT.x + '" y2="' + cy + '" class="wb-contact-stem' + ctDimCls + '"/>');
+        parts.push('<line x1="' + rightT.x + '" y1="' + stemY + '" x2="' + rightT.x + '" y2="' + cy + '" class="wb-contact-stem' + ctDimCls + '"/>');
+        parts.push('<circle cx="' + x1 + '" cy="' + cy + '" r="2.2" class="wb-contact-dot' + ctDimCls + '"/>');
+        parts.push('<circle cx="' + x2 + '" cy="' + cy + '" r="2.2" class="wb-contact-dot' + ctDimCls + '"/>');
 
         if (closed) {
             // ถ้าเป็นคอนแทค NC ที่ปิดอยู่ วาดขีดตั้งเล็กๆ ด้านขวาให้รู้ว่าเป็นหน้าสัมผัส NC
             if (isNcType) {
-                parts.push('<line x1="' + x2 + '" y1="' + (cy - 5) + '" x2="' + x2 + '" y2="' + (cy + 5) + '" class="wb-contact-stem"/>');
+                parts.push('<line x1="' + x2 + '" y1="' + (cy - 5) + '" x2="' + x2 + '" y2="' + (cy + 5) + '" class="wb-contact-stem' + ctDimCls + '"/>');
             }
-            parts.push('<line x1="' + x1 + '" y1="' + cy + '" x2="' + x2 + '" y2="' + cy + '" class="' + lineCls + '"/>');
+            parts.push('<line x1="' + x1 + '" y1="' + cy + '" x2="' + x2 + '" y2="' + cy + '" class="' + lineCls + ctDimCls + '"/>');
             var cf = contactFlowMap[ct.id];
             if (showFlow && cf && cf.active) {
                 var fromLeft = cf.from === leftT.id;
@@ -406,7 +451,7 @@ function renderWorkbenchSvg(lesson, wires, sim, ui) {
                 parts.push('<path d="' + cFlowD + '" class="wb-contact-flow"' + flowDelayStyle + '/>');
             }
         } else {
-            parts.push('<line x1="' + x1 + '" y1="' + cy + '" x2="' + (x2 - 3) + '" y2="' + (cy - 10) + '" class="' + lineCls + '"/>');
+            parts.push('<line x1="' + x1 + '" y1="' + cy + '" x2="' + (x2 - 3) + '" y2="' + (cy - 10) + '" class="' + lineCls + ctDimCls + '"/>');
         }
     });
 
@@ -414,10 +459,10 @@ function renderWorkbenchSvg(lesson, wires, sim, ui) {
     var wireEntries = (wires || []).map(function (w, idx) {
         return { wire: w, idx: idx };
     });
-    if (selectedWireIdx !== null) {
+    if (effectiveTracedIdx !== null) {
         wireEntries.sort(function (a, b) {
-            if (a.idx === selectedWireIdx) return 1;
-            if (b.idx === selectedWireIdx) return -1;
+            if (a.idx === effectiveTracedIdx) return 1;
+            if (b.idx === effectiveTracedIdx) return -1;
             return a.idx - b.idx;
         });
     }
@@ -430,8 +475,9 @@ function renderWorkbenchSvg(lesson, wires, sim, ui) {
         if (!a || !b) return;
         if (!isCompPlaced(a.comp) || !isCompPlaced(b.comp)) return;
         var d = buildWirePath(a, b, idx, lesson);
-        var isTraced = selectedWireIdx === idx;
+        var isTraced = effectiveTracedIdx === idx;
         var isDimmed = selectedWireIdx !== null && !isTraced;
+        var isFocusWireDimmed = Boolean(focusDimActive && !isTraced);
         var isLive = Boolean(sim.powerOn && (sim.liveNodes[w.from] || sim.liveNodes[w.to]));
         var isNeutral = Boolean(
             (sim.powerOn && !isLive && (sim.neutralNodes[w.from] || sim.neutralNodes[w.to])) ||
@@ -457,7 +503,7 @@ function renderWorkbenchSvg(lesson, wires, sim, ui) {
         }
 
         // เส้นคลิกกว้าง (hit area) + เส้นแสงรอง (เมื่อเลือกไล่สาย) + เส้นสายไฟจริง + แอนิเมชันทิศทางกระแส
-        parts.push('<g class="wb-wire-group' + (isTraced ? ' is-traced' : '') + (isHiddenOnRun ? (showFlow ? ' is-dimmed-run' : ' is-inactive-run') : '') + '" data-select-wire="' + idx + '">' +
+        parts.push('<g class="wb-wire-group' + (isTraced ? ' is-traced' : '') + (isFocusWireDimmed ? ' is-focus-dimmed' : '') + (isHiddenOnRun ? (showFlow ? ' is-dimmed-run' : ' is-inactive-run') : '') + '" data-select-wire="' + idx + '">' +
             '<path d="' + d + '" class="wb-wire-hit"/>' +
             (isTraced ? '<path d="' + d + '" class="wb-wire-halo"/>' : '') +
             '<path d="' + d + '" class="' + cls + '"/>' +
@@ -471,7 +517,7 @@ function renderWorkbenchSvg(lesson, wires, sim, ui) {
             var pillW = Math.max(20, String(netNum).length * 8 + 10);
             var pillH = 16;
             var lpos = placeWireLabel(getWirePoints(a, b, idx, lesson), pillW, pillH, placedLabelBoxes, terminalAvoidBoxes);
-            var labelCls = 'wb-net-label' + (isTraced ? ' is-traced' : '') + (isDimmed ? ' is-dimmed' : '') + (isHiddenOnRun ? (showFlow ? ' is-dimmed-run' : ' is-inactive-run') : '');
+            var labelCls = 'wb-net-label' + (isTraced ? ' is-traced' : '') + (isDimmed ? ' is-dimmed' : '') + (isFocusWireDimmed ? ' is-focus-dimmed' : '') + (isHiddenOnRun ? (showFlow ? ' is-dimmed-run' : ' is-inactive-run') : '');
             var badgeCls = 'wb-net-badge' + (isUnknownNet ? ' is-unknown' : '') + (isTraced ? ' is-traced' : '');
             netLabelParts.push(
                 '<g class="' + labelCls + '" data-select-wire="' + idx + '" data-net-wire="' + idx + '" data-net-num="' + escapeHtml(netNum) + '">' +
@@ -503,7 +549,11 @@ function renderWorkbenchSvg(lesson, wires, sim, ui) {
         else if (t.role === 'neutral') pinCls += ' role-neutral';
 
         var isWaiting = Boolean(showFlow && waitingTermMap[t.id]);
-        var isGuideTerm = Boolean(guideHighlightTerms && guideHighlightTerms[t.id]);
+        var isGuideTerm = Boolean(
+            (guideHighlightTerms && guideHighlightTerms[t.id]) ||
+            (focusGuideTerms && focusGuideTerms[t.id] && !isTraceEnd)
+        );
+        var isTermDimmed = Boolean(focusDimActive && (!focusKeepTerms || !focusKeepTerms[t.id]));
         var isMeterRed = meterActive && meterRedTerm === t.id;
         var isMeterBlack = meterActive && meterBlackTerm === t.id;
         var hasMeterOnTerm = isMeterRed || isMeterBlack;
@@ -521,7 +571,7 @@ function renderWorkbenchSvg(lesson, wires, sim, ui) {
                   '</g>'
                 : '');
         var labelY = t.y - 13;
-        parts.push('<g class="wb-term" data-term="' + escapeHtml(t.id) + '" role="button" tabindex="0" aria-label="ขั้วต่อ ' + escapeHtml(t.id) + (isMeterRed ? ' (สายแดง R)' : (isMeterBlack ? ' (สายดำ B)' : '')) + '">' +
+        parts.push('<g class="wb-term' + (isTermDimmed ? ' is-focus-dimmed' : '') + '" data-term="' + escapeHtml(t.id) + '" role="button" tabindex="0" aria-label="ขั้วต่อ ' + escapeHtml(t.id) + (isMeterRed ? ' (สายแดง R)' : (isMeterBlack ? ' (สายดำ B)' : '')) + '">' +
             '<circle cx="' + t.x + '" cy="' + t.y + '" r="15" class="wb-pin-hit"/>' +
             (isGuideTerm && !hasMeterOnTerm ? '<circle cx="' + t.x + '" cy="' + t.y + '" r="9" class="wb-pin-guide-ring" pointer-events="none"/>' : '') +
             (isWaiting ? '<circle cx="' + t.x + '" cy="' + t.y + '" r="12" class="wb-pin-wait-ring"' + flowDelayStyle + '/>' : '') +

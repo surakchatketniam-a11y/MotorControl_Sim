@@ -4856,6 +4856,98 @@ function evaluateWiringSteps(lesson, wires) {
     };
 }
 
+// สร้างตารางสายตามแบบ (Wire Schedule - Pure Logic) จาก evaluateWiringSteps โดยไม่แก้ไขข้อมูลนำเข้า
+function buildWireSchedule(lesson, wires) {
+    var evalResult = evaluateWiringSteps(lesson, wires);
+    if (!evalResult) return null;
+
+    var refNetMap = buildReferenceNetMap(lesson);
+    var studentWires = Array.isArray(wires) ? wires : [];
+    var solWires = Array.isArray(lesson.solutionWires) ? lesson.solutionWires : [];
+
+    var kindByPair = {};
+    function pairKey(a, b) {
+        return a < b ? (a + '|' + b) : (b + '|' + a);
+    }
+    for (var si = 0; si < solWires.length; si++) {
+        var sw = solWires[si];
+        if (!sw || typeof sw.from !== 'string' || typeof sw.to !== 'string') continue;
+        var pk = pairKey(sw.from, sw.to);
+        if (!Object.prototype.hasOwnProperty.call(kindByPair, pk)) {
+            kindByPair[pk] = sw.color === 'neutral' ? 'neutral' : 'live';
+        }
+    }
+
+    var firstDirectIndexByPair = {};
+    for (var wi = 0; wi < studentWires.length; wi++) {
+        var w = studentWires[wi];
+        if (!w || typeof w.from !== 'string' || typeof w.to !== 'string') continue;
+        var wpk = pairKey(w.from, w.to);
+        if (!Object.prototype.hasOwnProperty.call(firstDirectIndexByPair, wpk)) {
+            firstDirectIndexByPair[wpk] = wi;
+        }
+    }
+
+    var rows = [];
+    var matchedWireIndices = {};
+    var rowNo = 1;
+    for (var i = 0; i < evalResult.steps.length; i++) {
+        var step = evalResult.steps[i];
+        var conns = Array.isArray(step.connections) ? step.connections : [];
+        for (var j = 0; j < conns.length; j++) {
+            var conn = conns[j];
+            var key = pairKey(conn.from, conn.to);
+            var directIdx = Object.prototype.hasOwnProperty.call(firstDirectIndexByPair, key)
+                ? firstDirectIndexByPair[key]
+                : -1;
+            var status = 'pending';
+            var wireIndex = -1;
+            if (conn.completed) {
+                if (directIdx >= 0) {
+                    status = 'direct';
+                    wireIndex = directIdx;
+                    matchedWireIndices[directIdx] = true;
+                } else {
+                    status = 'via';
+                }
+            }
+            var netNumber = getWireNetNumber({ from: conn.from, to: conn.to }, refNetMap);
+            var kind = Object.prototype.hasOwnProperty.call(kindByPair, key) ? kindByPair[key] : 'live';
+            rows.push({
+                no: rowNo++,
+                stepNo: step.stepNo,
+                stepTitle: step.title,
+                from: conn.from,
+                to: conn.to,
+                netNumber: netNumber,
+                kind: kind,
+                status: status,
+                wireIndex: wireIndex
+            });
+        }
+    }
+
+    var extraWires = [];
+    for (var ei = 0; ei < studentWires.length; ei++) {
+        if (matchedWireIndices[ei]) continue;
+        var ew = studentWires[ei];
+        if (!ew || typeof ew.from !== 'string' || typeof ew.to !== 'string') continue;
+        extraWires.push({
+            index: ei,
+            from: ew.from,
+            to: ew.to,
+            crossGroup: getWireNetNumber(ew, refNetMap) === '?'
+        });
+    }
+
+    return {
+        rows: rows,
+        total: rows.length,
+        completed: evalResult.completedConnections,
+        extraWires: extraWires
+    };
+}
+
 // วัดแรงดันไฟฟ้ากระแสสลับ (V~) แบบสองจุดในวงจรควบคุม 220V (pure · ไม่เรียก solveCircuit · ไม่แก้ข้อมูลนำเข้า)
 // ลำดับการตรวจ: Trip -> ปิดไฟ -> ลัดวงจร -> หาศักย์แต่ละขั้ว (หยุดแขนงทันทีเมื่อถึงขั้วใน liveNodes/neutralNodes)
 function measureTwoPointVoltage(lesson, wires, inputs, sim, redTerm, blackTerm, opts) {
@@ -5262,7 +5354,17 @@ function renderWorkbenchSvg(lesson, wires, sim, ui) {
     var selectedWireIdx = (ui && typeof ui.selectedWireIndex === 'number' && wires && wires[ui.selectedWireIndex])
         ? ui.selectedWireIndex
         : null;
-    var tracedWire = selectedWireIdx !== null ? wires[selectedWireIdx] : null;
+    var wireFocus = (ui && ui.wireFocus && ui.wireFocus.from && ui.wireFocus.to) ? ui.wireFocus : null;
+    var focusIsDirect = Boolean(
+        wireFocus && wireFocus.status === 'direct' &&
+        typeof wireFocus.wireIndex === 'number' && wireFocus.wireIndex >= 0 &&
+        wires && wires[wireFocus.wireIndex]
+    );
+    // เน้นสายที่โฟกัสเฉพาะตอนปิดไฟและไม่ใช้มิเตอร์ กรณีอื่นใช้วงไกด์ เพื่อไม่ให้บังทิศทางกระแส
+    var focusTraceAllowed = !sim.powerOn && !(ui && ui.meterActive) && selectedWireIdx === null;
+    var focusDirectWireIdx = (focusIsDirect && focusTraceAllowed) ? wireFocus.wireIndex : null;
+    var effectiveTracedIdx = selectedWireIdx !== null ? selectedWireIdx : focusDirectWireIdx;
+    var tracedWire = effectiveTracedIdx !== null ? wires[effectiveTracedIdx] : null;
     var showFlow = Boolean(ui && ui.showCurrentFlow && sim.powerOn && !sim.shortCircuit);
     var flow = showFlow ? (ui.currentFlow || null) : null;
     var showNetNumbers = Boolean(ui && ui.showNetNumbers && ui.netMap);
@@ -5273,6 +5375,34 @@ function renderWorkbenchSvg(lesson, wires, sim, ui) {
     var meterActive = Boolean(ui && ui.meterActive);
     var meterRedTerm = meterActive && ui.meterRedTerm ? ui.meterRedTerm : null;
     var meterBlackTerm = meterActive && ui.meterBlackTerm ? ui.meterBlackTerm : null;
+    var focusDimActive = Boolean(
+        wireFocus && wireFocus.revealed &&
+        (wireFocus.status === 'pending' || wireFocus.status === 'direct') &&
+        !sim.powerOn && !meterActive && selectedWireIdx === null
+    );
+    var focusKeepComps = null;
+    var focusKeepTerms = null;
+    var focusGuideTerms = null;
+    if (wireFocus) {
+        focusGuideTerms = {};
+        focusGuideTerms[wireFocus.from] = true;
+        if (wireFocus.revealed) focusGuideTerms[wireFocus.to] = true;
+        if (focusDimActive) {
+            focusKeepComps = {};
+            focusKeepTerms = {};
+            focusKeepTerms[wireFocus.from] = true;
+            focusKeepTerms[wireFocus.to] = true;
+            var fta = findTerminal(lesson, wireFocus.from);
+            var ftb = findTerminal(lesson, wireFocus.to);
+            if (fta && fta.comp) focusKeepComps[fta.comp] = true;
+            if (ftb && ftb.comp) focusKeepComps[ftb.comp] = true;
+            if (selectedTerm) {
+                focusKeepTerms[selectedTerm] = true;
+                var fts = findTerminal(lesson, selectedTerm);
+                if (fts && fts.comp) focusKeepComps[fts.comp] = true;
+            }
+        }
+    }
     var placedLabelBoxes = [];
     var terminalAvoidBoxes = showNetNumbers
         ? (lesson.terminals || []).filter(function (t) { return isCompPlaced(t.comp); }).map(function (t) {
@@ -5323,20 +5453,22 @@ function renderWorkbenchSvg(lesson, wires, sim, ui) {
             var isLampOn = Boolean(sim.lamps && sim.lamps[c.id]);
             var lampColor = c.lampColor || 'green';
             var isLampGuided = Boolean(guideHighlightComps && guideHighlightComps[c.id]);
-            var lampBoxCls = 'wb-comp wb-lamp-box' + (isLampOn ? (' is-lamp-' + lampColor) : '') + (isLampGuided ? ' is-guide-highlight' : '');
+            var isLampDimmed = Boolean(focusDimActive && (!focusKeepComps || !focusKeepComps[c.id]));
+            var lampDimCls = isLampDimmed ? ' is-focus-dimmed' : '';
+            var lampBoxCls = 'wb-comp wb-lamp-box' + (isLampOn ? (' is-lamp-' + lampColor) : '') + (isLampGuided ? ' is-guide-highlight' : '') + lampDimCls;
             var cx = c.x + c.w / 2;
             var cy = c.y + 62;
 
             parts.push('<rect data-comp-id="' + escapeHtml(c.id) + '" x="' + c.x + '" y="' + c.y + '" width="' + c.w + '" height="' + c.h + '" rx="8" class="' + lampBoxCls + '"/>');
-            parts.push('<text x="' + cx + '" y="' + (c.y + 20) + '" text-anchor="middle" class="wb-comp-title">' + escapeHtml(c.label) + '</text>');
-            parts.push('<text x="' + cx + '" y="' + (c.y + 34) + '" text-anchor="middle" class="wb-comp-sub">' + escapeHtml(c.sub) + '</text>');
+            parts.push('<text x="' + cx + '" y="' + (c.y + 20) + '" text-anchor="middle" class="wb-comp-title' + lampDimCls + '">' + escapeHtml(c.label) + '</text>');
+            parts.push('<text x="' + cx + '" y="' + (c.y + 34) + '" text-anchor="middle" class="wb-comp-sub' + lampDimCls + '">' + escapeHtml(c.sub) + '</text>');
             if (isLampOn) {
-                parts.push('<circle cx="' + cx + '" cy="' + cy + '" r="20" class="wb-lamp-glow color-' + lampColor + '"/>');
+                parts.push('<circle cx="' + cx + '" cy="' + cy + '" r="20" class="wb-lamp-glow color-' + lampColor + lampDimCls + '"/>');
             }
-            parts.push('<circle cx="' + cx + '" cy="' + cy + '" r="16" class="wb-lamp-bezel"/>');
-            parts.push('<circle cx="' + cx + '" cy="' + cy + '" r="13" class="wb-lamp-lens color-' + lampColor + (isLampOn ? ' is-on' : '') + '"/>');
-            parts.push('<circle cx="' + (cx - 4) + '" cy="' + (cy - 4) + '" r="3.2" class="wb-lamp-spec"/>');
-            parts.push('<text x="' + cx + '" y="' + (cy + 3.5) + '" text-anchor="middle" class="wb-lamp-state' + (isLampOn ? ' is-on' : '') + '">' + (isLampOn ? 'ON' : 'OFF') + '</text>');
+            parts.push('<circle cx="' + cx + '" cy="' + cy + '" r="16" class="wb-lamp-bezel' + lampDimCls + '"/>');
+            parts.push('<circle cx="' + cx + '" cy="' + cy + '" r="13" class="wb-lamp-lens color-' + lampColor + (isLampOn ? ' is-on' : '') + lampDimCls + '"/>');
+            parts.push('<circle cx="' + (cx - 4) + '" cy="' + (cy - 4) + '" r="3.2" class="wb-lamp-spec' + lampDimCls + '"/>');
+            parts.push('<text x="' + cx + '" y="' + (cy + 3.5) + '" text-anchor="middle" class="wb-lamp-state' + (isLampOn ? ' is-on' : '') + lampDimCls + '">' + (isLampOn ? 'ON' : 'OFF') + '</text>');
             return;
         }
 
@@ -5349,10 +5481,13 @@ function renderWorkbenchSvg(lesson, wires, sim, ui) {
             (c.id === 'LS1' && ui.ls1Tripped) ||
             (c.id === 'LS2' && ui.ls2Tripped) ||
             (c.id === 'PS' && ui.pressureFull);
+        var isCompDimmed = Boolean(focusDimActive && (!focusKeepComps || !focusKeepComps[c.id]));
+        var compDimCls = isCompDimmed ? ' is-focus-dimmed' : '';
         var boxCls = 'wb-comp';
         if (isTrip) boxCls += ' is-trip';
         else if (isCoilOn) boxCls += (c.id === 'K3' || c.id === 'T1' || isRelay) ? ' is-amber' : ' is-green';
         if (guideHighlightComps && guideHighlightComps[c.id]) boxCls += ' is-guide-highlight';
+        if (isCompDimmed) boxCls += ' is-focus-dimmed';
 
         var isBottomComp = c.kind === 'contactor' || c.kind === 'timer' || isRelay;
         var titleY = isBottomComp ? (c.y + 82) : (c.y + 24);
@@ -5370,17 +5505,17 @@ function renderWorkbenchSvg(lesson, wires, sim, ui) {
         }
 
         parts.push('<rect data-comp-id="' + escapeHtml(c.id) + '" x="' + c.x + '" y="' + c.y + '" width="' + c.w + '" height="' + c.h + '" rx="8" class="' + boxCls + '"/>');
-        parts.push('<text x="' + (c.x + c.w / 2) + '" y="' + titleY + '" text-anchor="middle" class="wb-comp-title">' + escapeHtml(c.label) + '</text>');
-        parts.push('<text x="' + (c.x + c.w / 2) + '" y="' + subY + '" text-anchor="middle" class="wb-comp-sub">' + escapeHtml(subText) + '</text>');
+        parts.push('<text x="' + (c.x + c.w / 2) + '" y="' + titleY + '" text-anchor="middle" class="wb-comp-title' + compDimCls + '">' + escapeHtml(c.label) + '</text>');
+        parts.push('<text x="' + (c.x + c.w / 2) + '" y="' + subY + '" text-anchor="middle" class="wb-comp-sub' + compDimCls + '">' + escapeHtml(subText) + '</text>');
 
         // ป้ายสถานะคอยล์ตรงกลาง Contactor / Relay / Timer
         if (isBottomComp) {
             var pillText = isCoilOn ? 'ENERGIZED (ON)' : 'DE-ENERGIZED (OFF)';
             var pillCls = isCoilOn ? ((c.id === 'K3' || c.id === 'T1' || isRelay) ? 'wb-pill-amber' : 'wb-pill-green') : 'wb-pill-off';
-            parts.push('<rect x="' + (c.x + 16) + '" y="' + (c.y + 110) + '" width="' + (c.w - 32) + '" height="26" rx="6" class="' + pillCls + '"/>');
-            parts.push('<text x="' + (c.x + c.w / 2) + '" y="' + (c.y + 127) + '" text-anchor="middle" class="wb-pill-text">' + pillText + '</text>');
+            parts.push('<rect x="' + (c.x + 16) + '" y="' + (c.y + 110) + '" width="' + (c.w - 32) + '" height="26" rx="6" class="' + pillCls + compDimCls + '"/>');
+            parts.push('<text x="' + (c.x + c.w / 2) + '" y="' + (c.y + 127) + '" text-anchor="middle" class="wb-pill-text' + compDimCls + '">' + pillText + '</text>');
             if (isRelay && c.sensorKey) {
-                parts.push('<text x="' + (c.x + c.w / 2) + '" y="' + (c.y + 162) + '" text-anchor="middle" class="wb-comp-sub">คอยล์ 24VAC (ต่อผ่านหม้อแปลงแล้ว)</text>');
+                parts.push('<text x="' + (c.x + c.w / 2) + '" y="' + (c.y + 162) + '" text-anchor="middle" class="wb-comp-sub' + compDimCls + '">คอยล์ 24VAC (ต่อผ่านหม้อแปลงแล้ว)</text>');
             }
         }
     });
@@ -5418,19 +5553,21 @@ function renderWorkbenchSvg(lesson, wires, sim, ui) {
         var x2 = rightT.x - 7;
         var lineCls = 'wb-contact' + (closed ? ' is-closed' : ' is-open');
         var isNcType = ct.type.indexOf('_nc') !== -1;
+        var isContactDimmed = Boolean(focusDimActive && (!focusKeepComps || (!focusKeepComps[t1.comp] && !focusKeepComps[t2.comp])));
+        var ctDimCls = isContactDimmed ? ' is-focus-dimmed' : '';
 
         // ขาตั้งเชื่อมจากขั้วต่อแต่ละฝั่งไปยังชุดหน้าสัมผัส
-        parts.push('<line x1="' + leftT.x + '" y1="' + stemY + '" x2="' + leftT.x + '" y2="' + cy + '" class="wb-contact-stem"/>');
-        parts.push('<line x1="' + rightT.x + '" y1="' + stemY + '" x2="' + rightT.x + '" y2="' + cy + '" class="wb-contact-stem"/>');
-        parts.push('<circle cx="' + x1 + '" cy="' + cy + '" r="2.2" class="wb-contact-dot"/>');
-        parts.push('<circle cx="' + x2 + '" cy="' + cy + '" r="2.2" class="wb-contact-dot"/>');
+        parts.push('<line x1="' + leftT.x + '" y1="' + stemY + '" x2="' + leftT.x + '" y2="' + cy + '" class="wb-contact-stem' + ctDimCls + '"/>');
+        parts.push('<line x1="' + rightT.x + '" y1="' + stemY + '" x2="' + rightT.x + '" y2="' + cy + '" class="wb-contact-stem' + ctDimCls + '"/>');
+        parts.push('<circle cx="' + x1 + '" cy="' + cy + '" r="2.2" class="wb-contact-dot' + ctDimCls + '"/>');
+        parts.push('<circle cx="' + x2 + '" cy="' + cy + '" r="2.2" class="wb-contact-dot' + ctDimCls + '"/>');
 
         if (closed) {
             // ถ้าเป็นคอนแทค NC ที่ปิดอยู่ วาดขีดตั้งเล็กๆ ด้านขวาให้รู้ว่าเป็นหน้าสัมผัส NC
             if (isNcType) {
-                parts.push('<line x1="' + x2 + '" y1="' + (cy - 5) + '" x2="' + x2 + '" y2="' + (cy + 5) + '" class="wb-contact-stem"/>');
+                parts.push('<line x1="' + x2 + '" y1="' + (cy - 5) + '" x2="' + x2 + '" y2="' + (cy + 5) + '" class="wb-contact-stem' + ctDimCls + '"/>');
             }
-            parts.push('<line x1="' + x1 + '" y1="' + cy + '" x2="' + x2 + '" y2="' + cy + '" class="' + lineCls + '"/>');
+            parts.push('<line x1="' + x1 + '" y1="' + cy + '" x2="' + x2 + '" y2="' + cy + '" class="' + lineCls + ctDimCls + '"/>');
             var cf = contactFlowMap[ct.id];
             if (showFlow && cf && cf.active) {
                 var fromLeft = cf.from === leftT.id;
@@ -5440,7 +5577,7 @@ function renderWorkbenchSvg(lesson, wires, sim, ui) {
                 parts.push('<path d="' + cFlowD + '" class="wb-contact-flow"' + flowDelayStyle + '/>');
             }
         } else {
-            parts.push('<line x1="' + x1 + '" y1="' + cy + '" x2="' + (x2 - 3) + '" y2="' + (cy - 10) + '" class="' + lineCls + '"/>');
+            parts.push('<line x1="' + x1 + '" y1="' + cy + '" x2="' + (x2 - 3) + '" y2="' + (cy - 10) + '" class="' + lineCls + ctDimCls + '"/>');
         }
     });
 
@@ -5448,10 +5585,10 @@ function renderWorkbenchSvg(lesson, wires, sim, ui) {
     var wireEntries = (wires || []).map(function (w, idx) {
         return { wire: w, idx: idx };
     });
-    if (selectedWireIdx !== null) {
+    if (effectiveTracedIdx !== null) {
         wireEntries.sort(function (a, b) {
-            if (a.idx === selectedWireIdx) return 1;
-            if (b.idx === selectedWireIdx) return -1;
+            if (a.idx === effectiveTracedIdx) return 1;
+            if (b.idx === effectiveTracedIdx) return -1;
             return a.idx - b.idx;
         });
     }
@@ -5464,8 +5601,9 @@ function renderWorkbenchSvg(lesson, wires, sim, ui) {
         if (!a || !b) return;
         if (!isCompPlaced(a.comp) || !isCompPlaced(b.comp)) return;
         var d = buildWirePath(a, b, idx, lesson);
-        var isTraced = selectedWireIdx === idx;
+        var isTraced = effectiveTracedIdx === idx;
         var isDimmed = selectedWireIdx !== null && !isTraced;
+        var isFocusWireDimmed = Boolean(focusDimActive && !isTraced);
         var isLive = Boolean(sim.powerOn && (sim.liveNodes[w.from] || sim.liveNodes[w.to]));
         var isNeutral = Boolean(
             (sim.powerOn && !isLive && (sim.neutralNodes[w.from] || sim.neutralNodes[w.to])) ||
@@ -5491,7 +5629,7 @@ function renderWorkbenchSvg(lesson, wires, sim, ui) {
         }
 
         // เส้นคลิกกว้าง (hit area) + เส้นแสงรอง (เมื่อเลือกไล่สาย) + เส้นสายไฟจริง + แอนิเมชันทิศทางกระแส
-        parts.push('<g class="wb-wire-group' + (isTraced ? ' is-traced' : '') + (isHiddenOnRun ? (showFlow ? ' is-dimmed-run' : ' is-inactive-run') : '') + '" data-select-wire="' + idx + '">' +
+        parts.push('<g class="wb-wire-group' + (isTraced ? ' is-traced' : '') + (isFocusWireDimmed ? ' is-focus-dimmed' : '') + (isHiddenOnRun ? (showFlow ? ' is-dimmed-run' : ' is-inactive-run') : '') + '" data-select-wire="' + idx + '">' +
             '<path d="' + d + '" class="wb-wire-hit"/>' +
             (isTraced ? '<path d="' + d + '" class="wb-wire-halo"/>' : '') +
             '<path d="' + d + '" class="' + cls + '"/>' +
@@ -5505,7 +5643,7 @@ function renderWorkbenchSvg(lesson, wires, sim, ui) {
             var pillW = Math.max(20, String(netNum).length * 8 + 10);
             var pillH = 16;
             var lpos = placeWireLabel(getWirePoints(a, b, idx, lesson), pillW, pillH, placedLabelBoxes, terminalAvoidBoxes);
-            var labelCls = 'wb-net-label' + (isTraced ? ' is-traced' : '') + (isDimmed ? ' is-dimmed' : '') + (isHiddenOnRun ? (showFlow ? ' is-dimmed-run' : ' is-inactive-run') : '');
+            var labelCls = 'wb-net-label' + (isTraced ? ' is-traced' : '') + (isDimmed ? ' is-dimmed' : '') + (isFocusWireDimmed ? ' is-focus-dimmed' : '') + (isHiddenOnRun ? (showFlow ? ' is-dimmed-run' : ' is-inactive-run') : '');
             var badgeCls = 'wb-net-badge' + (isUnknownNet ? ' is-unknown' : '') + (isTraced ? ' is-traced' : '');
             netLabelParts.push(
                 '<g class="' + labelCls + '" data-select-wire="' + idx + '" data-net-wire="' + idx + '" data-net-num="' + escapeHtml(netNum) + '">' +
@@ -5537,7 +5675,11 @@ function renderWorkbenchSvg(lesson, wires, sim, ui) {
         else if (t.role === 'neutral') pinCls += ' role-neutral';
 
         var isWaiting = Boolean(showFlow && waitingTermMap[t.id]);
-        var isGuideTerm = Boolean(guideHighlightTerms && guideHighlightTerms[t.id]);
+        var isGuideTerm = Boolean(
+            (guideHighlightTerms && guideHighlightTerms[t.id]) ||
+            (focusGuideTerms && focusGuideTerms[t.id] && !isTraceEnd)
+        );
+        var isTermDimmed = Boolean(focusDimActive && (!focusKeepTerms || !focusKeepTerms[t.id]));
         var isMeterRed = meterActive && meterRedTerm === t.id;
         var isMeterBlack = meterActive && meterBlackTerm === t.id;
         var hasMeterOnTerm = isMeterRed || isMeterBlack;
@@ -5555,7 +5697,7 @@ function renderWorkbenchSvg(lesson, wires, sim, ui) {
                   '</g>'
                 : '');
         var labelY = t.y - 13;
-        parts.push('<g class="wb-term" data-term="' + escapeHtml(t.id) + '" role="button" tabindex="0" aria-label="ขั้วต่อ ' + escapeHtml(t.id) + (isMeterRed ? ' (สายแดง R)' : (isMeterBlack ? ' (สายดำ B)' : '')) + '">' +
+        parts.push('<g class="wb-term' + (isTermDimmed ? ' is-focus-dimmed' : '') + '" data-term="' + escapeHtml(t.id) + '" role="button" tabindex="0" aria-label="ขั้วต่อ ' + escapeHtml(t.id) + (isMeterRed ? ' (สายแดง R)' : (isMeterBlack ? ' (สายดำ B)' : '')) + '">' +
             '<circle cx="' + t.x + '" cy="' + t.y + '" r="15" class="wb-pin-hit"/>' +
             (isGuideTerm && !hasMeterOnTerm ? '<circle cx="' + t.x + '" cy="' + t.y + '" r="9" class="wb-pin-guide-ring" pointer-events="none"/>' : '') +
             (isWaiting ? '<circle cx="' + t.x + '" cy="' + t.y + '" r="12" class="wb-pin-wait-ring"' + flowDelayStyle + '/>' : '') +
@@ -8722,6 +8864,9 @@ var appState = {
     guideStepIndex: 0,
     guideHintLevel: 1,
     guideExpanded: true,
+    guideView: 'steps', // 'steps' | 'wires'
+    wireFocusNo: null,
+    wireRevealed: {},
     guideLessonId: null,
     homeSearchQuery: '',
     wiringNotice: null,
@@ -8972,6 +9117,8 @@ function setLabMode(nextMode) {
     appState.breakerTrip = null;
     appState.lastSimTrigger = null;
     appState.guideHintLevel = 1;
+    appState.wireFocusNo = null;
+    appState.wireRevealed = {};
     appState.selectedTerminal = null;
     appState.selectedWireIndex = null;
     appState.selectedPowerTerminal = null;
@@ -9132,6 +9279,8 @@ function reopenToolRoom() {
     appState.breakerTrip = null;
     appState.lastSimTrigger = null;
     appState.guideHintLevel = 1;
+    appState.wireFocusNo = null;
+    appState.wireRevealed = {};
     appState.selectedTerminal = null;
     appState.selectedWireIndex = null;
     appState.coils = {};
@@ -9599,7 +9748,7 @@ function getGuideHighlightState(lesson, evalResult) {
     var compMap = {};
     var termMap = {};
     if (!evalResult || appState.labMode === 'troubleshoot' || getDiagramViewMode(lesson) === 'replace' ||
-        appState.boardStyle === 'cabinet' || !appState.guideExpanded) {
+        appState.boardStyle === 'cabinet' || !appState.guideExpanded || appState.guideView === 'wires') {
         return { comps: null, terms: null };
     }
     var idx = Math.max(0, Math.min(evalResult.steps.length - 1, appState.guideStepIndex || 0));
@@ -9665,6 +9814,9 @@ function renderGuidedWiringStrip(lesson, evalResult) {
         ? '⚠ ต่างจากแบบอ้างอิง (' + evalResult.globalWarnings.length + ')'
         : (evalResult.allCompleteClean ? '✓ ต่อครบตามแบบ' : ('ขั้น ' + step.stepNo + ': ' + curMeta.icon + ' ' + curMeta.text));
 
+    var isWireView = appState.guideView === 'wires';
+    var viewBtnCls = 'mini-btn guide-view-toggle-btn' + (isWireView ? ' is-active' : '');
+
     return '<div class="' + panelCls + '" role="region" aria-label="' + escapeHtml('ไกด์เดินสายทีละขั้น') + '" data-guided-wiring="1" data-guide-complete-steps="' + evalResult.completedSteps + '" data-guide-total-steps="' + evalResult.totalSteps + '" data-guide-has-warnings="' + (evalResult.hasWarnings ? '1' : '0') + '">' +
         '<div class="guided-head">' +
             '<div class="guided-title-group">' +
@@ -9675,7 +9827,147 @@ function renderGuidedWiringStrip(lesson, evalResult) {
             '</div>' +
             '<div class="guided-nav-right">' +
                 '<div class="guided-pills" role="group" aria-label="' + escapeHtml('เลือกขั้นตอนการเดินสาย') + '">' + pillsHtml + '</div>' +
+                '<button type="button" class="' + viewBtnCls + '" data-guide-view-toggle="1" aria-pressed="' + isWireView + '">' + escapeHtml('ตารางสาย') + '</button>' +
                 '<button type="button" class="mini-btn" data-guide-toggle="1" aria-expanded="' + expanded + '">' + escapeHtml(expanded ? 'ย่อไกด์' : 'ขยายไกด์') + '</button>' +
+            '</div>' +
+        '</div>' +
+    '</div>';
+}
+
+function formatShortTerminal(termId) {
+    if (!termId) return '';
+    var s = String(termId);
+    var idx = s.indexOf('_');
+    if (idx === -1) return s;
+    return s.slice(0, idx) + ' (' + s.slice(idx + 1) + ')';
+}
+
+function isWireRowRevealed(row) {
+    if (!row) return false;
+    return row.status !== 'pending' ||
+        Boolean(appState.wireRevealed && appState.wireRevealed[row.no]) ||
+        Boolean(appState.teacherMode);
+}
+
+function getWireRowByNo(schedule, rowNo) {
+    if (!schedule || !Array.isArray(schedule.rows) || typeof rowNo !== 'number') return null;
+    for (var i = 0; i < schedule.rows.length; i++) {
+        if (schedule.rows[i].no === rowNo) return schedule.rows[i];
+    }
+    return null;
+}
+
+function getWireFocusSvgState(schedule) {
+    if (!schedule || appState.guideView !== 'wires' || !appState.guideExpanded || appState.wireFocusNo === null) {
+        return null;
+    }
+    var row = getWireRowByNo(schedule, appState.wireFocusNo);
+    if (!row) return null;
+    return {
+        from: row.from,
+        to: row.to,
+        status: row.status,
+        revealed: isWireRowRevealed(row),
+        wireIndex: row.wireIndex
+    };
+}
+
+function getStepIndexForRow(lesson, row) {
+    if (!lesson || !Array.isArray(lesson.wiringSteps) || !row) return -1;
+    for (var i = 0; i < lesson.wiringSteps.length; i++) {
+        if (lesson.wiringSteps[i].stepNo === row.stepNo) return i;
+    }
+    return -1;
+}
+
+function renderWireScheduleSidebar(lesson, schedule) {
+    if (!schedule || appState.labMode === 'troubleshoot' || getDiagramViewMode(lesson) === 'replace' ||
+        appState.boardStyle === 'cabinet' || !appState.guideExpanded) {
+        return '';
+    }
+    var focusRow = getWireRowByNo(schedule, appState.wireFocusNo);
+    var lastStepNo = null;
+    var listItemsHtml = schedule.rows.map(function (row) {
+        var groupHtml = '';
+        if (row.stepNo !== lastStepNo) {
+            lastStepNo = row.stepNo;
+            groupHtml = '<li class="wire-group-head" role="presentation">' +
+                escapeHtml('ขั้นที่ ' + row.stepNo + ': ' + row.stepTitle) +
+            '</li>';
+        }
+        var revealed = isWireRowRevealed(row);
+        var isFocused = Boolean(focusRow && focusRow.no === row.no);
+        var done = row.status !== 'pending';
+        var icon = done ? '✓' : '○';
+        var statusText = row.status === 'pending'
+            ? 'ยังไม่ต่อ'
+            : (row.status === 'direct' ? 'ต่อแล้ว' : 'ต่อถึงกันผ่านสายอื่น');
+        var fromLabel = formatShortTerminal(row.from);
+        var toLabel = revealed ? formatShortTerminal(row.to) : '?';
+        var kindLabel = row.kind === 'neutral' ? 'N' : 'L';
+        var metaText = revealed ? ('#' + row.netNumber + ' · ' + kindLabel) : '';
+        var rowCls = 'wire-row status-' + escapeHtml(row.status) + (isFocused ? ' is-focused' : '');
+
+        return groupHtml +
+            '<li class="wire-row-item">' +
+                '<button type="button" class="' + rowCls + '" data-wire-row="' + row.no + '" aria-pressed="' + isFocused + '">' +
+                    '<span class="wire-row-icon" aria-hidden="true">' + escapeHtml(icon) + '</span>' +
+                    '<span class="wire-row-no mono">' + escapeHtml(String(row.no)) + '</span>' +
+                    '<span class="wire-row-route mono">' + escapeHtml(fromLabel + ' → ' + toLabel) + '</span>' +
+                    '<span class="wire-row-meta mono">' + escapeHtml(metaText) + '</span>' +
+                    '<span class="sr-only">' + escapeHtml(' (' + statusText + ')') + '</span>' +
+                '</button>' +
+            '</li>';
+    }).join('');
+
+    var hasPending = schedule.rows.some(function (r) { return r.status === 'pending'; });
+    var focusRevealed = focusRow ? isWireRowRevealed(focusRow) : false;
+    var revealDisabled = !focusRow || focusRevealed;
+
+    var statusParts = [];
+    if (!focusRow) {
+        statusParts.push(hasPending
+            ? 'เลือกแถวเพื่อโฟกัสสาย หรือกด "เส้นที่ยังไม่ต่อถัดไป →"'
+            : 'ต่อสายครบตามแบบแล้ว');
+    } else if (focusRow.status === 'direct') {
+        statusParts.push('แถว ' + focusRow.no + ': ต่อสายตรง ' + formatShortTerminal(focusRow.from) + ' → ' + formatShortTerminal(focusRow.to) + ' แล้ว');
+    } else if (focusRow.status === 'via') {
+        statusParts.push('แถว ' + focusRow.no + ': ต่อถึงกันผ่านสายอื่นในกลุ่ม #' + focusRow.netNumber);
+    } else if (focusRevealed) {
+        statusParts.push('แถว ' + focusRow.no + ': คลิกขั้ว ' + formatShortTerminal(focusRow.from) + ' แล้วต่อไปยัง ' + formatShortTerminal(focusRow.to));
+    } else {
+        statusParts.push('แถว ' + focusRow.no + ': เริ่มจากขั้ว ' + formatShortTerminal(focusRow.from) + ' (กด "ดูปลายทาง" หากต้องการคำใบ้)');
+    }
+
+    var extraCount = schedule.extraWires.length;
+    var crossCount = 0;
+    for (var ei = 0; ei < extraCount; ei++) {
+        if (schedule.extraWires[ei].crossGroup) crossCount++;
+    }
+    var extraHtml = '';
+    if (extraCount > 0) {
+        extraHtml += ' · สายอื่นที่อยู่นอกตาราง ' + extraCount + ' เส้น';
+    }
+    var crossWarnHtml = crossCount > 0
+        ? '<div class="guided-warn-box">' + escapeHtml('⚠ พบสายข้ามกลุ่มอ้างอิง ' + crossCount + ' เส้น กรุณาตรวจสอบสาย ?') + '</div>'
+        : '';
+
+    return '<div class="guided-body wire-schedule" data-wire-schedule="1">' +
+        '<div class="guided-step-row">' +
+            '<span class="guided-step-name">' + escapeHtml('ตารางสายตามแบบ') + '</span>' +
+            '<span class="guided-step-meta mono">' + escapeHtml('ต่อแล้ว ' + schedule.completed + '/' + schedule.total) + '</span>' +
+        '</div>' +
+        '<ol class="wire-row-list" data-wire-row-list="1" tabindex="0" aria-label="' + escapeHtml('รายการสายตามแบบ') + '">' +
+            listItemsHtml +
+        '</ol>' +
+        '<div class="wire-schedule-status" role="status">' + escapeHtml(statusParts.join('') + extraHtml) + '</div>' +
+        crossWarnHtml +
+        '<div class="guided-nav-row">' +
+            '<div class="guided-nav-left">' +
+                '<button type="button" class="mini-btn" data-wire-next="1"' + (!hasPending ? ' disabled' : '') + '>' + escapeHtml('เส้นที่ยังไม่ต่อถัดไป →') + '</button>' +
+            '</div>' +
+            '<div class="guided-nav-right">' +
+                '<button type="button" class="mini-btn" data-wire-reveal="1"' + (revealDisabled ? ' disabled' : '') + '>' + escapeHtml('ดูปลายทาง') + '</button>' +
             '</div>' +
         '</div>' +
     '</div>';
@@ -10468,8 +10760,11 @@ function renderLabHtml() {
     var isToolRoomPhase = appState.labMode === 'assembly' && !isRequisitionApproved(lesson);
     var useGuidedWiring = shouldUseGuidedWiring(lesson);
     var guideEval = useGuidedWiring ? evaluateWiringSteps(lesson, wires) : null;
+    var wireSchedule = (useGuidedWiring && appState.guideView === 'wires') ? buildWireSchedule(lesson, wires) : null;
     var guideStripHtml = renderGuidedWiringStrip(lesson, guideEval);
-    var guideDetailHtml = renderGuidedWiringSidebarDetail(lesson, guideEval);
+    var guideDetailHtml = (useGuidedWiring && appState.guideView === 'wires')
+        ? renderWireScheduleSidebar(lesson, wireSchedule)
+        : renderGuidedWiringSidebarDetail(lesson, guideEval);
     var hideLegacyHints = shouldHideLegacyHints(lesson);
     var breakerTripNoticeHtml = renderBreakerTripNoticeHtml();
     var meterAvailable = isTwoPointMeterAvailable(lesson);
@@ -10560,6 +10855,7 @@ function renderLabHtml() {
         var useNetNumbers = Boolean(appState.showNetNumbers && appState.boardStyle !== 'cabinet' && lesson.id === 'dol');
         var netMap = useNetNumbers ? buildReferenceNetMap(lesson) : null;
         var guideHighlights = getGuideHighlightState(lesson, guideEval);
+        var wireFocusSvg = wireSchedule ? getWireFocusSvgState(wireSchedule) : null;
         var svgUi = Object.assign({}, appState, {
             selectedTerminal: appState.labMode === 'troubleshoot' ? (meterActive ? null : appState.probedTerminal) : appState.selectedTerminal,
             placedComponentIds: currentPlacedIds(lesson),
@@ -10571,6 +10867,7 @@ function renderLabHtml() {
             netMap: netMap,
             guideHighlightComps: guideHighlights.comps,
             guideHighlightTerms: guideHighlights.terms,
+            wireFocus: wireFocusSvg,
             meterActive: meterActive,
             meterRedTerm: meterActive ? appState.meterRedTerm : null,
             meterBlackTerm: meterActive ? appState.meterBlackTerm : null
@@ -10744,7 +11041,33 @@ function renderApp() {
     }
     savePersistedState();
     var root = document.getElementById('appRoot');
-    if (root) root.innerHTML = renderAppHtml();
+    if (!root) return;
+    var prevList = typeof root.querySelector === 'function' ? root.querySelector('[data-wire-row-list]') : null;
+    var prevScrollTop = prevList ? prevList.scrollTop : null;
+    root.innerHTML = renderAppHtml();
+    if (typeof root.querySelector === 'function') {
+        var nextList = root.querySelector('[data-wire-row-list]');
+        if (nextList) {
+            if (prevScrollTop !== null) {
+                nextList.scrollTop = prevScrollTop;
+            }
+            if (appState.wireFocusNo !== null && typeof nextList.querySelector === 'function') {
+                var focusEl = nextList.querySelector('[data-wire-row="' + appState.wireFocusNo + '"]');
+                if (focusEl && typeof focusEl.getBoundingClientRect === 'function' && typeof nextList.getBoundingClientRect === 'function') {
+                    // วัดเทียบกับกรอบรายการ เพราะ offsetTop อ้างอิงบรรพบุรุษที่มี position ไม่ใช่ตัวรายการ
+                    var elTop = focusEl.getBoundingClientRect().top - nextList.getBoundingClientRect().top - nextList.clientTop + nextList.scrollTop;
+                    var elBottom = elTop + (focusEl.offsetHeight || 0);
+                    var viewTop = nextList.scrollTop;
+                    var viewBottom = viewTop + nextList.clientHeight;
+                    if (elTop < viewTop) {
+                        nextList.scrollTop = elTop;
+                    } else if (elBottom > viewBottom) {
+                        nextList.scrollTop = Math.max(0, elBottom - nextList.clientHeight);
+                    }
+                }
+            }
+        }
+    }
 }
 
 function handleTerminalClick(termId) {
@@ -10874,6 +11197,9 @@ function switchLesson(nextLessonId) {
     appState.guideStepIndex = 0;
     appState.guideHintLevel = 1;
     appState.guideExpanded = true;
+    appState.guideView = 'steps';
+    appState.wireFocusNo = null;
+    appState.wireRevealed = {};
     appState.powerOn = false;
     appState.overloadTripped = false;
     appState.overload2Tripped = false;
@@ -10935,6 +11261,8 @@ function resetProgressState() {
     appState.powerOn = false;
     appState.breakerTrip = null;
     appState.lastSimTrigger = null;
+    appState.wireFocusNo = null;
+    appState.wireRevealed = {};
     appState.coils = {};
     resetMeterState();
 }
@@ -11045,8 +11373,104 @@ function onDocClick(event) {
     if (guideStepBtn) {
         var nextStepIdx = Number(guideStepBtn.getAttribute('data-guide-step'));
         if (!isNaN(nextStepIdx) && nextStepIdx >= 0) {
+            var stepChanged = nextStepIdx !== appState.guideStepIndex;
             appState.guideStepIndex = nextStepIdx;
-            appState.guideHintLevel = 1;
+            if (stepChanged || appState.guideView !== 'wires') {
+                appState.guideHintLevel = 1;
+            }
+            if (appState.guideView === 'wires') {
+                var lesForStep = currentLesson();
+                var stepSchedule = buildWireSchedule(lesForStep, currentWires());
+                var stepObj = (lesForStep.wiringSteps || [])[nextStepIdx];
+                if (stepSchedule && stepObj) {
+                    var stepRows = stepSchedule.rows.filter(function (r) { return r.stepNo === stepObj.stepNo; });
+                    var firstPending = null;
+                    for (var sri = 0; sri < stepRows.length; sri++) {
+                        if (stepRows[sri].status === 'pending') { firstPending = stepRows[sri]; break; }
+                    }
+                    var chosenRow = firstPending || stepRows[0] || null;
+                    if (chosenRow) {
+                        appState.wireFocusNo = chosenRow.no;
+                        appState.selectedWireIndex = null;
+                    }
+                }
+            }
+            renderApp();
+        }
+        return;
+    }
+
+    if (target.closest('[data-guide-view-toggle]')) {
+        if (appState.guideView === 'wires') {
+            appState.guideView = 'steps';
+        } else {
+            appState.guideView = 'wires';
+            appState.guideExpanded = true;
+        }
+        renderApp();
+        return;
+    }
+
+    var wireRowBtn = target.closest('[data-wire-row]');
+    if (wireRowBtn) {
+        var rowNo = Number(wireRowBtn.getAttribute('data-wire-row'));
+        if (!isNaN(rowNo) && rowNo >= 1) {
+            if (appState.wireFocusNo === rowNo) {
+                appState.wireFocusNo = null;
+            } else {
+                appState.wireFocusNo = rowNo;
+                appState.selectedWireIndex = null;
+                var rowLes = currentLesson();
+                var rowSched = buildWireSchedule(rowLes, currentWires());
+                var rowItem = getWireRowByNo(rowSched, rowNo);
+                var rowStepIdx = getStepIndexForRow(rowLes, rowItem);
+                if (rowStepIdx >= 0 && rowStepIdx !== appState.guideStepIndex) {
+                    appState.guideStepIndex = rowStepIdx;
+                    appState.guideHintLevel = 1;
+                }
+            }
+            renderApp();
+        }
+        return;
+    }
+
+    if (target.closest('[data-wire-next]')) {
+        var nextLes = currentLesson();
+        var nextSched = buildWireSchedule(nextLes, currentWires());
+        if (nextSched && nextSched.rows.length > 0) {
+            var totalRows = nextSched.rows.length;
+            var startIdx = 0;
+            if (typeof appState.wireFocusNo === 'number') {
+                for (var fxi = 0; fxi < totalRows; fxi++) {
+                    if (nextSched.rows[fxi].no === appState.wireFocusNo) {
+                        startIdx = (fxi + 1) % totalRows;
+                        break;
+                    }
+                }
+            }
+            var foundRow = null;
+            for (var off = 0; off < totalRows; off++) {
+                var cand = nextSched.rows[(startIdx + off) % totalRows];
+                if (cand.status === 'pending') { foundRow = cand; break; }
+            }
+            if (foundRow) {
+                appState.wireFocusNo = foundRow.no;
+                appState.selectedWireIndex = null;
+                var nextStepForRow = getStepIndexForRow(nextLes, foundRow);
+                if (nextStepForRow >= 0 && nextStepForRow !== appState.guideStepIndex) {
+                    appState.guideStepIndex = nextStepForRow;
+                    appState.guideHintLevel = 1;
+                }
+            }
+        }
+        renderApp();
+        return;
+    }
+
+    if (target.closest('[data-wire-reveal]')) {
+        if (typeof appState.wireFocusNo === 'number') {
+            appState.wireRevealed = Object.assign({}, appState.wireRevealed);
+            appState.wireRevealed[appState.wireFocusNo] = true;
             renderApp();
         }
         return;

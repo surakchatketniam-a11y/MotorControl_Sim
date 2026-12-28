@@ -2915,6 +2915,154 @@ body {
     stroke: #7e22ce;
 }
 
+/* Wire Schedule & Per-Wire Focus (งาน I) */
+.guide-view-toggle-btn.is-active {
+    border-color: #a855f7;
+    background: rgba(168, 85, 247, 0.2);
+    color: var(--ink);
+    font-weight: 700;
+}
+[data-theme="light"] .guide-view-toggle-btn.is-active {
+    border-color: #7e22ce;
+    background: rgba(126, 34, 206, 0.14);
+    color: #581c87;
+}
+.wire-schedule {
+    gap: 6px;
+}
+.wire-row-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    max-height: 236px;
+    overflow-y: auto;
+    overflow-x: hidden;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--surface);
+}
+.wire-row-list:focus-visible {
+    outline: 2px solid #a855f7;
+    outline-offset: 1px;
+}
+.wire-group-head {
+    flex-shrink: 0;
+    padding: 3px 6px 2px;
+    font-size: 0.72rem;
+    font-weight: 700;
+    color: var(--muted);
+    background: var(--surface-2);
+    border-bottom: 1px solid var(--border);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.wire-row-item {
+    margin: 0;
+    padding: 0;
+}
+.wire-row {
+    width: 100%;
+    display: grid;
+    grid-template-columns: 16px 20px minmax(0, 1fr) auto;
+    gap: 6px;
+    align-items: center;
+    padding: 4px 6px;
+    border: 1px solid transparent;
+    border-radius: 4px;
+    background: transparent;
+    color: var(--ink);
+    font: inherit;
+    font-size: 0.8rem;
+    line-height: 1.25;
+    text-align: left;
+    cursor: pointer;
+}
+.wire-row:hover {
+    background: rgba(168, 85, 247, 0.1);
+}
+.wire-row:focus-visible {
+    outline: 2px solid #a855f7;
+    outline-offset: -2px;
+}
+.wire-row.is-focused {
+    border-color: #a855f7;
+    background: rgba(168, 85, 247, 0.16);
+}
+.wire-row.status-direct .wire-row-icon,
+.wire-row.status-via .wire-row-icon {
+    color: var(--accent);
+    font-weight: 700;
+}
+.wire-row-no {
+    color: var(--muted);
+    text-align: right;
+}
+.wire-row-route {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.wire-row-meta {
+    color: var(--muted);
+    font-size: 0.74rem;
+    white-space: nowrap;
+}
+.wire-schedule-status {
+    font-size: 0.76rem;
+    line-height: 1.3;
+    color: var(--ink);
+}
+.lab-layout.is-split-view .wire-schedule {
+    gap: 3px;
+}
+.lab-layout.is-split-view .wire-row-list {
+    max-height: 84px;
+}
+.lab-layout.is-split-view .wire-group-head {
+    padding: 1px 6px;
+    font-size: 0.68rem;
+}
+.lab-layout.is-split-view .wire-row {
+    padding: 1px 6px;
+    font-size: 0.76rem;
+}
+.lab-layout.is-split-view .wire-schedule-status {
+    font-size: 0.72rem;
+    line-height: 1.2;
+}
+.lab-layout.is-split-view .wire-schedule .mini-btn {
+    padding: 2px 8px;
+    font-size: 0.74rem;
+}
+.is-focus-dimmed {
+    opacity: 0.3;
+}
+@media (max-width: 1400px) {
+    .guided-panel .mini-btn {
+        padding: 3px 8px;
+        font-size: 0.76rem;
+    }
+    .guided-panel .guided-pill {
+        padding: 3px 6px;
+    }
+    .guided-panel .guided-progress-bar {
+        width: 48px;
+    }
+}
+[data-theme="light"] .wire-row-list:focus-visible,
+[data-theme="light"] .wire-row:focus-visible {
+    outline-color: #7e22ce;
+}
+[data-theme="light"] .wire-row.is-focused {
+    border-color: #7e22ce;
+    background: rgba(126, 34, 206, 0.12);
+}
+
 /* ==============================================================
    Upgraded Home Catalog & Beginner Knowledge Guide Modal
    ============================================================== */

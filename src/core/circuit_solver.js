@@ -2059,6 +2059,98 @@ function evaluateWiringSteps(lesson, wires) {
     };
 }
 
+// สร้างตารางสายตามแบบ (Wire Schedule - Pure Logic) จาก evaluateWiringSteps โดยไม่แก้ไขข้อมูลนำเข้า
+function buildWireSchedule(lesson, wires) {
+    var evalResult = evaluateWiringSteps(lesson, wires);
+    if (!evalResult) return null;
+
+    var refNetMap = buildReferenceNetMap(lesson);
+    var studentWires = Array.isArray(wires) ? wires : [];
+    var solWires = Array.isArray(lesson.solutionWires) ? lesson.solutionWires : [];
+
+    var kindByPair = {};
+    function pairKey(a, b) {
+        return a < b ? (a + '|' + b) : (b + '|' + a);
+    }
+    for (var si = 0; si < solWires.length; si++) {
+        var sw = solWires[si];
+        if (!sw || typeof sw.from !== 'string' || typeof sw.to !== 'string') continue;
+        var pk = pairKey(sw.from, sw.to);
+        if (!Object.prototype.hasOwnProperty.call(kindByPair, pk)) {
+            kindByPair[pk] = sw.color === 'neutral' ? 'neutral' : 'live';
+        }
+    }
+
+    var firstDirectIndexByPair = {};
+    for (var wi = 0; wi < studentWires.length; wi++) {
+        var w = studentWires[wi];
+        if (!w || typeof w.from !== 'string' || typeof w.to !== 'string') continue;
+        var wpk = pairKey(w.from, w.to);
+        if (!Object.prototype.hasOwnProperty.call(firstDirectIndexByPair, wpk)) {
+            firstDirectIndexByPair[wpk] = wi;
+        }
+    }
+
+    var rows = [];
+    var matchedWireIndices = {};
+    var rowNo = 1;
+    for (var i = 0; i < evalResult.steps.length; i++) {
+        var step = evalResult.steps[i];
+        var conns = Array.isArray(step.connections) ? step.connections : [];
+        for (var j = 0; j < conns.length; j++) {
+            var conn = conns[j];
+            var key = pairKey(conn.from, conn.to);
+            var directIdx = Object.prototype.hasOwnProperty.call(firstDirectIndexByPair, key)
+                ? firstDirectIndexByPair[key]
+                : -1;
+            var status = 'pending';
+            var wireIndex = -1;
+            if (conn.completed) {
+                if (directIdx >= 0) {
+                    status = 'direct';
+                    wireIndex = directIdx;
+                    matchedWireIndices[directIdx] = true;
+                } else {
+                    status = 'via';
+                }
+            }
+            var netNumber = getWireNetNumber({ from: conn.from, to: conn.to }, refNetMap);
+            var kind = Object.prototype.hasOwnProperty.call(kindByPair, key) ? kindByPair[key] : 'live';
+            rows.push({
+                no: rowNo++,
+                stepNo: step.stepNo,
+                stepTitle: step.title,
+                from: conn.from,
+                to: conn.to,
+                netNumber: netNumber,
+                kind: kind,
+                status: status,
+                wireIndex: wireIndex
+            });
+        }
+    }
+
+    var extraWires = [];
+    for (var ei = 0; ei < studentWires.length; ei++) {
+        if (matchedWireIndices[ei]) continue;
+        var ew = studentWires[ei];
+        if (!ew || typeof ew.from !== 'string' || typeof ew.to !== 'string') continue;
+        extraWires.push({
+            index: ei,
+            from: ew.from,
+            to: ew.to,
+            crossGroup: getWireNetNumber(ew, refNetMap) === '?'
+        });
+    }
+
+    return {
+        rows: rows,
+        total: rows.length,
+        completed: evalResult.completedConnections,
+        extraWires: extraWires
+    };
+}
+
 // วัดแรงดันไฟฟ้ากระแสสลับ (V~) แบบสองจุดในวงจรควบคุม 220V (pure · ไม่เรียก solveCircuit · ไม่แก้ข้อมูลนำเข้า)
 // ลำดับการตรวจ: Trip -> ปิดไฟ -> ลัดวงจร -> หาศักย์แต่ละขั้ว (หยุดแขนงทันทีเมื่อถึงขั้วใน liveNodes/neutralNodes)
 function measureTwoPointVoltage(lesson, wires, inputs, sim, redTerm, blackTerm, opts) {
