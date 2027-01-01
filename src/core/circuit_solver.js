@@ -2092,7 +2092,7 @@ function buildWireSchedule(lesson, wires) {
     }
 
     var rows = [];
-    var matchedWireIndices = {};
+    var matchedPairs = {};
     var rowNo = 1;
     for (var i = 0; i < evalResult.steps.length; i++) {
         var step = evalResult.steps[i];
@@ -2109,7 +2109,7 @@ function buildWireSchedule(lesson, wires) {
                 if (directIdx >= 0) {
                     status = 'direct';
                     wireIndex = directIdx;
-                    matchedWireIndices[directIdx] = true;
+                    matchedPairs[key] = true;
                 } else {
                     status = 'via';
                 }
@@ -2132,9 +2132,9 @@ function buildWireSchedule(lesson, wires) {
 
     var extraWires = [];
     for (var ei = 0; ei < studentWires.length; ei++) {
-        if (matchedWireIndices[ei]) continue;
         var ew = studentWires[ei];
         if (!ew || typeof ew.from !== 'string' || typeof ew.to !== 'string') continue;
+        if (Object.prototype.hasOwnProperty.call(matchedPairs, pairKey(ew.from, ew.to))) continue;
         extraWires.push({
             index: ei,
             from: ew.from,

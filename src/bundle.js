@@ -4889,7 +4889,7 @@ function buildWireSchedule(lesson, wires) {
     }
 
     var rows = [];
-    var matchedWireIndices = {};
+    var matchedPairs = {};
     var rowNo = 1;
     for (var i = 0; i < evalResult.steps.length; i++) {
         var step = evalResult.steps[i];
@@ -4906,7 +4906,7 @@ function buildWireSchedule(lesson, wires) {
                 if (directIdx >= 0) {
                     status = 'direct';
                     wireIndex = directIdx;
-                    matchedWireIndices[directIdx] = true;
+                    matchedPairs[key] = true;
                 } else {
                     status = 'via';
                 }
@@ -4929,9 +4929,9 @@ function buildWireSchedule(lesson, wires) {
 
     var extraWires = [];
     for (var ei = 0; ei < studentWires.length; ei++) {
-        if (matchedWireIndices[ei]) continue;
         var ew = studentWires[ei];
         if (!ew || typeof ew.from !== 'string' || typeof ew.to !== 'string') continue;
+        if (Object.prototype.hasOwnProperty.call(matchedPairs, pairKey(ew.from, ew.to))) continue;
         extraWires.push({
             index: ei,
             from: ew.from,
@@ -9880,6 +9880,17 @@ function getStepIndexForRow(lesson, row) {
     return -1;
 }
 
+// อุปกรณ์ของขั้วที่ระบุซึ่งยังไม่ได้ติดตั้ง (โหมดจัดแผงเอง)
+function getUnplacedCompIds(lesson, termIds) {
+    var placed = currentPlacedIds(lesson);
+    var missing = [];
+    termIds.forEach(function (termId) {
+        var term = findTerminal(lesson, termId);
+        if (term && term.comp && placed.indexOf(term.comp) === -1 && missing.indexOf(term.comp) === -1) missing.push(term.comp);
+    });
+    return missing;
+}
+
 function renderWireScheduleSidebar(lesson, schedule) {
     if (!schedule || appState.labMode === 'troubleshoot' || getDiagramViewMode(lesson) === 'replace' ||
         appState.boardStyle === 'cabinet' || !appState.guideExpanded) {
@@ -9924,6 +9935,10 @@ function renderWireScheduleSidebar(lesson, schedule) {
     var focusRevealed = focusRow ? isWireRowRevealed(focusRow) : false;
     var revealDisabled = !focusRow || focusRevealed;
 
+    // ก่อนเปิดเผยปลายทาง ห้ามบอกชื่ออุปกรณ์ปลายทางที่ยังไม่ติดตั้ง
+    var missingIds = focusRow && focusRow.status === 'pending'
+        ? getUnplacedCompIds(lesson, focusRevealed ? [focusRow.from, focusRow.to] : [focusRow.from])
+        : [];
     var statusParts = [];
     if (!focusRow) {
         statusParts.push(hasPending
@@ -9933,6 +9948,10 @@ function renderWireScheduleSidebar(lesson, schedule) {
         statusParts.push('แถว ' + focusRow.no + ': ต่อสายตรง ' + formatShortTerminal(focusRow.from) + ' → ' + formatShortTerminal(focusRow.to) + ' แล้ว');
     } else if (focusRow.status === 'via') {
         statusParts.push('แถว ' + focusRow.no + ': ต่อถึงกันผ่านสายอื่นในกลุ่ม #' + focusRow.netNumber);
+    } else if (missingIds.length > 0) {
+        statusParts.push('แถว ' + focusRow.no + ': ติดตั้ง ' + missingIds.join(' และ ') + ' ก่อน แล้ว' + (focusRevealed
+            ? ('ต่อ ' + formatShortTerminal(focusRow.from) + ' → ' + formatShortTerminal(focusRow.to))
+            : ('เริ่มจากขั้ว ' + formatShortTerminal(focusRow.from))));
     } else if (focusRevealed) {
         statusParts.push('แถว ' + focusRow.no + ': คลิกขั้ว ' + formatShortTerminal(focusRow.from) + ' แล้วต่อไปยัง ' + formatShortTerminal(focusRow.to));
     } else {

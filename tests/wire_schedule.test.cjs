@@ -115,7 +115,7 @@ test('1. buildWireSchedule: ว่าง ครบ กลับทิศ via ส
     // กลับทิศ + สายซ้ำ + สาย via + สายข้ามกลุ่ม
     const mixedWires = [
         { from: 'F2_95', to: 'L', color: 'live' },      // 0: กลับทิศของแถว 1
-        { from: 'L', to: 'F2_95', color: 'live' },      // 1: ซ้ำกับแถว 1 (extra)
+        { from: 'L', to: 'F2_95', color: 'live' },      // 1: ซ้ำกับแถว 1 (ไม่นับเป็น extra)
         { from: 'H1_X2', to: 'N', color: 'neutral' },   // 2: direct ของแถว 15
         { from: 'H2_X2', to: 'N', color: 'neutral' },   // 3: ทำให้ N-H1_X2-H2_X2 อยู่กลุ่มเดียวกัน (extra)
         { from: 'H1_X2', to: 'H3_X2', color: 'neutral' }, // 4: ทำให้ H2_X2-H3_X2 เป็น via (extra)
@@ -138,9 +138,7 @@ test('1. buildWireSchedule: ว่าง ครบ กลับทิศ via ส
     assert.equal(row14.status, 'via');
     assert.equal(row14.wireIndex, -1);
 
-    const dupExtra = mixed.extraWires.find((e) => e.index === 1);
-    assert.ok(dupExtra);
-    assert.equal(dupExtra.crossGroup, false);
+    assert.ok(!mixed.extraWires.some((e) => e.index === 1), 'สายซ้ำของแถวที่ต่อแล้วต้องไม่นับเป็นสายนอกตาราง');
 
     const crossExtra = mixed.extraWires.find((e) => e.index === 5);
     assert.ok(crossExtra);
@@ -443,4 +441,109 @@ test('10. I-R01: renderApp คืนตำแหน่งเลื่อน แ�
     assert.equal(scrollAfterRender(200, 230), 200, 'ต้องคงตำแหน่งเลื่อนเดิม');
     assert.equal(scrollAfterRender(0, 300), 220, 'แถวที่อยู่ใต้กรอบต้องเลื่อนลงพอดี');
     assert.equal(scrollAfterRender(200, 40), 40, 'แถวที่อยู่เหนือกรอบต้องเลื่อนขึ้นพอดี');
+});
+
+function wireStatusText(html) {
+    const m = html.match(/wire-schedule-status"[^>]*>([^<]*)/);
+    assert.ok(m, 'ไม่พบบรรทัดสถานะของตารางสาย');
+    return m[1].replace(/&quot;/g, '"');
+}
+
+test('11. J-01/J-02: สายซ้ำจากข้อมูลที่โหลดไม่นับเป็นสายนอกตาราง แต่สายนอกตารางและสายข้ามกลุ่มยังเตือน', () => {
+    const h = makeUiHarness();
+    h.enterDol();
+    const dol = h.sim.getLessonById('dol');
+    const solution = plain(dol.solutionWires);
+    const reversed = { from: solution[0].to, to: solution[0].from, color: solution[0].color };
+
+    function loadWires(wires) {
+        const data = JSON.parse(h.sim.serializePersistedState());
+        data.wiresByLesson.dol = wires;
+        assert.equal(h.sim.applyPersistedStateJson(JSON.stringify(data)), true);
+        h.sim.appState.guideView = 'wires';
+        h.sim.renderApp();
+        return plain(h.sim.buildWireSchedule(dol, h.sim.currentWires()));
+    }
+
+    const dup = loadWires(solution.concat([reversed]));
+    assert.equal(dup.completed, 15);
+    assert.deepEqual(dup.extraWires, []);
+    assert.equal(dup.rows[0].wireIndex, 0, 'ต้องชี้สายตรงเส้นแรก');
+    assert.ok(!h.root.innerHTML.includes('สายอื่นที่อยู่นอกตาราง'));
+    assert.equal(h.sim.currentWires().length, solution.length + 1, 'ห้ามลบสายของผู้เรียน');
+
+    // สายลัดในกลุ่มเดียวกัน และสายข้ามกลุ่ม ยังนับและเตือนเหมือนเดิม
+    const extra = loadWires(solution.concat([
+        reversed,
+        { from: 'H1_X2', to: 'H3_X2', color: 'neutral' },
+        { from: 'L', to: 'N', color: 'live' }
+    ]));
+    assert.deepEqual(extra.extraWires.map((e) => [e.index, e.crossGroup]), [[16, false], [17, true]]);
+    assert.ok(h.root.innerHTML.includes('สายอื่นที่อยู่นอกตาราง 2 เส้น'));
+    assert.ok(h.root.innerHTML.includes('พบสายข้ามกลุ่มอ้างอิง 1 เส้น'));
+});
+
+test('12. J-03/J-04/J-05: แถวที่อุปกรณ์ยังไม่ติดตั้งบอกให้ติดตั้งก่อน และไม่ใบ้ปลายทาง', () => {
+    const h = makeUiHarness();
+    h.enterDol();
+    h.sim.setLabMode('assembly');
+    h.sim.appState.requisitionApprovedByLesson.dol = true;
+    h.sim.appState.guideView = 'wires';
+
+    const startText = 'แถว 4: เริ่มจากขั้ว S2 (4) (กด "ดูปลายทาง" หากต้องการคำใบ้)';
+    const connectText = 'แถว 4: คลิกขั้ว S2 (4) แล้วต่อไปยัง K1 (A1)';
+    const installStart = 'แถว 4: ติดตั้ง S2 ก่อน แล้วเริ่มจากขั้ว S2 (4)';
+    const installConnect = (ids) => 'แถว 4: ติดตั้ง ' + ids + ' ก่อน แล้วต่อ S2 (4) → K1 (A1)';
+
+    function statusFor(placed, options = {}) {
+        h.sim.appState.teacherMode = Boolean(options.teacher);
+        h.sim.setCurrentPlacedIds(placed);
+        h.sim.appState.wireFocusNo = 4;
+        h.sim.appState.wireRevealed = options.revealed ? { 4: true } : {};
+        h.sim.renderApp();
+        return wireStatusText(h.root.innerHTML);
+    }
+
+    // ยังไม่เปิดเผย: ตรวจเฉพาะต้นทาง และต้องไม่มีชื่ออุปกรณ์ปลายทาง
+    const hidden = [
+        [['PWR'], installStart],
+        [['PWR', 'K1'], installStart],
+        [['PWR', 'S2'], startText],
+        [['PWR', 'S2', 'K1'], startText]
+    ];
+    for (const [placed, expected] of hidden) {
+        const text = statusFor(placed);
+        assert.equal(text, expected, 'ยังไม่เปิดเผย: ' + placed.join('+'));
+        assert.ok(!text.includes('K1'), 'ห้ามใบ้ปลายทาง: ' + placed.join('+'));
+    }
+
+    // เปิดเผยแล้วหรือโหมดครู: ตรวจทั้งสองฝั่ง
+    const shown = [
+        [['PWR'], installConnect('S2 และ K1')],
+        [['PWR', 'K1'], installConnect('S2')],
+        [['PWR', 'S2'], installConnect('K1')],
+        [['PWR', 'S2', 'K1'], connectText]
+    ];
+    for (const [placed, expected] of shown) {
+        assert.equal(statusFor(placed, { revealed: true }), expected, 'เปิดเผยแล้ว: ' + placed.join('+'));
+        assert.equal(statusFor(placed, { teacher: true }), expected, 'โหมดครู: ' + placed.join('+'));
+    }
+
+    // ติดตั้งผ่านหน้าจอแล้วข้อความเปลี่ยนทันที
+    assert.equal(statusFor(['PWR', 'S2'], { revealed: true }), installConnect('K1'));
+    h.click({ 'data-place-comp': 'K1' });
+    assert.equal(wireStatusText(h.root.innerHTML), connectText);
+
+    // โหมดอุปกรณ์พร้อมใช้ข้อความเดิมแม้ยังไม่ได้ติดตั้งในโหมดจัดแผงเอง
+    h.sim.setCurrentPlacedIds(['PWR']);
+    h.sim.setLabMode('preset');
+    h.sim.appState.guideView = 'wires';
+    h.sim.appState.wireFocusNo = 4;
+    h.sim.renderApp();
+    assert.equal(wireStatusText(h.root.innerHTML), startText);
+
+    // ขั้วของอุปกรณ์เดียวกันไม่แสดงชื่อซ้ำ
+    h.sim.setLabMode('assembly');
+    h.sim.setCurrentPlacedIds(['PWR']);
+    assert.deepEqual(plain(h.sim.getUnplacedCompIds(h.sim.getLessonById('dol'), ['S2_3', 'S2_4', 'L'])), ['S2']);
 });
