@@ -51,7 +51,7 @@ function makeHarness() {
     return { sim, root, click };
 }
 
-test('G2-1: ตู้ DOL ซ่อนคำใบ้เดิมและมีปุ่มกลับแผงมาตรฐาน ส่วนบทอื่น 15 บทยังใช้คำใบ้เดิมได้', () => {
+test('G2-1: ตู้ DOL และ Star-Delta ซ่อนคำใบ้เดิมและมีปุ่มกลับแผงมาตรฐาน ส่วนบทอื่น 14 บทยังใช้คำใบ้เดิมได้', () => {
     const h = makeHarness();
     h.sim.switchLesson('dol');
     h.sim.appState.boardStyle = 'cabinet';
@@ -69,10 +69,23 @@ test('G2-1: ตู้ DOL ซ่อนคำใบ้เดิมและมี
     assert.match(h.root.innerHTML, /data-guided-wiring="1"/);
     assert.equal(h.sim.appState.wiresByLesson.dol.length, 1);
 
-    // บทอื่น 15 บทยังใช้คำใบ้เดิมได้ทั้งแผงและตู้
+    // Star-Delta แผงมาตรฐานใช้ไกด์เดินสาย ตู้แสดงข้อความและปุ่มไปแผงมาตรฐาน
+    h.sim.switchLesson('star_delta');
+    h.sim.appState.boardStyle = 'schematic';
+    h.sim.renderApp();
+    assert.match(h.root.innerHTML, /data-guided-wiring="1"/, 'บท star_delta แผงมาตรฐานต้องมี data-guided-wiring="1"');
+    assert.doesNotMatch(h.root.innerHTML, /class="hint-box"/, 'บท star_delta แผงมาตรฐานต้องไม่มี .hint-box');
+
+    h.sim.appState.boardStyle = 'cabinet';
+    h.sim.renderApp();
+    assert.doesNotMatch(h.root.innerHTML, /class="hint-box"/, 'ตู้ star_delta ต้องไม่มี .hint-box');
+    assert.match(h.root.innerHTML, /คำใบ้ 3 ระดับอยู่ที่แผงมาตรฐาน/);
+    assert.match(h.root.innerHTML, /data-board-style="schematic"[^>]*>ไปแผงมาตรฐาน<\/button>/);
+
+    // บทอื่น 14 บทยังใช้คำใบ้เดิมได้ทั้งแผงและตู้
     const lessons = plain(h.sim.LESSONS);
     for (const les of lessons) {
-        if (les.id === 'dol') continue;
+        if (les.id === 'dol' || les.id === 'star_delta') continue;
         h.sim.switchLesson(les.id);
         h.sim.appState.boardStyle = 'schematic';
         h.sim.renderApp();

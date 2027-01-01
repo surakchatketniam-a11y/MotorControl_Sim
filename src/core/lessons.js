@@ -314,6 +314,7 @@ var LESSONS = [
         hasReverse: false,
         hasTimer: true,
         timerLabel: 'Timer T1 (หน่วงเปลี่ยน Y → Δ)',
+        referenceNetAnchors: ['L', 'F2_96', 'S1_2', 'S2_4', 'T1_16', 'K2_22', 'T1_18', 'K3_22', 'K1_22', 'F2_98'],
         controls: { start: true, stop: true, reverse: false, overload: true, timer: true, selector: false, sensors: false },
         components: [
             { id: 'PWR', kind: 'power', label: '220VAC', sub: 'Control Supply', x: 24, y: 30, w: 124, h: 120 },
@@ -417,6 +418,95 @@ var LESSONS = [
             'ขั้นที่ 3 (แขนง Star K3 & Delta K2 ผ่าน Interlock): ต่อ T1(16 NC) → K2(21-22) → K3(A1) และ T1(18 NO) → K3(21-22) → K2(A1) พร้อมต่อ A2 ของทุกตัวเข้า N',
             'ขั้นที่ 4 (หลอดไฟเขียว RUN & แดง STOP): ต่อ K1(A1) → H1(X1) และต่อ F2(96) → K1(21-22 NC) → H2(X1)',
             'ขั้นที่ 5 (หลอดไฟเหลือง TRIP & นิวทรัลหลอด): จัมพ์ F2(95) → F2(97 NO), ต่อ F2(98) → H3(X1) แล้วรวมสาย X2 ของ H1, H2, H3 กลับเข้าขั้ว N'
+        ],
+        wiringSteps: [
+            {
+                id: 'star_delta_step_1',
+                stepNo: 1,
+                title: 'สายเมนและอุปกรณ์ป้องกัน',
+                principle: 'ไฟควบคุมผ่านหน้าสัมผัสป้องกันโอเวอร์โหลดก่อนเข้าสู่ปุ่มหยุด เมื่อโอเวอร์โหลดทริป ทุกคอยล์จึงหยุดพร้อมกัน',
+                componentIds: ['PWR', 'F2', 'S1'],
+                requiredConnections: [
+                    { from: 'L', to: 'F2_95' },
+                    { from: 'F2_96', to: 'S1_1' }
+                ]
+            },
+            {
+                id: 'star_delta_step_2',
+                stepNo: 2,
+                title: 'คอนแทคเตอร์หลัก K1 และวงจรล็อกสถานะ',
+                principle: 'ปุ่ม START สั่งคอยล์ K1 และหน้าสัมผัสช่วย NO ของ K1 ต่อขนานกับปุ่มเพื่อรักษาการทำงานหลังปล่อยปุ่ม',
+                componentIds: ['S1', 'S2', 'K1', 'PWR'],
+                requiredConnections: [
+                    { from: 'S1_2', to: 'S2_3' },
+                    { from: 'S2_4', to: 'K1_A1' },
+                    { from: 'S2_3', to: 'K1_13' },
+                    { from: 'S2_4', to: 'K1_14' },
+                    { from: 'K1_A2', to: 'N' }
+                ]
+            },
+            {
+                id: 'star_delta_step_3',
+                stepNo: 3,
+                title: 'ไทเมอร์ T1',
+                principle: 'จุดหลังหน้าสัมผัสล็อกของ K1 จ่ายไฟให้คอยล์ไทเมอร์และขั้วร่วมของหน้าสัมผัสไทเมอร์ จึงเริ่มจับเวลาพร้อมกับ K1',
+                componentIds: ['K1', 'T1'],
+                requiredConnections: [
+                    { from: 'K1_14', to: 'T1_A1' },
+                    { from: 'K1_14', to: 'T1_15' },
+                    { from: 'K1_A2', to: 'T1_A2' }
+                ]
+            },
+            {
+                id: 'star_delta_step_4',
+                stepNo: 4,
+                title: 'แขนง Star (K3) ผ่านอินเตอร์ล็อก',
+                principle: 'หน้าสัมผัส NC ของไทเมอร์จ่ายคอยล์ Star ระหว่างออกตัว โดยผ่านหน้าสัมผัส NC ของคอนแทคเตอร์ Delta เพื่อไม่ให้ทำงานพร้อมกัน',
+                componentIds: ['T1', 'K2', 'K3'],
+                requiredConnections: [
+                    { from: 'T1_16', to: 'K2_21' },
+                    { from: 'K2_22', to: 'K3_A1' },
+                    { from: 'T1_A2', to: 'K3_A2' }
+                ]
+            },
+            {
+                id: 'star_delta_step_5',
+                stepNo: 5,
+                title: 'แขนง Delta (K2) ผ่านอินเตอร์ล็อก',
+                principle: 'เมื่อครบเวลา หน้าสัมผัส NO ของไทเมอร์จ่ายคอยล์ Delta โดยผ่านหน้าสัมผัส NC ของคอนแทคเตอร์ Star เพื่อรอให้ Star ปลดก่อน',
+                componentIds: ['T1', 'K3', 'K2'],
+                requiredConnections: [
+                    { from: 'T1_18', to: 'K3_21' },
+                    { from: 'K3_22', to: 'K2_A1' },
+                    { from: 'K3_A2', to: 'K2_A2' }
+                ]
+            },
+            {
+                id: 'star_delta_step_6',
+                stepNo: 6,
+                title: 'หลอดแสดงสถานะ RUN และ STOP',
+                principle: 'หลอด RUN ต่อขนานกับคอยล์ K1 ส่วนหลอด STOP แสดงสถานะผ่านหน้าสัมผัสช่วย NC ของ K1',
+                componentIds: ['K1', 'H1', 'F2', 'H2'],
+                requiredConnections: [
+                    { from: 'K1_A1', to: 'H1_X1' },
+                    { from: 'F2_96', to: 'K1_21' },
+                    { from: 'K1_22', to: 'H2_X1' }
+                ]
+            },
+            {
+                id: 'star_delta_step_7',
+                stepNo: 7,
+                title: 'หลอด TRIP และสายนิวทรัล',
+                principle: 'ใช้หน้าสัมผัสแจ้งเตือนของโอเวอร์โหลดควบคุมหลอด TRIP และจัดทางกลับสายนิวทรัลของหลอดแสดงสถานะ',
+                componentIds: ['F2', 'H3', 'H1', 'H2', 'PWR'],
+                requiredConnections: [
+                    { from: 'F2_95', to: 'F2_97' },
+                    { from: 'F2_98', to: 'H3_X1' },
+                    { from: 'H1_X2', to: 'H2_X2' },
+                    { from: 'H2_X2', to: 'H3_X2' },
+                    { from: 'H1_X2', to: 'N' }
+                ]
+            }
         ]
     },
     {
